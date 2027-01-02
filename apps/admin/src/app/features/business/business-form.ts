@@ -215,11 +215,15 @@ export class BusinessForm {
 	});
 
 	/**
-	 * What the State and zone lists show. Their rows are read from the API, and a theme dropdown bound to the form
-	 * itself empties a value whose row hasn't come yet, so they show the form's value and change it when one is picked.
+	 * What the State, zone and standing lists show: the form's value, which they change when a row is picked. The rows of
+	 * the first two are read from the API, and a theme dropdown bound to the form itself empties a value whose row hasn't
+	 * come yet. Zone and standing are greyed for who may not change them, and one bound to the form isn't drawn grey.
 	 */
 	readonly stateCode = toSignal(this.form.controls.stateCode.valueChanges, { initialValue: '' });
 	readonly zoneId = toSignal(this.form.controls.zoneId.valueChanges, { initialValue: RETAIL_ZONE });
+	readonly standing = toSignal(this.form.controls.standing.valueChanges, {
+		initialValue: this.form.controls.standing.value,
+	});
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -273,12 +277,6 @@ export class BusinessForm {
 			const home = this.shop.data()?.homeStateCode;
 			const { stateCode } = this.form.controls;
 			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
-		});
-		// The standing is greyed for who may not change it, by its control: a control opens its box again when the box is
-		// greyed in the template. The zone's list isn't bound to its control, so its template greys it.
-		effect(() => {
-			const { standing } = this.form.controls;
-			standing[this.maySetStanding() ? 'enable' : 'disable']({ emitEvent: false });
 		});
 		const changed = () => {
 			this.serverErrors.set({});

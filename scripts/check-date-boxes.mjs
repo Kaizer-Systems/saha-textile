@@ -162,7 +162,9 @@ export function run(argv, { root = ROOT, apps = APPS, log = console.log, error =
 			openedAgain(readFileSync(path, 'utf8')).map((at) => ({ file: relative(root, path), ...at })),
 		);
 	for (const { file, line, box } of open)
-		error(`${file}:${line}: ${box}\n    The form opens this box again: grey it by its control, control.disable().`);
+		error(
+			`${file}:${line}: ${box}\n    The form opens this box again: grey it by its control, control.disable(); a select2 by [value], [disabled] and (update) without its control.`,
+		);
 	for (const file of done)
 		error(`${ALLOWLIST}: ${file} is done. Take it off: node scripts/check-date-boxes.mjs --write.`);
 	if (fresh.length || done.length || taken.length || open.length) return 1;

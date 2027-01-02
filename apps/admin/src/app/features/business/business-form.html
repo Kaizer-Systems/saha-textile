@@ -454,7 +454,9 @@
 				id="biz_standing_select"
 				[title]="'biz_standing' | transloco"
 				[data]="standingOptions()"
-				formControlName="standing"
+				[value]="standing()"
+				[disabled]="!maySetStanding()"
+				(update)="form.controls.standing.setValue($any($event.value))"
 			/>
 			<p class="help-text">
 				{{ (maySetStanding() ? 'biz_standing_help' : 'biz_standing_needs_permission') | transloco }}

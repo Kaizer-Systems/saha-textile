@@ -14,7 +14,8 @@ function routes(names: CompanyNames[] | undefined, people: Record<string, string
 	const namesOf = vi.fn(
 		async (ids: readonly string[]) => new Map(ids.flatMap((id) => (people?.[id] ? [[id, people[id]]] : []))),
 	);
-	const profile = names && CompanyProfile.parse({ legalName: 'K.R. Marketing', names });
+	// A company whose names never changed keeps no list of them.
+	const profile = names && CompanyProfile.parse({ legalName: 'K.R. Marketing', ...(names.length ? { names } : {}) });
 	const service = new CompanyService(
 		{ getProfile: async () => profile ?? null } as never,
 		{} as never,
@@ -56,11 +57,11 @@ describe('the company’s names over time', () => {
 		const refused = (code: string) => ({ response: { issues: [expect.objectContaining({ code })] } });
 		await expect(undo('setting.index')).rejects.toMatchObject(refused('company_edit_needed'));
 		await expect(undo('company.edit')).rejects.toMatchObject(refused('detail_row_unknown'));
-		const nobody = routes(undefined, null).controller;
 		const by = { userId: 'adm_1', permissions: ['company.edit'] } as never;
-		await expect(nobody.undoNames('b', { expectedUpdatedAt: null }, by)).rejects.toMatchObject(
-			refused('detail_row_unknown'),
-		);
+		for (const never of [undefined, []])
+			await expect(
+				routes(never, null).controller.undoNames('b', { expectedUpdatedAt: null }, by),
+			).rejects.toMatchObject(refused('detail_row_unknown'));
 	});
 
 	it('are none for a company nobody has saved, or whose names never changed', async () => {

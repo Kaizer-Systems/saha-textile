@@ -5,12 +5,14 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { DocumentFieldRule } from '@saha-textile/contracts';
 import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { pickRange, rangeSaid } from '@core/date-rules/day-limits.testing';
 import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
@@ -496,6 +498,25 @@ describe('the table of each list', () => {
 		expect(heads.slice(1, 4)).toEqual(['rs_documents', 'rs_line', 'rs_printed']);
 		expect(cells.slice(1, 4)).toEqual(['rs_documents_gst', 'docf_field_brand_gstin', 'rs_print_locked']);
 		expect(cells.slice(7, 10)).toEqual(['—', '—', '—']);
+	});
+
+	it('names every document and line a rule can be about, in both languages', async () => {
+		const { documents, line: lines, print: prints } = DocumentFieldRule.shape;
+		const fields = lines.options.map((line, at) => ({
+			documents: documents.options[at % documents.options.length] as DocumentFieldRule['documents'],
+			line,
+			print: prints.options[at % prints.options.length] as DocumentFieldRule['print'],
+		}));
+		const { cells } = await table(
+			'documentFields',
+			fields.map((field) => own({ field })),
+		);
+		const keys = cells.filter((cell) => /^(rs_documents|docf_field|rs_print)_/.test(cell ?? '')) as string[];
+		expect(keys).toHaveLength(fields.length * 3);
+		for (const lang of ['en', 'bn'] as const) {
+			const words = shippedWords(lang, /^(rs_documents|docf_field_brand|rs_print)_/);
+			expect(keys.filter((key) => !words[key])).toEqual([]);
+		}
 	});
 
 	it('gives a law value, an HSN rate and a document line fields of their own, kept with the entry', async () => {

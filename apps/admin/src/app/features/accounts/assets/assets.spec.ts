@@ -8,6 +8,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { AssetCancellation } from '@saha-textile/contracts';
 import { dayAfter, dayBefore, istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
@@ -16,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { pickDay } from '@core/date-rules/day-limits.testing';
@@ -874,6 +876,19 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		const editor = await saved({}, { permissions: ['accounts.index', 'accounts.edit'] });
 		expect(el(editor.fixture, '#asset_save')).not.toBeNull();
 		expect(el(editor.fixture, '#asset_dispose')).toBeNull();
+	});
+
+	it('says how an asset left the register without a sale, in words both languages have', async () => {
+		const shipped = (['en', 'bn'] as const).map((lang) => shippedWords(lang, /^assets_cancelled_/));
+		for (const kind of AssetCancellation.shape.kind.options) {
+			const cancellation = { kind, on: '2026-11-20', reason: 'Entered twice', voucherId: null, ledgerId: null };
+			const { fixture } = await saved({ one: vi.fn(() => of(asset({ status: 'cancelled', cancellation }))) });
+			const key = el(fixture, '#asset_cancelled')?.textContent?.trim().split(/\s/)[0] ?? '';
+			expect(shipped.map((words) => words[key] ?? `no words: ${key}`)).toEqual([
+				expect.stringContaining('{{date}}'),
+				expect.stringContaining('{{date}}'),
+			]);
+		}
 	});
 
 	it('asks an older asset for the earlier books’ depreciation until these books have charged it', async () => {

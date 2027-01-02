@@ -358,6 +358,11 @@ export function warningText(
 						number: v['number'],
 					})
 				: t('warn_bill_seen_other_year_draft', { bill: v['billNumber'], year: v['financialYear'] });
+		// The form's own words for odd dates (dateNotes).
+		case 'bill_in_future':
+			return t('bill_dated_in_future');
+		case 'date_order':
+			return t('goods_long_before_bill');
 		default:
 			return t(`warn_${warning.code}`);
 	}

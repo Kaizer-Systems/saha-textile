@@ -65,12 +65,15 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 		const photos = new MongoMediaAssetRepository();
 		const reviews = new MongoReviewRepository();
 		const stored = new Set<string>();
+		/** The photos this case made itself. */
+		let own: Set<string>;
 
 		const photo = async (over: Partial<MediaAsset> = {}): Promise<string> => {
 			const id = over.id ?? `med_${randomUUID()}`;
 			const key = `media/${id}/red-card-400w-0a1b2c3d.webp`;
 			const original = `media/${id}/original.jpg`;
 			stored.add(key).add(original);
+			own.add(id);
 			await photos.create(
 				MediaAsset.parse({
 					kind: 'image',
@@ -142,8 +145,11 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			});
 		const startWorker = () => {
 			const queue = { enqueue: async () => undefined };
-			const note = (run: (job: never) => Promise<unknown>) => async (job: MediaJob) =>
-				void done.push([job.type, await run(job as never)]);
+			// What the other cases left in this Redis is not looked at here.
+			const note = (run: (job: never) => Promise<unknown>) => async (job: MediaJob) => {
+				if ('assetId' in job && !own.has(job.assetId)) return;
+				done.push([job.type, await run(job as never)]);
+			};
 			const everything = {
 				reprocess: note(({ assetId }: { assetId: string }) =>
 					processMediaAsset(photoWorker(photos, queue), { assetId, reprocess: true }),
@@ -164,7 +170,6 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 					),
 				),
 			};
-			// What the other cases left in this Redis is not looked at here.
 			const handlers = new Proxy(everything as unknown as MediaJobHandlers, {
 				get: (all, type: keyof MediaJobHandlers) => all[type] ?? (async () => undefined),
 			});
@@ -198,6 +203,7 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await worker?.close();
 			worker = null;
 			done = [];
+			own = new Set();
 			await WaitingMessageModel.deleteMany({});
 		});
 

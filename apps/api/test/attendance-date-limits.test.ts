@@ -185,9 +185,9 @@ describe('a change to a day (date rules)', () => {
 	});
 
 	it('ahead goes a day off only, up to a year and to the last working day', async () => {
-		const { attendance } = build();
+		/** Each on a day nobody has saved yet. */
 		const change = (id: string, day: string, sent: DayChange) =>
-			refusedDay(attendance.change(accountant, id, day, first(sent), NOW));
+			refusedDay(build().attendance.change(accountant, id, day, first(sent), NOW));
 		expect(await change('rina', '2026-12-03', present())).toMatchObject({ code: 'date_after_today' });
 		expect(await change('rina', '2026-12-03', present({ status: 'absent' }))).toMatchObject({
 			code: 'date_after_today',

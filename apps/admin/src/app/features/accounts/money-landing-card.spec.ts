@@ -130,8 +130,8 @@ describe('where money lands card', () => {
 			paidByBank: null,
 			updatedAt: '2026-11-24T06:00:00.000Z',
 		});
+		await vi.waitFor(() => expect(card.landing.data()?.paidByBank).toBeNull());
 		fixture.detectChanges();
-		await fixture.whenStable();
 		gateway.save.mockReturnValueOnce(throwError(() => refused('money_landing_changed')));
 		await card.save();
 		expect(gateway.save).toHaveBeenLastCalledWith(

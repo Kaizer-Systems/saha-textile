@@ -304,14 +304,18 @@ export class LockService {
 	}
 
 	/** Whose session it is, while it is open. */
-	accountOf(session: string | undefined): Account | null {
+	accountOf(session: string | undefined, moved?: ReadonlyMap<string, string>): Account | null {
 		if (!session || !this.valid(session)) return null;
-		return this.accounts.get((this.sessions.get(session) as Session).account);
+		const { account } = this.sessions.get(session) as Session;
+		return this.accounts.get(moved?.get(account) ?? account);
 	}
 
-	/** The session's person as the audit names them; null without an open session, or before they have a name. */
-	whoIs(session: string | undefined): Who | null {
-		const a = this.accountOf(session);
+	/**
+	 * The session's person as the audit names them; null without an open session, or before they have a name. `moved`
+	 * says which id each person has in a copy that is just coming in, before the sessions follow it (accountsMoved).
+	 */
+	whoIs(session: string | undefined, moved?: ReadonlyMap<string, string>): Who | null {
+		const a = this.accountOf(session, moved);
 		return a && whoOf(a);
 	}
 

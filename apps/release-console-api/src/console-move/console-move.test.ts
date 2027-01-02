@@ -23,6 +23,7 @@ import { LockService } from '../lock/lock.service.js';
 import type { PublicAddress } from '../server-mode/public-address.js';
 import { ServerSettings } from '../server-mode/server-env.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { everything } from '../store/whole.fixture.js';
 
 import type { AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
 
@@ -253,6 +254,58 @@ describe('moving the console between its server and the Mac', () => {
 		} finally {
 			chmodSync(join(c.dir, 'move'), 0o700);
 		}
+	});
+
+	it('brings a copy in whole with its record, or leaves this console and its Undo as they were', async () => {
+		const from = open();
+		const bytesOf = async (word: string, at: number) => {
+			from.store.update((f) => ({ ...f, workspaces: [word] }));
+			const copy = await from.move.out(from.session, PIN, new Date(at));
+			return fetchCopy(from, copy.id, copy.parts);
+		};
+		const first = await bytesOf('/first', NOW);
+		const second = await bytesOf('/second', NOW + 60_000);
+		const to = open();
+		to.store.update((f) => ({ ...f, workspaces: ['/mine'] }));
+		await sendCopy(to, first);
+		const saved = () => readdirSync(join(to.dir, 'move'));
+		const [was, files] = [everything(to.store), saved()];
+		expect(files).toHaveLength(1);
+		// Its very last row fails, the audit line: nothing of the copy has come in, and nothing is saved over.
+		const db = to.store.db();
+		db.exec(`CREATE TEMP TRIGGER full BEFORE INSERT ON main.audit WHEN NEW.action IN ('console-moved-in', 'console-move-undone')
+			BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+		await expect(sendCopy(to, second)).rejects.toThrow('the disk is full');
+		expect(everything(to.store)).toEqual(was);
+		expect(saved()).toEqual(files);
+		expect(to.store.read().workspaces).toEqual(['/first']);
+		// Undo that fails keeps what it would have put back; then it puts back what was here before the first copy.
+		expect(() => to.move.undo(to.session, PIN)).toThrow('the disk is full');
+		expect(saved()).toEqual(files);
+		db.exec('DROP TRIGGER temp.full');
+		to.move.undo(to.session, PIN);
+		expect(to.store.read().workspaces).toEqual(['/mine']);
+	});
+
+	it('moves out and takes back in one step each, and clears a copy that was never handed over', async () => {
+		const c = open();
+		const db = c.store.db();
+		const full = (action: string) =>
+			db.exec(`DROP TRIGGER IF EXISTS temp.full; CREATE TEMP TRIGGER full BEFORE INSERT ON main.audit
+				WHEN NEW.action = '${action}' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+		full('console-moved-out');
+		await expect(c.move.out(c.session, PIN)).rejects.toThrow('the disk is full');
+		expect(c.controller.state().state).toBe('active');
+		expect(c.agents.held()).toBeNull();
+		full('console-taken-back');
+		const copy = await c.move.out(c.session, PIN);
+		expect(() => c.move.takeBack(c.session, PIN)).toThrow('the disk is full');
+		expect(c.controller.state().state).toBe('moved-out');
+		expect(c.agents.held()).not.toBeNull();
+		const own = `${copy.id}.db.gz`;
+		writeFileSync(join(c.dir, 'move', 'copy-20261206-100000-abc123.db.gz'), 'x');
+		new ConsoleMove(c.store, c.lock, new AgentRegistry(c.store), settings(), NO_ADDRESS).onModuleInit();
+		expect(readdirSync(join(c.dir, 'move'))).toEqual([own]);
 	});
 
 	it('brings in only a whole copy, sent in order, of the right size and hash', async () => {

@@ -264,29 +264,32 @@ export class DeviceJoins {
 			throw new ConflictException('The new device has not made its passkey yet, or this request has ended.');
 		const { id: account } = this.lock.confirm(session, pin, `add the device ${made.name}`);
 		const now = new Date(this.now()).toISOString();
-		const row = this.devices.insert({
-			name: made.name,
-			proof: made.proof,
-			platform: made.platform,
-			credentialId: made.passkey?.credentialId ?? null,
-			publicKey: made.passkey?.publicKey ?? null,
-			alg: made.passkey?.alg ?? null,
-			signCount: made.passkey?.signCount ?? 0,
-			transports: made.passkey?.transports ?? [],
-			createdAt: now,
-			lastUsedAt: now,
-			rpId: made.rpId,
-			account,
+		const { row, session: newSession } = this.store.step(() => {
+			const row = this.devices.insert({
+				name: made.name,
+				proof: made.proof,
+				platform: made.platform,
+				credentialId: made.passkey?.credentialId ?? null,
+				publicKey: made.passkey?.publicKey ?? null,
+				alg: made.passkey?.alg ?? null,
+				signCount: made.passkey?.signCount ?? 0,
+				transports: made.passkey?.transports ?? [],
+				createdAt: now,
+				lastUsedAt: now,
+				rpId: made.rpId,
+				account,
+			});
+			this.store.audit(
+				null,
+				'device-added',
+				`${row.name} · ${row.proof} · approved by ${asker(j)} with its code`,
+			);
+			return { row, session: made.pinSession ?? this.lock.open('passkey', row.id, account) };
 		});
-		let newSession: string;
-		if (made.pinSession) {
-			newSession = made.pinSession;
-			// Its new passkey, made on it, proves the device; a device joining with the PIN only says so (review R5 F12).
-			this.lock.bind(newSession, row.id, made.passkey !== null);
-		} else newSession = this.lock.open('passkey', row.id, account);
+		// Its new passkey, made on it, proves the device; a device joining with the PIN only says so (review R5 F12).
+		if (made.pinSession) this.lock.bind(newSession, row.id, made.passkey !== null);
 		j.result = { session: newSession, device: row.id };
 		j.state = 'approved';
-		this.store.audit(null, 'device-added', `${row.name} · ${row.proof} · approved by ${asker(j)} with its code`);
 		void this.push.deviceAdded(row);
 		return this.view(session, id);
 	}
@@ -295,9 +298,11 @@ export class DeviceJoins {
 	refuse(session: string, id: string): JoinView {
 		const j = this.own(session, id);
 		if (j.state === 'approved') throw new ForbiddenException('This device is added already; remove it instead.');
-		if (j.made?.pinSession) this.lock.lock(j.made.pinSession);
+		this.store.step(() => {
+			this.store.audit(null, 'device-refused', `${j.made?.name ?? 'A device'} was refused by ${asker(j)}`);
+			if (j.made?.pinSession) this.lock.lock(j.made.pinSession);
+		});
 		j.state = 'refused';
-		this.store.audit(null, 'device-refused', `${j.made?.name ?? 'A device'} was refused by ${asker(j)}`);
 		return this.view(session, id);
 	}
 }

@@ -32,6 +32,7 @@ import {
 	gatewayRefundReference,
 	istDay,
 	ledgerClass,
+	type LedgerRef,
 	type LocationRepository,
 	leftOutPieces,
 	type OrderMoney,
@@ -68,7 +69,10 @@ import {
 	walletRefundAllowed,
 } from '@saha-textile/core-domain';
 
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments } from '../cash/cash-payments';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { orderMoved, refuseIfMoved } from '../admin-orders/order-moved';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
@@ -88,6 +92,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { refuseOthersCashBox } from './refund-cash-box';
 import { ReturnsService } from './returns.service';
 import { SetOffService } from './set-off.service';
 
@@ -234,6 +239,12 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
+		/** The gateway's own clearing, which its refunds come out of; last. Not optional where the app wires it. */
+		@Inject(BooksPostingService)
+		private readonly books: Pick<BooksPostingService, 'gatewayMoney'> | null = null,
+		/** R4-18: whose cash box a person may pay out of; last. Not optional where the app wires it: without it cash is refused. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	/**
@@ -279,13 +290,19 @@ export class RefundVouchersService {
 
 	/**
 	 * Money paid back by hand leaves from the right kind of ledger (its group, or one above it): a bank transfer from cash
-	 * or bank, UPI from a bank, cash from a cash ledger.
+	 * or bank, UPI from a bank, cash from a cash ledger. Out of a cash box only at a location the person works at (R4-18).
 	 */
-	private async refuseLedger(how: 'bank_transfer' | 'upi' | 'cash', ledgerId: string): Promise<void> {
+	private async refuseLedger(
+		how: 'bank_transfer' | 'upi' | 'cash',
+		ledgerId: string,
+		actorId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<void> {
 		const chart = await this.ledger.chart();
 		const from = chart.ledgers.find((l) => l.id === ledgerId);
 		const refusal = refundLedgerRefusal(how, from ? ledgerClass(from, chart.groups) : 'other');
 		if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+		await refuseOthersCashBox(this.cash, chart, ledgerId, actorId, principal);
 	}
 
 	/**
@@ -300,7 +317,13 @@ export class RefundVouchersService {
 	 * back into stock at the cost the invoice recorded. The note's money goes back from the note (Refund now, the credit
 	 * note's own refund path); only what no note covers gets refund vouchers here. The result names the notes.
 	 */
-	async cancelAndRefund(orderId: string, write: CancelAndRefundWrite, actor: Actor, now = new Date()) {
+	async cancelAndRefund(
+		orderId: string,
+		write: CancelAndRefundWrite,
+		actor: Actor,
+		now = new Date(),
+		principal?: AuthenticatedPrincipal,
+	) {
 		const before = await this.order(orderId);
 		// A pop-up left open after the order moved on hears that first (owner, 23 Dec 2026); the cancel step checks it
 		// again inside its own transaction.
@@ -325,7 +348,14 @@ export class RefundVouchersService {
 				: null;
 		// The rest's route is checked as any refund's is, for the payments it gives back; all of it set off needs no route.
 		const route = setOff ? setOff.rest : asked;
-		if (route) await this.refuseFor(setOff ? setOff.restPaid : paid.map(({ payment }) => payment), route, before);
+		if (route)
+			await this.refuseFor(
+				setOff ? setOff.restPaid : paid.map(({ payment }) => payment),
+				route,
+				before,
+				actor.id,
+				principal,
+			);
 		// Every voucher is kept at a location: with none, refused before the order is cancelled, never after it (found by
 		// the W24 browser check: the order stayed cancelled with its money neither refunded nor set off).
 		await this.locationOf(before);
@@ -713,9 +743,16 @@ export class RefundVouchersService {
 	/**
 	 * Before anything moves: each payment's own destination must work. A gateway refund only for money that came by a
 	 * gateway with its reference, a card machine refund only for a card payment, UPI back only for UPI money; money paid
-	 * back by hand from the right kind of ledger; the wallet only with a customer account.
+	 * back by hand from the right kind of ledger, and from a cash box of the person's own locations; the wallet only with a
+	 * customer account.
 	 */
-	private async refuseFor(paid: readonly OrderPayment[], refund: Asked, order: Order): Promise<void> {
+	private async refuseFor(
+		paid: readonly OrderPayment[],
+		refund: Asked,
+		order: Order,
+		actorId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<void> {
 		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
 		// Brief "Gift cards" A3: with no rupee money to choose a way for and a gift card among the payments, the gift card
 		// balance is the only way named, as the refund popup shows it; a bank transfer or gateway refund asked for here
@@ -736,7 +773,7 @@ export class RefundVouchersService {
 					: null;
 			if (refusal) throw new BadRequestException(accountsRefusal(refusal));
 		}
-		for (const { how } of own) if (byHand(how)) await this.refuseLedger(how.how, how.ledgerId);
+		for (const { how } of own) if (byHand(how)) await this.refuseLedger(how.how, how.ledgerId, actorId, principal);
 	}
 
 	/**
@@ -754,6 +791,7 @@ export class RefundVouchersService {
 		write: WaitingPiecesCancelWrite,
 		actor: Actor,
 		now = new Date(),
+		principal?: AuthenticatedPrincipal,
 	): Promise<WaitingPiecesCancelResult> {
 		// W24 sets off the whole order's money on Cancel and refund only; pieces cancelled after a parcel left go back.
 		if (write.refund.how === 'set_off') throw new BadRequestException(accountsRefusal('set_off_not_for_pieces'));
@@ -766,7 +804,7 @@ export class RefundVouchersService {
 				.flatMap((i) => i.lines.map((l) => [l.lineId, i.id] as const)),
 		);
 		const paid = this.open(await this.adminOrders.moneyOf(before)).map(({ payment }) => payment);
-		await this.refuseFor(paid, asked, before);
+		await this.refuseFor(paid, asked, before, actor.id, principal);
 		// Money to give back needs a location to keep its voucher at: refused before any piece is cancelled.
 		if (paid.length) await this.locationOf(before);
 		// OS-03: pieces the invoice sold out of stock (nothing is kept for the order any more), by invoice.
@@ -894,6 +932,7 @@ export class RefundVouchersService {
 		write: MoneyLeftRefundWrite,
 		actor: Actor,
 		now = new Date(),
+		principal?: AuthenticatedPrincipal,
 	): Promise<RefundVoucherView[]> {
 		const order = await this.order(orderId);
 		const left = order.moneyLeft;
@@ -904,6 +943,8 @@ export class RefundVouchersService {
 			this.open(await this.adminOrders.moneyOf(order)).map(({ payment }) => payment),
 			asked,
 			order,
+			actor.id,
+			principal,
 		);
 		await this.locationOf(order);
 		let made: RefundVoucher[] = [];
@@ -1250,13 +1291,10 @@ export class RefundVouchersService {
 									{ role: 'debtors_control' }
 								: voucher.ledgerId
 									? { id: voucher.ledgerId }
-									: // A card machine with no clearing of its own: the shared UPI and card clearing.
-										{
-											role:
-												voucher.how === 'card_machine'
-													? 'upi_card_clearing'
-													: 'gateway_clearing',
-										},
+									: voucher.how === 'card_machine'
+										? // A card machine with no clearing of its own: the shared UPI and card clearing.
+											{ role: 'upi_card_clearing' }
+										: await this.gatewayMoney(voucher.paymentId, actorId),
 					voucher.chargeINR,
 					voucher.markupINR > 0
 						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }
@@ -1271,6 +1309,12 @@ export class RefundVouchersService {
 			actorId,
 		);
 		return { ...voucher, voucherId: posted.id, ...(giftCardLots ? { giftCardLots } : {}) };
+	}
+
+	/** Where the gateway that took a payment keeps the shop's money: its refund comes out of there (audit A-10). */
+	private async gatewayMoney(paymentId: string, by: string | null): Promise<LedgerRef> {
+		const { gateway } = await this.payment(paymentId);
+		return (await this.books?.gatewayMoney(gateway?.id, by)) ?? { role: 'gateway_clearing' };
 	}
 
 	/** Gift cards outstanding; books set up before CH-COMMON v12 get it at first use (no migration). */
@@ -1376,6 +1420,7 @@ export class RefundVouchersService {
 		write: RefundByHand,
 		actorId: string | null,
 		now = new Date(),
+		principal?: AuthenticatedPrincipal,
 	): Promise<RefundVoucherView> {
 		const voucher = await this.get(id);
 		const unanswered =
@@ -1383,7 +1428,7 @@ export class RefundVouchersService {
 		const found = unanswered ? await this.lookup(await this.payment(voucher.paymentId), voucher.reference) : null;
 		const refusal = payByBankRefusal(voucher, found);
 		if (refusal) throw new ConflictException(accountsRefusal(refusal));
-		await this.refuseLedger('bank_transfer', write.ledgerId);
+		await this.refuseLedger('bank_transfer', write.ledgerId, actorId, principal);
 		const next = await this.answer(
 			voucher,
 			{

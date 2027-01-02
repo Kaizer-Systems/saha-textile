@@ -10,6 +10,7 @@ import {
 	CHECKOUT_ORDER_KEY,
 	EMPLOYEE_LOGIN_KEY,
 	INVOICED_LINE_KEY,
+	OPEN_DISPUTE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	SOLD_CARD_LINE_KEY,
@@ -296,6 +297,13 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one PayPal dispute draft per gateway case',
 		collection: COLLECTION_NAMES.PaymentDispute,
 		key: { gateway: 1, caseId: 1 },
+	},
+	{
+		rule: 'one payment dispute still to be decided per payment (audit A-44)',
+		collection: OPEN_DISPUTE_KEY.collection,
+		key: OPEN_DISPUTE_KEY.key,
+		partialFilterExpression: OPEN_DISPUTE_KEY.partialFilterExpression,
+		guarded: true,
 	},
 	{
 		rule: 'one cash sheet line per voucher and cash box',

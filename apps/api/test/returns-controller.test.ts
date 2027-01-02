@@ -537,6 +537,11 @@ describe('credit note routes', () => {
 		await routes.courierClaim('cn_1', {} as never);
 		await routes.debitNote('cn_1', { reason: 'October filed' }, principal);
 		await routes.debitNote('cn_1', { reason: 'October filed' });
+		// R4-18: the person goes along, whose locations say which cash boxes are theirs.
+		expect(calls.filter(([name]) => name === 'refund')).toEqual([
+			['refund', 'cn_1', { how: 'gateway' }, 'adm_1', expect.any(Date), principal],
+			['refund', 'cn_1', { how: 'gateway' }, null, expect.any(Date), undefined],
+		]);
 		expect(await routes.getDebitNote('dn_1')).toEqual(debit);
 		expect(calls.map((c) => c[0])).toEqual([
 			'listCreditNotes',

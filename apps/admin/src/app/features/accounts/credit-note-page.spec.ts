@@ -1148,6 +1148,26 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(plain.page.refundRow()).toMatchObject({
 			params: { way: 'cn_way_bank_transfer', reference: '—', day: '—' },
 		});
+		// R1-17: its wallet money was refunded in PayPal afterwards: the row names that refund and its entry.
+		const inPaypal = setup({
+			current: issued({
+				...paidRefund,
+				method: 'wallet',
+				paidInPaypal: {
+					recordId: 'ppr_1',
+					transactionId: '8AB12345CD678901E',
+					voucherId: 'jv_81',
+					amountINR: 2_500,
+					on: '2026-12-20',
+				},
+			}),
+			voucher,
+		});
+		inPaypal.fixture.detectChanges();
+		await vi.waitFor(() => expect(inPaypal.page.refundVoucher.data()).toBeTruthy());
+		expect(inPaypal.page.refundRow()).toMatchObject({
+			params: { way: 'cn_way_paypal', reference: '8AB12345CD678901E' },
+		});
 		const unread = setup({
 			current: issued({ ...paidRefund, voucherId: null }),
 			voucher: { ...voucher, lines: [] },

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AuthService } from '../src/auth/auth.service';
 import { type CheckoutGateways, gatewayNamed } from '../src/infra/payment-gateway-factory';
 
@@ -27,6 +28,7 @@ function build(notifications: object = {}) {
 		none,
 		none,
 		none,
+		new LibphonenumberPhoneCodes(),
 	);
 	return { service, resets, verifications, otps };
 }

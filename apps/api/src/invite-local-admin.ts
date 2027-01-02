@@ -24,6 +24,7 @@ import {
 	connectMongo,
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AdminRole } from '@saha-textile/contracts';
 import {
 	isAdministratorRole,
@@ -134,6 +135,7 @@ async function main(): Promise<void> {
 			new MongoPendingAccountMessageRepository(),
 			new MongoTransactionManager(),
 			new MongoAuthSessionRepository(),
+			new LibphonenumberPhoneCodes(),
 		);
 		const roles = new MongoRoleRepository();
 		const assignments = new MongoAdminUserRoleAssignmentRepository();

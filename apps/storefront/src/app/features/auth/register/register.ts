@@ -26,8 +26,10 @@ import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { refusedCountry } from '@shared/util/country-rows';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
 import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import type { ActivationReadResponse } from '@saha-textile/contracts';
 
@@ -269,7 +271,7 @@ export class Register {
 				// collect-at-checkout lock was superseded by `DEC-SIGNUP-VERIFICATION`, because
 				// every account carrying two proven channels is what makes recovery robust and
 				// disconnecting a social login safe.
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				country_code: new FormControl('91'),
 				// Mirrors the server policy so the failure is visible before a round trip. The
 				// server remains the authority — this validator is convenience only.
@@ -634,7 +636,8 @@ export class Register {
 	}
 
 	/**
-	 * E.164 for the API; the picker holds the dial code separately from the digits.
+	 * E.164 for the API; the picker holds the dial code separately from the digits. The server reads the number of its
+	 * country from it and answers with that, which the box then shows.
 	 *
 	 * `getRawValue`, not `value`: a disabled control is absent from `value`, and this screen
 	 * disables controls the server has locked. Reading `value` would silently send an empty
@@ -642,7 +645,9 @@ export class Register {
 	 */
 	private phoneValue(): string {
 		const raw = this.form.getRawValue();
-		return `+${String(raw.country_code ?? '91')}${String(raw.phone ?? '')}`;
+		const code = String(raw.country_code ?? '91');
+		const typed = String(raw.phone ?? '');
+		return typedPhone(code, typed) ?? `+${code}${typed}`;
 	}
 
 	/** Same reasoning: a Google email is locked, and locked controls are disabled. */

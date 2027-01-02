@@ -2,12 +2,11 @@ import {
 	type CounterExchangeWrite,
 	type CounterSaleWrite,
 	formatPhoneNumber,
-	normalisePhone,
 	type Order,
 	type OrderBuyer,
 	type OrderPayment,
 } from '@saha-textile/contracts';
-import { buyerPhoneFrom, istDay, roundMoney } from '@saha-textile/core-domain';
+import { buyerPhoneFrom, istDay, type PhoneReadingPort, roundMoney } from '@saha-textile/core-domain';
 
 /** The order key of a counter bill: the key its screen made (`FormKey`), unique among orders (`ONCE_PER`). */
 export const counterSaleKey = (requestKey: string): string => `counter:${requestKey}`;
@@ -16,6 +15,10 @@ export const counterSaleKey = (requestKey: string): string => `counter:${request
 export function phoneOf(buyer: Pick<OrderBuyer, 'mobile' | 'mobileAsTyped'> | null | undefined): string {
 	return buyer?.mobile ? formatPhoneNumber(buyer.mobile) : (buyer?.mobileAsTyped ?? '');
 }
+
+/** A phone typed at the counter as a bill keeps it: the number read from it, or the text when it can't be read as one. */
+export const buyerPhoneOf = (phones: PhoneReadingPort, typed: string) =>
+	buyerPhoneFrom(typed, (text) => phones.numberOf(text) ?? '');
 
 /** A list as text whatever its order, to compare two of them. */
 const listed = (rows: readonly (readonly unknown[])[]): string =>
@@ -42,13 +45,18 @@ const leafOf = (order: Order): string => {
  * payments, and for one from a paper book the same leaf, day and prices. A person who changes the bill after an answer
  * that never came is told about the bill already there, never answered as if it were the changed one.
  */
-export function isSameSale(write: CounterSaleWrite, order: Order, payments: readonly OrderPayment[]): boolean {
+export function isSameSale(
+	write: CounterSaleWrite,
+	order: Order,
+	payments: readonly OrderPayment[],
+	phones: PhoneReadingPort,
+): boolean {
 	return (
 		order.shipsFromLocationId === write.locationId &&
 		Math.abs(order.totalINR - write.expectedTotalINR) <= 0.005 &&
 		order.salesman?.employeeId === write.salesmanEmployeeId &&
 		(order.buyer?.gstin ?? '') === write.buyer.gstin &&
-		phoneOf(order.buyer) === phoneOf(buyerPhoneFrom(write.buyer.phone, normalisePhone)) &&
+		phoneOf(order.buyer) === phoneOf(buyerPhoneOf(phones, write.buyer.phone)) &&
 		(!write.buyer.name || order.buyer?.name === write.buyer.name) &&
 		leafOf(order) === (write.paper ? [write.paper.bookId, Number(write.paper.leaf), write.paper.day].join() : '') &&
 		// A set's own pieces are rows under it (`parentLineId`): the write names the set. Only a leaf's lines bring a price.

@@ -78,8 +78,11 @@ export interface CustomerRepository {
 	 * Phone became a first-class login credential under `DEC-SIGNUP-VERIFICATION`, so it must be
 	 * resolvable the same way an email is. Soft-deleted rows are excluded by the same partial
 	 * unique index that lets a released number be reclaimed.
+	 *
+	 * `typed` is the same phone as somebody typed it, for an account saved before numbers were read (`+4407700900123`).
+	 * With both there, the account of `phone` is the one. It is one look-up whichever of them exists.
 	 */
-	findByPhone(phone: string): Promise<Customer | null>;
+	findByPhone(phone: string, typed?: string): Promise<Customer | null>;
 	findCredentialByEmail(email: string): Promise<CustomerCredential | null>;
 	/** Paginated CRM directory with optional status filter and S1 prefix search. */
 	list(query: CustomerListQuery): Promise<Paginated<Customer>>;

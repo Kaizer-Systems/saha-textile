@@ -1,9 +1,11 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
-import type { Customer } from '@saha-textile/contracts';
+import type { CountryNotOfferedRecord, Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { CountryOffer } from '../src/countries/country-offer';
 import type { SavedSetting, SettingsLine, SettingsSteps } from '../src/infra/settings-log';
 import { activationLinksInMemory } from './activation-links-copy';
 import { plainSteps } from './plain-steps';
@@ -46,7 +48,17 @@ describe('AdminCustomersService', () => {
 	const orders = { listByUser: vi.fn() };
 
 	const service = (log?: SettingsSteps) =>
-		new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, null, null, log);
+		new AdminCustomersService(
+			customers as never,
+			links,
+			orders as never,
+			plainSteps,
+			new LibphonenumberPhoneCodes(),
+			null,
+			null,
+			null,
+			log,
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -250,12 +262,46 @@ describe('AdminCustomersService', () => {
 			).rejects.toMatchObject({ response: { issues: [{ code: 'activation_phone_needed' }] } });
 			expect(customers.create).not.toHaveBeenCalled();
 		});
+
+		it('keeps no phone for a box of spaces, also while a country is not offered', async () => {
+			const listed = async () => [
+				{ code: 'SM', name: 'San Marino', callingCode: '378' } as CountryNotOfferedRecord,
+			];
+			const phones = new LibphonenumberPhoneCodes();
+			const withCountries = new AdminCustomersService(
+				customers as never,
+				links,
+				orders as never,
+				plainSteps,
+				phones,
+				null,
+				null,
+				new CountryOffer({ listed }, phones),
+			);
+			const shopper = {
+				displayName: 'No Phone',
+				email: 'nophone@example.test',
+				activationChannels: ['email' as const],
+			};
+			expect((await withCountries.create({ ...shopper, phone: '  ' })).phone).toBeNull();
+			await expect(withCountries.create({ ...shopper, phone: '+37866661212' })).rejects.toMatchObject({
+				response: { issues: [{ path: 'phone' }] },
+			});
+		});
 	});
 
 	describe('update follows offers and activation (consent brief)', () => {
 		const consents = { contactChanged: vi.fn(async () => {}), accountClosed: vi.fn(async () => {}) };
 		const withConsents = () =>
-			new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, consents as never);
+			new AdminCustomersService(
+				customers as never,
+				links,
+				orders as never,
+				plainSteps,
+				new LibphonenumberPhoneCodes(),
+				null,
+				consents as never,
+			);
 
 		it('stops both offers when staff block the account, and never writes the sign-in address', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));

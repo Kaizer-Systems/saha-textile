@@ -2756,6 +2756,7 @@
 	"refused_option_two_base_values": "Not saved. The option “{{option}}” has two base values. Keep only one.",
 	"refused_parcel_change_needed": "Not saved. Pick the parcel’s next step or change its courier details first.",
 	"refused_parcel_pieces_needed": "Not saved. Pick the pieces that go in this parcel.",
+	"refused_phone_number_is_invalid": "Phone number is invalid",
 	"refused_play_store_address_wrong": "Not saved. Paste the app’s own Google Play address.",
 	"refused_product_draft_too_large": "The draft is too big to save. Shorten its texts, or save the product itself.",
 	"refused_replacement_address_wrong": "Not saved. The replacement must be a product or a collection address, such as /product/red-saree or /collections/sarees.",

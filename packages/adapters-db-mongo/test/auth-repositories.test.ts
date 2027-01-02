@@ -593,6 +593,19 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			expect(await repo.findAuthStateByEmail(`${P}none@example.test`)).toBeNull();
 		});
 
+		it('finds a mobile by the number read from it or the text typed, and opens the number’s own account first', async () => {
+			const number = `7702${Date.now().toString().slice(-6)}`;
+			const [read, typed] = [`+44${number}`, `+440${number}`];
+			const row = (_id: string, held: string) =>
+				({ _id, phone: held, displayName: 'D', status: 'active' }) as never;
+			await CustomerModel.create(row(`${P}typed`, typed));
+			expect((await repo.findAuthStateByIdentifier(read, typed))?.id).toBe(`${P}typed`);
+			expect(await repo.findAuthStateByIdentifier(read)).toBeNull();
+			await CustomerModel.create(row(`${P}read`, read));
+			expect((await repo.findAuthStateByIdentifier(read, ` ${typed} `))?.id).toBe(`${P}read`);
+			expect((await repo.findAuthStateByIdentifier(typed))?.id).toBe(`${P}typed`);
+		});
+
 		it('fills the gaps in an old row', async () => {
 			expect(await repo.findAuthStateById(`${P}bare`)).toMatchObject({
 				email: null,

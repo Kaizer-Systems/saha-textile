@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -207,6 +208,7 @@ describe('renaming a customer (copy check 9)', () => {
 			{} as never,
 			{} as never,
 			plainSteps,
+			new LibphonenumberPhoneCodes(),
 			withOrders ? (orders as never) : null,
 		);
 		return { service, orders };

@@ -42,6 +42,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
+import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { Principal } from '../auth/ownership';
 import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -59,6 +60,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { StuckPhotoWork } from '../media/stuck-photo-work';
 import { PageGoLiveService } from '../page-builder/page-go-live.service';
 import { CashMovesService } from '../cash/cash-moves.service';
 import { MoneyHeldService } from '../admin-orders/money-held.service';
@@ -210,6 +212,11 @@ export class WorklistService {
 		private readonly smallSuppliers: Pick<SmallSuppliersService, 'toPaySoon'> | null = null,
 		/** Paper invoice books with a leaf missing (the Accounts tab). Not optional where the app wires it. */
 		@Inject(PaperBooksService) private readonly paperBooks: Pick<PaperBooksService, 'missing'> | null = null,
+		/** Work on photos that failed as often as it is tried (the Content tab). Not optional where the app wires it. */
+		@Inject(StuckPhotoWork) private readonly photoWork: Pick<StuckPhotoWork, 'worklistRows'> | null = null,
+		/** Customers nobody told of a changed email or phone (the Access tab). Not optional where the app wires it. */
+		@Inject(ContactChangeNotices)
+		private readonly contactNotices: Pick<ContactChangeNotices, 'worklistRows'> | null = null,
 	) {}
 
 	/**
@@ -644,6 +651,20 @@ export class WorklistService {
 			out.push(
 				...(await this.templateGoneRows(this.products, now).catch((error: unknown) => {
 					this.logger.warn(`Measurement template rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('attachment.edit') && this.photoWork)
+			out.push(
+				...(await this.photoWork.worklistRows().catch((error: unknown) => {
+					this.logger.warn(`Photo work left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('customer.update') && this.contactNotices)
+			out.push(
+				...(await this.contactNotices.worklistRows().catch((error: unknown) => {
+					this.logger.warn(`Customer rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

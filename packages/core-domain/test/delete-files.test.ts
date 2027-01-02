@@ -11,6 +11,7 @@ import {
 	filesNamed,
 	replaceMediaAsset,
 	type DeleteFilesDeps,
+	type JobRow,
 	type MediaAssetRepository,
 	type MediaJob,
 	type StoragePort,
@@ -88,7 +89,12 @@ const photo = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 });
 
 /** A bucket with these files, and the records the job asks. `steps` is what the job does, in its order. */
-const worker = (stored: string[], records: () => MediaAsset[], emailRows: string[] = []) => {
+const worker = (
+	stored: string[],
+	records: () => MediaAsset[],
+	emailRows: string[] = [],
+	usedBy: Record<string, string[]> = {},
+) => {
 	const bucket = new Set(stored);
 	const steps: string[] = [];
 	const queued: { job: MediaJob; delayMs: number | undefined }[] = [];
@@ -106,6 +112,7 @@ const worker = (stored: string[], records: () => MediaAsset[], emailRows: string
 			findManyByIds,
 			holdFiles: async (ids, ms) => (steps.push(`hold ${ids.join()} ${ms}`), 'hold_1'),
 			releaseFiles: async (ids, hold) => void steps.push(`release ${ids.join()} ${hold}`),
+			whereUsed: async (ids) => new Map(Object.entries(usedBy).filter(([id]) => ids.includes(id))),
 		},
 		emailPictures: {
 			findByKeys: async (keys) => emailRows.filter((key) => keys.includes(key)).map((key) => ({ key })) as never,
@@ -117,7 +124,7 @@ const worker = (stored: string[], records: () => MediaAsset[], emailRows: string
 	};
 	return { deps, bucket, queued, purged, steps, findManyByIds, deleteMany };
 };
-const job = (keys: string[], more: { urls?: string[] } = {}) => ({
+const job = (keys: string[], more: { urls?: string[]; waits?: JobRow } = {}) => ({
 	type: 'delete-objects' as const,
 	keys,
 	urls: [],
@@ -179,6 +186,11 @@ describe('the worker deletes stored files nobody names', () => {
 		});
 		expect([...run.bucket]).toEqual([CARD, LEFT]);
 		expect(run.queued).toEqual([{ job: job([LEFT], { urls: ['u'] }), delayMs: FILES_WAIT_MS }]);
+		// With a row there is no second job: the row stays, and the files are asked about again with it.
+		const kept = worker([CARD, LEFT], () => [row]);
+		const waits = { id: 'media_job:delete-objects:1', request: 'one' };
+		await expect(deleteFiles(kept.deps, job([CARD, LEFT], { waits }))).resolves.toMatchObject({ waiting: 1 });
+		expect(kept.queued).toEqual([]);
 	});
 
 	it('a deleted photo’s files go; those of a record that is still there stay', async () => {
@@ -224,6 +236,57 @@ describe('the worker deletes stored files nobody names', () => {
 		expect([...run.bucket]).toEqual(others);
 	});
 
+	it('the files of a photo whose record has gone stay while a product, a page or an order still names it', async () => {
+		const email = 'media/email/med_sold/red-300w-aaaaaaaa.jpg';
+		const files = ['media/med_sold/original.jpg', 'media/med_sold/red-card-400w-aaaaaaaa.webp'];
+		const other = 'media/med_x/original.jpg';
+		const run = worker([...files, email, other], () => [], [], { med_sold: ['order line picture · ST-1'] });
+		await expect(deleteFiles(run.deps, job([...files, email, other]))).resolves.toEqual({
+			deleted: 2,
+			kept: 2,
+			waiting: 0,
+			unknown: [],
+		});
+		// Its email picture has an owner of its own, Clean up's list, which doesn't name it any more.
+		expect([...run.bucket]).toEqual(files);
+		// A photo with a record is asked about by its files: a used photo's old version goes.
+		const left = worker([CARD, LEFT], () => [photo()], [], { med_p: ['product gallery · Red'] });
+		await deleteFiles(left.deps, job([CARD, LEFT]));
+		expect([...left.bucket]).toEqual([CARD]);
+	});
+
+	it('never takes a folder, nor what is next to the photos’ folders', async () => {
+		const folders = [
+			'media/',
+			'media/med_x/',
+			'media/med_x/product_3x4-as-is/',
+			'media/email/',
+			'media/email/a.jpg',
+		];
+		const run = worker([...folders, 'media/med_x/a.webp'], () => []);
+		await expect(deleteFiles(run.deps, job([...folders, 'media/med_x/a.webp']))).resolves.toMatchObject({
+			deleted: 1,
+			unknown: folders,
+		});
+		expect(run.deleteMany).toHaveBeenCalledExactlyOnceWith(['media/med_x/a.webp'], { withinMs: DELETE_WITHIN_MS });
+	});
+
+	it.each(['findManyByIds', 'whereUsed', 'findByKeys'] as const)(
+		'deletes nothing while the database doesn’t answer who names a file (%s)',
+		async (question) => {
+			const run = worker([LEFT, ORIGINAL], () => []);
+			const asked = question === 'findByKeys' ? run.deps.emailPictures : run.deps.assets;
+			vi.spyOn(asked as unknown as Record<string, () => Promise<unknown>>, question).mockRejectedValueOnce(
+				new Error('no answer'),
+			);
+			await expect(deleteFiles(run.deps, job([LEFT, ORIGINAL], { urls: ['u'] }))).rejects.toThrow('no answer');
+			expect([run.bucket.size, run.purged, run.deleteMany.mock.calls]).toEqual([2, [], []]);
+			// The job is tried again, and then it ends.
+			await deleteFiles(run.deps, job([LEFT, ORIGINAL], { urls: ['u'] }));
+			expect([run.bucket.size, run.purged]).toEqual([0, ['u']]);
+		},
+	);
+
 	it('holds the photos before it asks, and until storage has answered', async () => {
 		const other = 'media/med_x/original.jpg';
 		const run = worker([LEFT, other], () => [photo()]);
@@ -256,6 +319,7 @@ describe('a Replace that fails after it made pictures alike', () => {
 		const change = (next: MediaAsset) => (row = next);
 		const deps = {
 			assets: {
+				aboutToWrite: async () => undefined,
 				moveReplace: async (
 					_id: string,
 					from: readonly MediaReplacement['phase'][],

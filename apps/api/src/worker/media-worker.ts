@@ -48,6 +48,7 @@ import {
 	MongoJobLeaseRepository,
 	MongoJobRunRepository,
 	MongoMediaWaitingWorkRepository,
+	MongoWaitingMessageRepository,
 	photosStoppedAtEmailFolder,
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
@@ -84,6 +85,7 @@ import {
 	checkProductVideos,
 	copyYouTubePosters,
 	finishDeletion,
+	giveNewName,
 	purgeMediaTrash,
 	sweepUnfinishedUploads,
 	refreshYouTubeFeed,
@@ -119,6 +121,8 @@ import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
 import { buildNotificationPort } from '../infra/notification-factory';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
+import { WaitingMessages } from '../infra/waiting-messages';
 import { MeilisearchSearch, noProductsLoaded } from '../search/meilisearch-search';
 import { catchUpSearch, drainSearchQueue, nightlySearchCheck } from '../search/search-release';
 import { composePageBuilderJobs } from '../page-builder/page-go-live.worker';
@@ -140,6 +144,7 @@ import {
 	SAFETY_NET,
 	SAFETY_NET_EVERY_MS,
 } from './timed-jobs';
+import { rowIsStuck, rowsGoWithTheirJobs } from './waiting-rows';
 import { composeWebsiteStockSync } from './website-stock-sync';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
@@ -309,6 +314,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	// Page Builder (step 7): Go Lives waiting for pictures, the nightly check and History upkeep.
 	const pageBuilder = composePageBuilderJobs(languages, storage, queue);
+	const waitingRows = new MongoWaitingMessageRepository();
+	const filesGo = new WaitingMediaJobs(new WaitingMessages(waitingRows), queue, assets);
 
 	const plainHandlers: MediaJobHandlers = {
 		'page-go-live-waiting': async () => {
@@ -372,13 +379,11 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
-		reprocess: ({ assetId, reason }) =>
-			andCount(
-				assetId,
-				reason === 'primary'
-					? processMainPhoto(processDeps, { assetId })
-					: processMediaAsset(processDeps, { assetId, reprocess: true }),
-			),
+		reprocess: ({ assetId, reason }) => {
+			if (reason === 'primary') return andCount(assetId, processMainPhoto(processDeps, { assetId }));
+			if (reason === 'slug') return andCount(assetId, giveNewName(processDeps, { assetId }));
+			return andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: true }));
+		},
 		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {
@@ -451,6 +456,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					emailPictures,
 					storage,
 					cdn,
+					queue,
+					now,
 					transactions,
 					record: mediaLine,
 				},
@@ -458,7 +465,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			),
 		'delete-objects': async (job) => {
 			const files = await deleteFiles({ assets, emailPictures, storage, cdn, queue, now }, job);
-			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or Clean up names them`);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, something still names them`);
 			if (files.unknown.length)
 				logger.warn(`Files not deleted, they belong to no photo: ${files.unknown.slice(0, 20).join(', ')}`);
 			return files;
@@ -589,7 +596,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					assets,
 					stars: new MongoMediaFavouriteRepository(),
 					links: new MongoShareLinkRepository(),
-					queue,
+					filesGo,
 					publicUrl: (key) => storage.getUrl(key),
 					transactions,
 					record: mediaLine,
@@ -649,12 +656,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	};
 
 	// Recurring jobs, each run under its own lease, so runs never overlap however many worker copies run (N-15).
-	const handlers = leaseScheduledHandlers(plainHandlers, {
+	const leased = leaseScheduledHandlers(plainHandlers, {
 		leases,
 		runs,
 		holder,
 		warn: (message) => logger.warn(message),
 	});
+	const handlers = rowsGoWithTheirJobs(leased, waitingRows, (message) => logger.warn(message));
 
 	// The Redis safety net (owner pick R3-D a): schedulers lost with Redis come back, and media work the database says
 	// is waiting but Redis no longer holds is queued again under its own key. One worker copy at a time runs it.
@@ -743,6 +751,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		onFailed: (job, error) => {
 			logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`);
 			const work = job?.finishedOn ? job.data : null;
+			if (work)
+				rowIsStuck(waitingRows, work, error).catch((problem: unknown) =>
+					logger.warn(`${work.type}: its row doesn't say that it failed: ${String(problem)}`),
+				);
 			if (work?.type === 'process' || work?.type === 'reprocess' || work?.type === 'cut')
 				settleFailedPhoto({ assets, waiting }, work.assetId, error.message.slice(0, 500)).catch(
 					(problem: unknown) =>

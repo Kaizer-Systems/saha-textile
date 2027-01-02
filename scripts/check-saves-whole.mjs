@@ -18,6 +18,9 @@
  * for a setting and its line), with the step handed on to every store method. A mail, a payment or a file can't be in a
  * step: it is a queued job written in the step, or it is claimed first and carries a key.
  *
+ * Rows written in a step and handed over after it are no second save, where the code shows that they are the very rows the
+ * step kept (`kept-rows.mjs`). A function that only hands on what it is given counts where it is given anything else.
+ *
  * A place that is right as it is stands in `scripts/saves-not-whole.json` with its reason. The places older than this check
  * stand there under `toDo`, by the part of the code whose work they are, each with how often it saves: that list only gets
  * shorter. A new place is refused, and so is an older one that saves more often than it did. An entry that nothing matches
@@ -34,6 +37,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONSOLE, each, isFunction, placeOf, readCode, ROOT, SHOP, ts } from './code-calls.mjs';
+import { keptRows, SEND } from './kept-rows.mjs';
 
 export const LIST = 'scripts/saves-not-whole.json';
 export const CONSOLE_LIST = 'scripts/console-saves-not-whole.json';
@@ -55,6 +59,8 @@ const CODES = [
 
 /** Array methods that run the function they are given once for each row. */
 const FOR_EACH_ROW = new Set('map flatMap forEach filter some every find findIndex reduce sort from'.split(' '));
+/** Those of them that run it for every row, each once, with the row first. */
+const EVERY_ROW = new Set(['map', 'flatMap', 'forEach']);
 /** What takes a function to run it later, by itself: an event, a timer. */
 const LATER = new Set('on once addListener addEventListener setTimeout setInterval setImmediate nextTick'.split(' '));
 /** `if (context)`: with a step handed in, everything is in that step. */
@@ -84,8 +90,10 @@ const then = (a, b) => (a && b ? [...a, ...b] : null);
  * counts for nobody who calls them; `used` are those of them that save at all. `once` and `inStep` count the operations
  * (a route, a job, a command) that save one record, and that save everything in one step.
  */
-export function readSaves(root = ROOT, byItself = [], code = SHOP) {
-	const { checker, ours, fileOf, lineOf, calls, targets, callers, handedIn, queryOf, isStep } = readCode(root, code);
+export function readSaves(root = ROOT, byItself = [], which = SHOP) {
+	const code = readCode(root, which);
+	const { checker, ours, fileOf, lineOf, calls, targets, callers, handedIn, queryOf, isStep } = code;
+	const { ofHandOver, ofRows, together: answerOf } = keptRows(code, (condition) => sideOf(condition, HAS_STEPS));
 	const at = (node) => `${fileOf(node)}:${lineOf(node)}`;
 	const nameOf = (call) =>
 		ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : call.expression.getText();
@@ -153,7 +161,7 @@ export function readSaves(root = ROOT, byItself = [], code = SHOP) {
 	}
 
 	/** One save a call makes, as its caller sees it; `below`, when the rows it is made for are gone through further down. */
-	const oneSave = (call, what, many = false, below = false) => [{ call, what, many, below }];
+	const oneSave = (call, what, many = false, below = false, rows = null) => [{ call, what, many, below, rows }];
 	const labelOf = (target) => (ts.isParameter(target) ? `${target.name.getText()}()` : placeOf(target));
 
 	const known = new Map();
@@ -181,6 +189,53 @@ export function readSaves(root = ROOT, byItself = [], code = SHOP) {
 	const handedTo = (target, call, does) =>
 		new Map(target.parameters.map((parameter, index) => [parameter, handedIn(call.arguments[index]).some(does)]));
 
+	/**
+	 * What a function hands over of what it is given itself, when it saves nothing else, however it is gone through: the
+	 * parameters its rows come in by. Null for any other function.
+	 */
+	const relays = new Map();
+	function handedOnBy(fn) {
+		if (placeOf(fn) === SEND) return [{ parameter: fn.parameters[0], path: [] }];
+		if (!relays.has(fn)) {
+			// Nothing is known of one that calls itself.
+			relays.set(fn, null);
+			const all = callsIn(fn).flatMap((call) => ofCall(call));
+			if (all.every(({ rows }) => rows?.parameter.parent === fn))
+				relays.set(
+					fn,
+					all.map(({ rows }) => rows),
+				);
+		}
+		return relays.get(fn);
+	}
+	/** Whether everybody who calls a function hands it kept rows, or hands on what they are handed themselves. */
+	const asked = new Set();
+	function alwaysKept(fn, rows) {
+		if (rows.parameter.parent !== fn || asked.has(fn) || handers.has(fn) || !callers.has(fn)) return false;
+		asked.add(fn);
+		const kept = callers.get(fn).every((call) => isKept(call, ofHandOver(call, rows)));
+		asked.delete(fn);
+		return kept;
+	}
+	const isKept = (call, rows) => rows === true || (rows !== false && alwaysKept(holding.get(call), rows));
+	/**
+	 * The rows a call hands over: `true`, they were kept in their step; the parameter they come in by, where not everybody
+	 * hands in such rows; `false`, anything else, a save.
+	 */
+	function handsOver(call, target) {
+		const rows = handedOnBy(target);
+		const over = Boolean(rows) && answerOf(rows.map((one) => ofHandOver(call, one)));
+		return isKept(call, over) || over;
+	}
+	/** The same of a list gone through, whose function hands over each of its rows. */
+	function handsOverEach(call, handed) {
+		const row = handed.length === 1 && EVERY_ROW.has(nameOf(call)) && handed[0].parameters?.[0];
+		const own = Boolean(row) && handedOnBy(handed[0]);
+		if (!own || !own.every(({ parameter, path }) => parameter === row && !path.length)) return false;
+		const over = ofRows(call.expression.expression);
+		return isKept(call, over) || over;
+	}
+
 	/** What one call saves outside a step: nothing, or once (`many`: once for each row). */
 	function ofCall(call) {
 		const first = [call.expression, ...call.arguments].flatMap((part) => ofExpression(part));
@@ -193,8 +248,11 @@ export function readSaves(root = ROOT, byItself = [], code = SHOP) {
 			if (LATER.has(name)) return first;
 			const rows = handed.map((fn) => (ts.isParameter(fn) ? oneSave(call, labelOf(fn)) : wayThrough(fn)));
 			const way = rows.find((saved) => saved.length);
+			if (!way) return first;
 			const here = FOR_EACH_ROW.has(name);
-			return way ? [...first, ...oneSave(call, way[0].what, here || way[0].many, !here)] : first;
+			const over = handsOverEach(call, handed);
+			if (over === true) return first;
+			return [...first, ...oneSave(call, way[0].what, here || way[0].many, !here, over || null)];
 		}
 		for (const target of found) {
 			if (ts.isParameter(target)) {
@@ -204,11 +262,18 @@ export function readSaves(root = ROOT, byItself = [], code = SHOP) {
 			if (standsAlone(target)) continue;
 			const own = handedTo(target, call, (fn) => saves.has(fn));
 			const way = wayThrough(target).filter((save) => reallySaves(save.call, own));
-			if (way.length)
+			const over = way.length > 0 && handsOver(call, target);
+			if (way.length && over !== true)
 				return [
 					...first,
 					// The rows of what this call hands on are its own; those of a function it only calls are named there.
-					...oneSave(call, labelOf(target), way.some(({ many }) => many) && way.length === 1, !handed.length),
+					...oneSave(
+						call,
+						labelOf(target),
+						way.some(({ many }) => many) && way.length === 1,
+						!handed.length,
+						over || null,
+					),
 				];
 		}
 		return first;

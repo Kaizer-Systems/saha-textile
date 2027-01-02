@@ -1,6 +1,7 @@
 import { GIB } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { NO_SETTINGS_LOG } from '../src/infra/settings-log';
 import { AdminMediaLibraryController } from '../src/media/admin-media-library.controller';
 import { checkAppLink } from '../src/media/app-link-check';
@@ -243,5 +244,14 @@ describe('store links, image profiles, the Brand Kit and share links: the last c
 			{ ip: '10.0.0.1' } as never,
 		);
 		expect(open).toHaveBeenCalledWith('code1', { password: '', signedInAdmin: false, ip: '10.0.0.1' });
+	});
+});
+
+describe('who may throw a photo away', () => {
+	it('a move to Trash and every deletion for good ask for the right to delete', () => {
+		const rights = (name: keyof AdminMediaLibraryController) =>
+			Reflect.getMetadata(PERMISSIONS_KEY, AdminMediaLibraryController.prototype[name] as object);
+		for (const name of ['trash', 'checkTrash', 'deleteForever', 'deleteEmailPictures'] as const)
+			expect(rights(name), name).toEqual(['attachment.destroy']);
 	});
 });

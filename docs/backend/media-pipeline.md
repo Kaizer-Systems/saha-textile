@@ -90,6 +90,8 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 
 A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message. After the last try no version is left `making`, and a photo that was ready before is `ready` again (`settleFailedPhoto`).
 
+**A run that stops leaves no file that nothing names.** Just before each upload the file goes on the photo's `keptFiles`, due at once (`aboutToWrite`), and the write that makes it one of the photo's own takes it off. What a stopped worker leaves is made again by the next try, which writes the same names, or deleted by the daily `kept-files-sweep`, also when the photo has got another web file name in between.
+
 ### The kinds of upload
 
 | Upload                         | Starts at                                        | What is made                                                                                                          |
@@ -166,7 +168,7 @@ Rules every plan follows (`planDerivatives`, `planVersion`):
 
 - **Nothing is enlarged.** A width the photo cannot fill is skipped and reported as `role_width_skipped`.
 - **Banners stop at twice their slot.** A banner width beyond twice the widest place it is shown (`maxDisplayWidth`) is skipped.
-- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product queues a reprocess for its first photo, before the product is written, and that job marks the photo and makes them.
+- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product asks for them for its first photo, and the worker's job marks the photo and makes them. The request is written down in the save's own transaction, so a server that stops, or [Redis being away](queues-and-worker.md#while-redis-is-away), leaves no first photo without them.
 - **Before a product can go live** each of its photos needs `thumb`, `card` and `gallery` (`PUBLISH_REQUIRED_ROLES`).
 
 ### The five fits
@@ -230,7 +232,7 @@ A version is `making`, then `ready` or `failed`. One that cannot be made fails a
 
 `share`, `story`, `feed_square`, `email_thumb`, `site_share` and the two review roles belong to no version (`PER_PHOTO_ROLES`). They are made once and added only where missing.
 
-**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo, the garbage collection and the clean-up jobs. `isEmailPictureKey` (`storage-keys.ts`) is the one test every deletion applies: a key under `media/email/`, a key at the first layout's address `email/{assetId}/…`, or an older name that carries the role. When their photo is replaced, deleted or collected they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand.
+**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo, the garbage collection and the clean-up jobs. `isEmailPictureKey` (`storage-keys.ts`) is the one test every deletion applies: a key under `media/email/`, a key at the first layout's address `email/{assetId}/…`, or an older name that carries the role. When their photo is replaced, deleted or collected they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand. The one exception was in no email: a picture that a stopped run wrote and no photo ever showed goes with the run's other files, unless Clean up lists its address.
 
 The address written into an email that was sent is kept as issued on purpose: nothing rewrites a sent email, and the file at that address stays.
 
@@ -265,6 +267,8 @@ A Replace keeps every page pointing at the same photo while its picture changes.
 
 A focal point, a new file name and bringing versions up to date run through the same steps with a reason (`focal`, `rename`, `refresh`) and the photo's own original, which is never deleted by them.
 
+**Of two new names the newer one wins.** While the worker makes a photo's files, a new name is refused with `rename_waits` and nothing is saved. In every other state the run reads the name when it takes the photo. A photo without versions takes the new name at once, and the `reprocess` job with reason `slug` (`giveNewName`) makes its files again: it does nothing when every file already wears the name (`wearsItsName`), goes on as a Replace when the photo got a version in between, and is tried again while another run has the photo.
+
 ## Swatch cuts
 
 A swatch shows the fabric, not the whole product photo. An admin drags a square onto a photo; `POST /admin/media/library/files/:id/cuts` saves it as a picture of its own with one version, `swatch_1x1.as_is`, and a record of the photo and the square it came from (`cutFrom`).
@@ -276,7 +280,7 @@ A swatch shows the fabric, not the whole product photo. An admin drags a square 
 
 ## Review photos
 
-A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it removes the records in that step and deletes the files (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
+A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it, or an edit in which the customer drops a photo, removes the records in that step (`discardReviewPhotos`). The request to delete their files is written down there as well, so neither a stop nor [Redis being away](queues-and-worker.md#while-redis-is-away) leaves files nobody knows of. Until approval a moderator sees the photo through a signed address valid 10 minutes.
 
 ## Removing files
 
@@ -293,13 +297,18 @@ Nothing the website uses is ever removed, and every removal has a waiting time.
 | The new photo of a Replace that was cancelled, or cleared after it failed | Its file goes among the kept files in the write that clears the Replace; the photo keeps its own original                                                              | At once; by `kept-files-sweep` when the queue did not answer                         |
 | A .zip download                                                           | A folder download written into Spaces                                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                                           |
 
-Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, in one step with their stars, share links and the line in the edit log that names them. The folders go with the last hundred. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, with a line under the name of the person who asked, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
+Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`), each hundred in one step: the records go, with their stars and share links, the line in the edit log that names them, and a row with the whole address of each of their files ([rows that wait for the queue](./queues-and-worker.md#while-redis-is-away)). The folders go with the last hundred. A request that stops in the middle therefore leaves each photo either whole in Trash or gone with its files asked for, also while Redis is away. After the step the worker takes the row's `delete-objects` job: it deletes the files nothing names, then clears their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo's email pictures are not in the row: they are recorded for Clean up.
+
+In its step each hundred asks once more who uses these photos (`whereUsed`, the same question as Move to Trash). One that something uses by now, such as a form that was open while the photo went to Trash, stays in Trash with its files, and so does the folder it lies in. When the database doesn't answer the question, the step is taken back and nothing is deleted. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
+
+Until 2 January 2027 a `delete-media` job was queued before the records went. Nothing asks for one any more; the worker still finishes those an older version left in the queue (`finishDeletion`).
 
 A file's address is made of what is in it, so a picture made again alike gets the address it had, and a deletion that waits for storage can find its file in use again. `deleteFiles` therefore asks who names a file just before it goes:
 
 - **A file the photo's record names stays:** a picture or original it has, a new photo being uploaded, a file kept after a Replace whose day has not come. So does an email picture that Clean up lists.
 - **Files of a photo whose pictures are being made wait** five minutes (`FILES_WAIT_MS`) and are asked about again, because the record does not name what is being made yet.
-- **Files of a record about to be deleted wait the same five minutes:** an unfinished upload, a cancelled one, a swatch cut nothing uses, a photo the garbage collection removes, an email picture deleted in Clean up. Their job is queued first, so a stop leaves no file behind, and a record that is still there when it runs keeps its files. An upload that finishes in the second it is cancelled or swept keeps its record: both remove only a record that still waits for its bytes.
+- **Files of a record about to be deleted wait the same five minutes:** an unfinished upload, a swatch cut nothing uses, a photo the garbage collection removes. Their job is queued first, so a stop leaves no file behind, and a record that is still there when it runs keeps its files. An upload that finishes in the second it is cancelled or swept keeps its record: both remove only a record that still waits for its bytes.
+- **The file of a cancelled upload waits five minutes too,** because the browser may still be sending it. Its record goes at once, in one step with the row that asks for the file; an email picture deleted in Clean up goes the same way, without the wait.
 - **A file at an address the job can't ask about stays,** and the worker's log names it. Such a file is deleted by what owns it (see the table below).
 
 Between the question and the deletion no picture can come to need a file. The job first holds the photos it asks about (`holdFiles`, `filesHeld` on the record, by the database's clock). A run that takes one of them to make its pictures (`claimForProcessing`, or `moveReplace` to `making`) gets it only once the hold has ended, and a run that took it earlier is seen in the record. Storage has 60 seconds to answer a deletion (`DELETE_WITHIN_MS`); a hold runs out by itself after two minutes, so a worker that stops holds nothing back for longer. A deletion storage didn't answer leaves its hold to run out, because storage may still carry it out, and the queue tries it again.
@@ -308,7 +317,7 @@ Where stored files are named, and who asks before they are deleted:
 
 | Named in                                                                                       | Address                                        | Deleted by                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mediaAssets`: the original, the new photo of a Replace, pictures, video files, kept files     | `media/<photo>/…`                              | `deleteFiles`, which reads the record; `finishDeletion`, only for a photo without a record                                                                       |
+| `mediaAssets`: the original, the new photo of a Replace, pictures, video files, kept files     | `media/<photo>/…`                              | `deleteFiles`, which reads the record                                                                                                                            |
 | `emailPictures`: email pictures whose photo was replaced or deleted                            | `media/email/<photo>/…`                        | `deleteFiles`, which reads the photo's record and this list                                                                                                      |
 | The `email/` folder: the first layout's email pictures, and logos placed by hand               | `email/…`                                      | Nobody: storage refuses every write and delete there                                                                                                             |
 | Site setting `youtube.feed`: the posters of the shown videos, and old ones still to be deleted | `youtube/…`                                    | `copyYouTubePosters`, inside the refresh that decides what is shown; refreshes run one at a time. What storage didn't delete stays listed for the next one       |
@@ -377,18 +386,18 @@ Without `YOUTUBE_API_KEY` the refresh and the check are skipped and say so in th
 
 ## Jobs on the media queue
 
-| Job               | Key                          | Queued by                                                        |
-| ----------------- | ---------------------------- | ---------------------------------------------------------------- |
-| `process`         | `process-<asset>`            | Finalize                                                         |
-| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit             |
-| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date   |
-| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                       |
-| `drop-cut`        | none                         | A value saved without a cut it held                              |
-| `zip`             | `zip-<zip>`                  | A folder download                                                |
-| `delete-media`    | `delete-media-<its photos>`  | Delete for good and `trash-purge`, a hundred photos a job        |
-| `delete-objects`  | none                         | The other removals of stored files, as far as nothing names them |
-| `purge`           | none                         | A CDN purge alone                                                |
-| `youtube-refresh` | none                         | **Refresh now**                                                  |
+| Job               | Key                          | Queued by                                                      |
+| ----------------- | ---------------------------- | -------------------------------------------------------------- |
+| `process`         | `process-<asset>`            | Finalize                                                       |
+| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit           |
+| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date |
+| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                     |
+| `drop-cut`        | none                         | A value saved without a cut it held                            |
+| `zip`             | `zip-<zip>`                  | A folder download                                              |
+| `delete-media`    | `delete-media-<its photos>`  | Nothing any more: jobs an older version left in the queue      |
+| `delete-objects`  | none                         | Every removal of stored files, as far as nothing names them    |
+| `purge`           | none                         | A CDN purge alone                                              |
+| `youtube-refresh` | none                         | **Refresh now**                                                |
 
 A keyed job folds a second request into the one waiting or running. A finished job keeps its key for a day, so a request a person can make again (`reprocess`, `replace`, `cut`, `delete-media`) clears a finished or failed job first. Jobs are tried five times with a growing wait; finished ones are kept a day and failed ones a week. The two deletions carry long lists of files, so they leave the queue as soon as they are done, and they are tried fifteen times, for nearly two days, because their records are gone by then.
 

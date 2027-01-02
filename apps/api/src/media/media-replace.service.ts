@@ -8,7 +8,6 @@ import type {
 	MediaProfileRefresh,
 	MediaProfileRefreshStarted,
 	MediaReplaceRequest,
-	MediaReplacement,
 	MediaReplaceStatus,
 	MediaReplaceUpload,
 	MediaVersion,
@@ -20,6 +19,7 @@ import {
 	type MediaJobQueuePort,
 	type MediaProfileRepository,
 	MEDIA_INGEST_POLICY,
+	type MeasuredPhoto,
 	type StoragePort,
 	type ReplaceCheck,
 	type TransactionContext,
@@ -27,7 +27,9 @@ import {
 	checkReplace,
 	deleteKeptDue,
 	estimateVersionBytes,
+	isMeasured,
 	olderVersions,
+	ownOriginal,
 	replacementOriginalKey,
 } from '@saha-textile/core-domain';
 
@@ -42,6 +44,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { askWorker } from '../infra/waiting-media-jobs';
 import { fileName } from './media-library.service';
 import { LIMIT_VALUES, PHOTO_LIMIT_WORDS, tooManyPixels } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
@@ -176,7 +179,7 @@ export class MediaReplaceService {
 			if (!(await this.assets.startReplace(id, run))) throw refuse('focal_waits');
 			return true;
 		}).finally(() => (crops ? this.storageCheck.release(holdId(id)) : undefined));
-		if (remade) await this.queue.enqueue({ type: 'replace', assetId: id });
+		if (remade) await askWorker(this.queue, { type: 'replace', assetId: id });
 		return this.status(id);
 	}
 
@@ -231,7 +234,7 @@ export class MediaReplaceService {
 			await alongside(context);
 			await this.record(actor, 'media.rename', named, id, context);
 		}).finally(() => this.storageCheck.release(holdId(id)));
-		await this.queue.enqueue({ type: 'replace', assetId: id });
+		await askWorker(this.queue, { type: 'replace', assetId: id });
 		return this.status(id);
 	}
 
@@ -280,7 +283,7 @@ export class MediaReplaceService {
 					return;
 				}
 				started += 1;
-				await this.queue.enqueue({ type: 'replace', assetId: asset.id });
+				await askWorker(this.queue, { type: 'replace', assetId: asset.id });
 			});
 		} finally {
 			await this.storageCheck.release(hold);
@@ -327,7 +330,7 @@ export class MediaReplaceService {
 			const replaced = { name: fileName(asset), bytes, versions: (asset.versions ?? []).length };
 			await this.record(actor, 'media.replace', replaced, id, context);
 		});
-		await this.queue.enqueue({ type: 'replace', assetId: id });
+		await askWorker(this.queue, { type: 'replace', assetId: id });
 		await this.storageCheck.release(holdId(id));
 		return this.status(id);
 	}
@@ -406,38 +409,11 @@ export class MediaReplaceService {
 	}
 }
 
-/** A photo that can be made again from its own original. */
-type MeasuredPhoto = MediaAsset & { originalStorageKey: string; width: number; height: number };
-const isMeasured = (asset: MediaAsset): asset is MeasuredPhoto =>
-	!!asset.originalStorageKey && !!asset.width && !!asset.height;
-
 /** What a new focal point makes again: the photo's crops. Null when it has none, or can't be made again. */
 const cropsOf = (asset: MediaAsset): { photo: MeasuredPhoto; bytes: number } | null => {
 	const crops = (asset.versions ?? []).filter((version) => version.fill === 'crop').length;
 	return crops && isMeasured(asset) ? { photo: asset, bytes: estimateVersionBytes(asset, crops) } : null;
 };
-
-/** A run on the photo's own original: a focal point, a new name or today's profile settings. */
-const ownOriginal = (
-	asset: MeasuredPhoto,
-	why: Pick<MediaReplacement, 'reason' | 'slug' | 'profileKey'>,
-	by: string,
-	now: Date,
-): MediaReplacement => ({
-	key: asset.originalStorageKey,
-	contentType: asset.originalFormat,
-	byteSize: asset.originalByteSize,
-	width: asset.width,
-	height: asset.height,
-	sha256: asset.sha256 ?? null,
-	phase: 'queued',
-	...why,
-	made: 0,
-	total: 0,
-	error: null,
-	startedAt: now.toISOString(),
-	by,
-});
 
 /** Photos read at a time while bringing a profile up to date. */
 const REFRESH_PAGE = 200;

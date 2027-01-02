@@ -108,6 +108,7 @@ const harness = (
 	let row = start;
 	const jobs: MediaJob[] = [];
 	const assets = {
+		aboutToWrite: async () => undefined,
 		moveReplace: async (
 			_id: string,
 			from: readonly MediaReplacement['phase'][],

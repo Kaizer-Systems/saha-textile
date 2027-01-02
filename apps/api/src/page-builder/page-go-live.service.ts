@@ -313,8 +313,9 @@ export class PageGoLiveService {
 	/**
 	 * Go Live now, at a time, or by itself once its pictures are ready (E5). The draft checked is the draft that goes:
 	 * a newer one is refused (409). Linked blocks are drawn into a revision of their own first, so what went live is
-	 * kept exactly. That revision, the schedule entry, the revision's mark, the layout's pointer, the review asked for
-	 * and the line in the edit log are one step; the same switch pressed again adds nothing.
+	 * kept exactly. That revision, the schedule entry, the revision's mark, the layout's pointer, the review asked for,
+	 * the line in the edit log and the request to ask the shop for the page (FX-8) are one step; the same switch pressed
+	 * again adds nothing.
 	 */
 	async goLive(
 		actor: string | null,
@@ -348,7 +349,8 @@ export class PageGoLiveService {
 		const from =
 			// "Now" picked a little while ago starts now: at its own moment, a switch made since then would win over it.
 			request.from && Date.parse(request.from) > now.getTime() ? request.from : now.toISOString();
-		const older = await this.builder.inOneStep(async (context) => {
+		const live = Date.parse(from) <= now.getTime();
+		const { older, warms } = await this.builder.inOneStep(async (context) => {
 			const current = await this.requireLayout(id);
 			const handBack = await this.handBack(current, request);
 			// What was checked is what goes, so a draft saved meanwhile is refused. Linked blocks drawn in: that content
@@ -362,18 +364,18 @@ export class PageGoLiveService {
 					by: actor,
 					at: now.toISOString(),
 				});
-			if (!going) return current;
+			if (!going) return { older: current, warms: [] };
 			const entry: ScheduleEntry = { revisionId: going.id, layoutId: id, from, until: request.until, by: actor };
-			if (waiting)
+			if (waiting) {
 				await this.wait(layout.pageType, { entry, handBack, requestedAt: now.toISOString() }, now, context);
-			else await this.switchTo(layout.pageType, entry, handBack, now, {}, context);
-			return null;
+				return { older: null, warms: [] };
+			}
+			await this.switchTo(layout.pageType, entry, handBack, now, {}, context);
+			return { older: null, warms: await this.builder.keepWarms(layout.pageType, now, live, context) };
 		});
 		if (older) throw await this.builder.movedOn(older);
 		if (waiting) return { state: 'waiting', page: await this.builder.page(layout.pageType, now) };
-		// FX-8: the shop is asked for the page just after each switch, and now when this one shows at once.
-		const live = Date.parse(from) <= now.getTime();
-		await this.builder.warmSwitches(layout.pageType, now, live);
+		await this.builder.sendWarms(warms);
 		return { state: live ? 'live' : 'scheduled', page: await this.builder.page(layout.pageType, now) };
 	}
 
@@ -486,9 +488,10 @@ export class PageGoLiveService {
 				if (!held && problems.length) continue;
 				const from = Date.parse(row.entry.from) < now.getTime() ? now.toISOString() : row.entry.from;
 				const ended = !held && !!row.entry.until && endMoment(row.entry.until) <= new Date(from);
-				const settled = await this.builder.inOneStep(async (context) => {
-					if (!(await this.takeOffWaiting(pageType, row, now))) return false;
-					if (held || ended)
+				const live = Date.parse(from) <= now.getTime();
+				const warms = await this.builder.inOneStep(async (context) => {
+					if (!(await this.takeOffWaiting(pageType, row, now))) return null;
+					if (held || ended) {
 						await this.builder.record(
 							null,
 							'page_layout.go_live_dropped',
@@ -496,19 +499,20 @@ export class PageGoLiveService {
 							ended ? { ended: true } : { problems: problems.length },
 							context,
 						);
-					else
-						await this.switchTo(
-							pageType,
-							{ ...row.entry, from },
-							row.handBack,
-							now,
-							{ byItself: true },
-							context,
-						);
-					return true;
+						return null;
+					}
+					await this.switchTo(
+						pageType,
+						{ ...row.entry, from },
+						row.handBack,
+						now,
+						{ byItself: true },
+						context,
+					);
+					return this.builder.keepWarms(pageType, now, live, context);
 				});
-				if (!settled || held || ended) continue;
-				await this.builder.warmSwitches(pageType, now, Date.parse(from) <= now.getTime());
+				if (!warms) continue;
+				await this.builder.sendWarms(warms);
 				went += 1;
 			}
 		}
@@ -590,10 +594,10 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		const shownAt = await this.builder.inOneStep(async (context) => {
+		const { shownAt, warms } = await this.builder.inOneStep(async (context) => {
 			const { schedule, moment } = await this.scheduleNow(pageType, now);
 			const showing = liveEntry(schedule, moment);
-			if (offered && showing?.revisionId === offered) return moment;
+			if (offered && showing?.revisionId === offered) return { shownAt: moment, warms: [] };
 			const previous = previousLiveEntry(schedule, showing);
 			if (!previous) throw gone('nothing_to_put_back');
 			if (offered && previous.revisionId !== offered) throw putBackChanged();
@@ -602,9 +606,9 @@ export class PageGoLiveService {
 			const entry: ScheduleEntry = { revisionId, layoutId, from: at, until: null, by: actor };
 			await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, at });
 			await this.builder.record(actor, 'page_layout.put_back', layoutId, { revisionId }, context);
-			return moment;
+			return { shownAt: moment, warms: await this.builder.keepWarms(pageType, moment, true, context) };
 		});
-		await this.builder.warmSwitches(pageType, shownAt, true);
+		await this.builder.sendWarms(warms);
 		return this.builder.page(pageType, shownAt);
 	}
 

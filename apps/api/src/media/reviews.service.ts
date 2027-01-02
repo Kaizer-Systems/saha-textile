@@ -27,6 +27,7 @@ import {
 	type CustomerRepository,
 	type OrderRepository,
 	type ProductRepository,
+	type ReviewPhotoDeps,
 	type ReviewRepository,
 	type SearchOutboxRepository,
 	type StoragePort,
@@ -59,6 +60,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 import { MediaService } from './media.service';
 
 const REVIEWABLE_ORDER_STATUSES = new Set(['delivered']);
@@ -91,6 +93,8 @@ export class ReviewsService {
 		@Inject(SEARCH_OUTBOX) private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	async presignPhoto(customerId: string, request: ReviewPhotoPresignRequest): Promise<MediaPresignResponse> {
@@ -173,11 +177,11 @@ export class ReviewsService {
 
 	/**
 	 * The author's edit goes back to moderation (owner decision 2026-11-08). Photos dropped from
-	 * the review are deleted; new ones must be the customer's own processed uploads. When the
-	 * review was approved, the public rating is recomputed in the same step.
+	 * the review are deleted, and the request for their files is kept in that step; new ones must be the customer's own
+	 * processed uploads. When the review was approved, the public rating is recomputed in the same step.
 	 */
 	async update(customerId: string, reviewId: string, request: ReviewUpdateRequest): Promise<Review> {
-		const save = async () => {
+		return this.inStep(async (_context, photos) => {
 			// Read here: a photo a moderator took off the review meanwhile is checked like a new one.
 			const current = await this.reviews.findById(reviewId);
 			if (!current || current.userId !== customerId)
@@ -196,7 +200,7 @@ export class ReviewsService {
 			}
 			const next = [...new Set(request.imageAssetIds)];
 			const dropped = current.imageAssetIds.filter((id) => !next.includes(id));
-			if (dropped.length) await discardReviewPhotos(this.photoDeps(), dropped);
+			if (dropped.length) await discardReviewPhotos(photos, dropped);
 			const saved = await this.reviews.updateByAuthor({
 				reviewId,
 				userId: customerId,
@@ -208,8 +212,24 @@ export class ReviewsService {
 			if (!saved) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
 			if (current.status === 'approved') await this.rateAgain(current.productId);
 			return saved;
+		});
+	}
+
+	/**
+	 * One step, with what removes photos in it: the request for their files is kept there, and sent after it. Nothing else
+	 * would find the files again, as their records have gone by then.
+	 */
+	private async inStep<T>(
+		work: (context: TransactionContext | undefined, photos: ReviewPhotoDeps) => Promise<T>,
+	): Promise<T> {
+		const step = async (context?: TransactionContext) => {
+			const asked = this.follows?.deletionsIn(context);
+			const done = await work(context, { ...this.photoDeps(), ...(asked ? { queue: asked.queue } : {}) });
+			return { done, rows: asked?.rows ?? [] };
 		};
-		return this.transactions ? this.transactions.withTransaction(save) : save();
+		const { done, rows } = await (this.transactions ? this.transactions.withTransaction(step) : step());
+		await this.follows?.send(rows);
+		return done;
 	}
 
 	async submit(customerId: string, request: ReviewSubmitRequest): Promise<Review> {
@@ -305,7 +325,7 @@ export class ReviewsService {
 		return { items, total: page.total, page: page.page, pageSize: page.pageSize };
 	}
 
-	private photoDeps() {
+	private photoDeps(): ReviewPhotoDeps {
 		return { assets: this.assets, storage: this.storage, queue: this.queue, transactions: this.transactions };
 	}
 
@@ -318,10 +338,10 @@ export class ReviewsService {
 
 		// The decision, its photos, the rating it changes and its line in the edit log commit together, so the public rating
 		// never disagrees with the approved reviews behind it, and nobody shows or hides a review without a line.
-		const decide = async (context?: TransactionContext) => {
+		return this.inStep(async (context, photos) => {
 			const before = await this.reviews.findById(reviewId);
-			await showReviewPhotos(this.photoDeps(), opened);
-			if (!approved) await discardReviewPhotos(this.photoDeps(), before?.imageAssetIds ?? []);
+			await showReviewPhotos(photos, opened);
+			if (!approved) await discardReviewPhotos(photos, before?.imageAssetIds ?? []);
 			const moderated = await this.reviews.moderate({
 				reviewId,
 				status: approved ? 'approved' : 'rejected',
@@ -335,8 +355,7 @@ export class ReviewsService {
 			await this.rateAgain(review.productId);
 			await this.recordDecision(actorId, request.decision, before, moderated, context);
 			return moderated;
-		};
-		return this.transactions ? this.transactions.withTransaction(decide) : decide();
+		});
 	}
 
 	/** Who showed or hid which review, and the review before and after. */

@@ -4,6 +4,7 @@ import type { MediaJob, MediaJobPresencePort, MediaJobQueuePort, QueuedJobState 
 import { type Job, Queue, Worker } from 'bullmq';
 import { z } from 'zod';
 
+import { AnswerLimit, type AnswerLimits, within } from './answer-limit.js';
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
 
@@ -130,6 +131,8 @@ const DEFAULT_JOB_OPTIONS = {
 const DELETION_OPTIONS = { attempts: 15, removeOnComplete: true } as const;
 const DELETIONS = new Set<MediaQueueJob['type']>(['delete-media', 'delete-objects']);
 
+const keyOfText = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
 /**
  * A stable id per record, so a double-clicked "finalize" or a reprocess requested while one is still waiting collapses
  * into a single job, and the safety net can ask whether a record's job is still there. Separators are `-`: BullMQ
@@ -145,10 +148,12 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
 	// anew has other files or another day in Trash, so it gets a job of its own.
 	if (job.type === 'delete-media') {
 		const what = JSON.stringify(job.photos.map((photo) => [photo.id, photo.trashedAt, photo.keys]));
-		return `delete-media-${createHash('sha256').update(what).digest('hex').slice(0, 32)}`;
+		return `delete-media-${keyOfText(what)}`;
 	}
 	// One warm per page and switch moment, however often the schedule is saved (Page Builder FX-8).
 	if (job.type === 'page-warm') return `page-warm-${job.pageType}-${Date.parse(job.at)}`;
+	// Files, addresses and cuts that go: asked for again while its row stands, one request is still one job.
+	if ('waits' in job && job.waits) return `row-${keyOfText(JSON.stringify([job.waits.id, job.waits.request]))}`;
 	return undefined;
 };
 
@@ -158,14 +163,15 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
  */
 const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut', 'delete-media']);
 
-/** Work that a run already going has not seen, so it needs a run of its own after that one. */
+/** Work that a run already going has not seen, so it needs a run of its own after that one. Where it has, that one does nothing. */
 const runsAfter = (job: MediaJob): boolean =>
 	job.type === 'cut' ||
 	// A deletion under way has already asked which photos are still there; one of them may have been put back and
 	// deleted anew.
 	job.type === 'delete-media' ||
-	// A first photo's run that finds the photo taken only marks it; the run that has the photo asks for this one.
-	(job.type === 'reprocess' && (job.reason === 'versions' || job.reason === 'primary'));
+	// A first photo's run that finds the photo taken only marks it; the run that has the photo asks for this one. A new
+	// web file name may be saved when the run for the one before it has just written its last file.
+	(job.type === 'reprocess' && ['versions', 'primary', 'slug'].includes(job.reason));
 
 const keyOf = (job: MediaJob): string => {
 	const jobId = jobIdFor(job);
@@ -189,8 +195,18 @@ const unfinished = async (job: Job<MediaQueueJob> | undefined): Promise<Job<Medi
  */
 export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresencePort {
 	private instance: Queue<MediaQueueJob> | null = null;
+	private readonly limit: AnswerLimit;
 
-	constructor(private readonly config: RedisConnectionConfig) {}
+	/**
+	 * With `answerWithinMs` (the API, where somebody waits for an answer) a job that Redis has not taken by then is
+	 * refused; without it (the worker and the seeds) it waits for Redis.
+	 */
+	constructor(
+		private readonly config: RedisConnectionConfig,
+		limits: AnswerLimits = {},
+	) {
+		this.limit = new AnswerLimit(limits, () => this.queue.count());
+	}
 
 	/**
 	 * Connects on first use, not at construction: an API process that never touches media
@@ -206,29 +222,22 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 		return this.instance;
 	}
 
-	/**
-	 * For the readiness probe. Bounded here because this connection waits for Redis forever by
-	 * design (`maxRetriesPerRequest: null`), and a probe must answer.
-	 */
+	/** For the readiness probe, which must answer while Redis is away. */
 	async isReachable(timeoutMs = 1500): Promise<boolean> {
-		let timer: NodeJS.Timeout | undefined;
-		const expired = new Promise<boolean>((done) => {
-			timer = setTimeout(() => done(false), timeoutMs);
-		});
-		const answered = this.queue.count().then(
+		return within(this.queue.count(), timeoutMs).then(
 			() => true,
 			() => false,
 		);
-		try {
-			return await Promise.race([answered, expired]);
-		} finally {
-			clearTimeout(timer);
-		}
 	}
 
-	async enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+	/** A job refused for its time may still arrive once Redis is back: it does nothing a second time (`MediaJob`). */
+	enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
+		return this.limit.keep(() => this.add(job, options));
+	}
+
+	private async add(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
 		let jobId = jobIdFor(job);
-		if (jobId && ASKED_AGAIN.has(job.type)) {
+		if (jobId && (job.waits || ASKED_AGAIN.has(job.type))) {
 			const earlier = await unfinished(await this.queue.getJob(jobId));
 			// A cut asked for again while its earlier cut runs (a Replace of the photo just finished) runs after it, from
 			// the new original, instead of folding into the run that read the old one. So does a version asked for while

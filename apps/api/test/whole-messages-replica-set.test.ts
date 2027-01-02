@@ -57,10 +57,12 @@ import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { WorklistService } from '../src/payroll/worklist';
+import { bootOn, canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { nothingOfItStays } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
+import { keepRows } from './accuracy/over-http';
 import { wholeRound } from './waiting-messages-copy';
 
 /**
@@ -86,6 +88,7 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		await keepRows();
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(NOW);
 		at(LateOrderNotices).onModuleInit();
@@ -552,5 +555,45 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 		expect(await tells('newsletter_confirm', email, join)).toEqual({ status: 'check_email' });
 		sent = [];
 		await tells('newsletter_confirm', email, join);
+	});
+
+	/** What the Worklist of this app says of the kind, for somebody who may see everything. */
+	const onWorklist = async (kind: string) =>
+		(await at(WorklistService).rows(owner, NOW)).filter((row) => row.kind === kind).map(({ params }) => params);
+
+	it('work on a photo that keeps failing is on the Worklist until it is done', async () => {
+		const rows = new MongoWaitingMessageRepository();
+		const row = { id: 'media_job:gone', request: 'one' };
+		await rows.add(
+			{ ...row, kind: 'media_job', recordId: 'gone', about: { type: 'delete-objects' } },
+			{ sendWithinMs: null, holdMs: 0 },
+			{},
+		);
+		expect(await onWorklist('photo_work_stuck')).toEqual([]);
+		await rows.stuck(row, 'storage away', 60_000);
+		expect(await onWorklist('photo_work_stuck')).toEqual([{ what: 'files', count: 1 }]);
+		await rows.remove(row.id, row.request);
+		expect(await onWorklist('photo_work_stuck')).toEqual([]);
+	});
+
+	it('a customer no message told of a changed email is on the Worklist until one goes', async () => {
+		const id = 'cus_maya';
+		await CustomerModel.create({ _id: id, email: 'maya@example.test', displayName: 'Maya Sen', status: 'active' });
+		stopped = true;
+		const actor = { actorUserId: OWNER_ID, requestId: null };
+		await at(CustomerLifecycleService).changeSignInAddress(id, { email: 'maya.sen@example.test' }, actor);
+		const again = async () => {
+			await WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(0) } });
+			await at(WaitingMessages).round(wholeRound);
+		};
+		for (let tries = 1; tries < 5; tries += 1) {
+			expect(await onWorklist('customer_not_warned')).toEqual([]);
+			await again();
+		}
+		expect(await onWorklist('customer_not_warned')).toEqual([{ name: 'Maya Sen', what: 'email', days: 14 }]);
+		[stopped, sent] = [false, []];
+		await again();
+		expect(sent.map(({ destination }) => destination)).toEqual(['maya@example.test']);
+		expect(await onWorklist('customer_not_warned')).toEqual([]);
 	});
 });

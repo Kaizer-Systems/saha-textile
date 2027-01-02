@@ -99,6 +99,7 @@ const harness = (start: MediaAsset, probe = { width: 3000, height: 4000, format:
 	const jobs: MediaJob[] = [];
 	const progress: { made?: number; total?: number }[] = [];
 	const assets = {
+		aboutToWrite: async () => undefined,
 		moveReplace: async (
 			_id: string,
 			from: readonly MediaReplacement['phase'][],

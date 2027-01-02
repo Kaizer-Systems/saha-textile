@@ -3,6 +3,7 @@ import type { MediaAsset } from '@saha-textile/contracts';
 import type { CdnPurgePort } from '../ports/cdn-purge.port';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { MediaJob, MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { MediaBrowseRepository } from '../ports/media-library.repository';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import type { StoragePort } from '../ports/storage.port';
 import { isEmailPictureKey } from './storage-keys';
@@ -20,9 +21,10 @@ export const HOLD_FILES_MS = 2 * DELETE_WITHIN_MS;
 
 /**
  * The photo a stored file belongs to (`media/<photo>/…`, an email picture's `media/email/<photo>/…`); null for a file at any
- * other address, whose owner this job can't ask.
+ * other address, whose owner this job can't ask, and for a folder.
  */
-const photoOf = (key: string): string | null => /^media\/(?:email\/)?([^/]+)\//.exec(key)?.[1] ?? null;
+const photoOf = (key: string): string | null =>
+	/^media\/(?:email\/)?(?!email\/)([^/]+)\/(?:.*[^/])$/.exec(key)?.[1] ?? null;
 
 /**
  * Every stored file a photo's record names: what it shows, its original, a new photo being uploaded, and what a Replace left
@@ -50,7 +52,8 @@ const beingMade = (asset: MediaAsset): boolean =>
 	!!asset.versions?.some((version) => version.state === 'making');
 
 export interface DeleteFilesDeps {
-	assets: Pick<MediaAssetRepository, 'findManyByIds' | 'holdFiles' | 'releaseFiles'>;
+	assets: Pick<MediaAssetRepository, 'findManyByIds' | 'holdFiles' | 'releaseFiles'> &
+		Pick<MediaBrowseRepository, 'whereUsed'>;
 	emailPictures: Pick<EmailPictureRepository, 'findByKeys'>;
 	storage: Pick<StoragePort, 'deleteMany'>;
 	cdn: CdnPurgePort;
@@ -67,6 +70,8 @@ export interface DeleteFilesDeps {
  * made again meanwhile. So who names a file is asked here, just before it goes:
  *
  * - a file its photo's record names stays, and so does an email picture that Clean up lists;
+ * - a photo's record has gone, and a product, a page, an order or anything else still names the photo: its files stay, as
+ *   an order shows its picture by the address it kept;
  * - files of a photo whose pictures are being made wait until that is done, then they are asked about again;
  * - a file at an address this job can't ask about stays. Each of those has its own owner, who deletes it: a video's poster
  *   (`copyYouTubePosters`), a .zip download, a gift card's picture, a signature, the Brand Kit's files.
@@ -91,6 +96,9 @@ export async function deleteFiles(
 	const named = new Set(listed.map((row) => row.key));
 	const now = deps.now();
 	for (const photo of photos.values()) for (const key of filesNamed(photo, now)) named.add(key);
+	// An email picture outlives its photo: only Clean up's list speaks for it.
+	const used = await deps.assets.whereUsed(ids.filter((id) => !photos.has(id)));
+	for (const file of asked) if (used.has(file.photo) && !isEmailPictureKey(file.key)) named.add(file.key);
 
 	const free = asked.filter((file) => !named.has(file.key));
 	const inHand = new Set([...photos.values()].filter(beingMade).map((photo) => photo.id));
@@ -100,7 +108,8 @@ export async function deleteFiles(
 	// Not when the deletion failed: storage may still carry it out, so its hold runs out by itself.
 	await deps.assets.releaseFiles(ids, hold);
 	if (job.urls.length) await deps.cdn.purgeUrls(job.urls);
-	// Last: a job tried again because storage or the CDN didn't answer hasn't queued these yet.
-	if (later.length) await deps.queue.enqueue({ ...job, keys: later }, { delayMs: FILES_WAIT_MS });
+	// Last: a job tried again because storage or the CDN didn't answer hasn't queued these yet. One with a row isn't queued
+	// again: its row stays, and the files are asked about again with it.
+	if (later.length && !job.waits) await deps.queue.enqueue({ ...job, keys: later }, { delayMs: FILES_WAIT_MS });
 	return { deleted: keys.length, kept: asked.length - free.length, waiting: later.length, unknown };
 }

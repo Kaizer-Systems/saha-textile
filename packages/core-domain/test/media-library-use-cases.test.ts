@@ -66,6 +66,7 @@ function world(assets: MediaAsset[], folders: MediaFolder[]) {
 	const audit: Array<{ action: string; metadata: Record<string, unknown> }> = [];
 	const removedStars: Array<[string, readonly string[]]> = [];
 	const removedLinks: string[] = [];
+	const used = new Map<string, string[]>();
 	const deps = {
 		folders: {
 			findManyByIds: async (ids: readonly string[]) => ids.map((id) => dirs.get(id)).filter((row) => !!row),
@@ -79,6 +80,7 @@ function world(assets: MediaAsset[], folders: MediaFolder[]) {
 				[...files.values()].filter((row) => row.trashedAt && ids.includes(row.folderId ?? '')),
 			listTrashedBefore: async (cutoff: string, limit: number) =>
 				[...files.values()].filter((row) => row.trashedAt && row.trashedAt <= cutoff).slice(0, limit),
+			whereUsed: async () => used,
 		},
 		assets: {
 			findManyByIds: async (ids: readonly string[]) => ids.map((id) => files.get(id)).filter((row) => !!row),
@@ -87,11 +89,14 @@ function world(assets: MediaAsset[], folders: MediaFolder[]) {
 		},
 		stars: { removeTargets: async (type: string, ids: readonly string[]) => void removedStars.push([type, ids]) },
 		links: { removeForAssets: async (ids: readonly string[]) => (removedLinks.push(...ids), ids.length) },
-		queue: { enqueue: async (job: MediaJob) => void jobs.push(job) },
+		filesGo: {
+			deletionsIn: () => ({ queue: { enqueue: async (job: MediaJob) => void jobs.push(job) }, rows: [] }),
+			send: async () => undefined,
+		},
 		publicUrl: (key: string) => `https://cdn.example/${key}`,
 		record: async (action: string, metadata: Record<string, unknown>) => void audit.push({ action, metadata }),
 	} as unknown as DeleteForeverDeps;
-	return { deps, files, dirs, jobs, audit, removedStars, removedLinks };
+	return { deps, files, dirs, jobs, audit, used, removedStars, removedLinks };
 }
 
 describe('stored and public keys', () => {
@@ -133,25 +138,12 @@ describe('delete forever', () => {
 		expect(w.dirs.size).toBe(0);
 		expect(w.jobs).toEqual([
 			{
-				type: 'delete-media',
-				action: 'media.delete_forever',
-				by: null,
-				photos: [
-					{
-						id: 'med_alone',
-						trashedAt: expect.any(String),
-						keys: ['media/med_alone/original.jpg', 'media/med_alone/card.webp'],
-						urls: [],
-						emailPictures: [],
-					},
-					{
-						id: 'med_in',
-						trashedAt: expect.any(String),
-						keys: ['media/med_in/original.jpg', 'media/med_in/card.webp'],
-						urls: ['https://cdn.example/media/med_in/card.webp'],
-						emailPictures: [],
-					},
-				],
+				type: 'delete-objects',
+				keys: ['alone', 'in'].flatMap((name) => [
+					`media/med_${name}/original.jpg`,
+					`media/med_${name}/card.webp`,
+				]),
+				urls: ['https://cdn.example/media/med_in/card.webp'],
 			},
 		]);
 		expect(w.audit).toEqual([
@@ -180,6 +172,13 @@ describe('nightly Trash purge', () => {
 		expect([...w.dirs.keys()]).toEqual(['fld_new']);
 		expect(w.audit[0]?.action).toBe('media.trash_purged');
 		expect(await purgeMediaTrash(world([], []).deps, NOW)).toEqual({ files: 0, folders: 0 });
+	});
+
+	it('leaves a photo in Trash that something uses by then, after 30 days too', async () => {
+		const w = world([asset('med_old', { trashedAt: daysAgo(31) })], []);
+		w.used.set('med_old', ['product gallery · Red']);
+		expect(await purgeMediaTrash(w.deps, NOW)).toEqual({ files: 0, folders: 0 });
+		expect([w.files.size, w.jobs, w.audit]).toEqual([1, [], []]);
 	});
 });
 

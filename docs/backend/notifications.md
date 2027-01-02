@@ -228,7 +228,7 @@ The order, gift card and event senders catch a failed send, log the template and
 
 A message such as "Order confirmed" follows a change that is already saved. A server that stops between the two would lose it, so the message is written down in the change's own transaction and sent right after it. `WaitingMessages` (`apps/api/src/infra/waiting-messages.ts`) keeps the list, `waitingMessages`.
 
-1. **In the transaction:** `keep` adds a row. It names the kind of message and the record it is about, by id. It never holds an address, a name, an amount or a text: they are read when the message is sent, so the row is no copy of anything. A change that is not saved leaves no row.
+1. **In the transaction:** `keep` adds a row. It names the kind of message and the record it is about, by id. It never holds an address, a name, an amount or a text: they are read when the message is sent, so the row is no copy of anything (the file names of a [job for the image worker](queues-and-worker.md#while-redis-is-away) are the one exception). A change that is not saved leaves no row.
 2. **After the transaction:** the same copy sends the message and deletes the row.
 3. **When that copy stopped:** the job `waiting-message-round` (every 20 seconds, one API copy at a time) takes the rows nobody holds. A row is held for one minute, on the database's clock, by the copy that wrote it or took it.
 
@@ -236,27 +236,31 @@ The row's id is made from the change, and the send key is the same whichever cop
 
 The round looks at the record first and sends only what is still true:
 
-| Message                          | Kind                  | Not sent when                                                                                                     |
-| -------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Order confirmed                  | `order`               | The order was cancelled, or waits for its payment again                                                           |
-| Shipped, delivered               | `order`               | The parcel isn't on its way any more, or doesn't stand as delivered                                               |
-| Cancelled                        | `order`               | The order isn't cancelled any more                                                                                |
-| Payment received                 | `order`               | The payment doesn't stand any more                                                                                |
-| Receipt of a business's account  | `business_receipt`    | The receipt was taken back                                                                                        |
-| Refund processed, sold out       | `order`               | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
-| Payment not completed            | `order`               | The order is paid or cancelled, or the shopper has started another payment                                        |
-| Admin invitation                 | `admin_invite`        | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |
-| Customer's activation link       | `customer_activation` | The link was used or has run out, a newer one was sent, or the account is active, closed or has another address   |
-| Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
-| Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
-| Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                        |
-| Our message about a payment link | `payment_request`     | The payment request was paid, cancelled, replaced or has run out                                                  |
-| A gift card sent again           | `gift_card`           | The card was blocked or refunded                                                                                  |
-| Tax invoice, payment reminder    | `invoice`             | Never sent by the round; see below                                                                                |
+| Message                          | Kind                  | Not sent when                                                                                                                     |
+| -------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Order confirmed                  | `order`               | The order was cancelled, or waits for its payment again                                                                           |
+| Shipped, delivered               | `order`               | The parcel isn't on its way any more, or doesn't stand as delivered                                                               |
+| Cancelled                        | `order`               | The order isn't cancelled any more                                                                                                |
+| Payment received                 | `order`               | The payment doesn't stand any more                                                                                                |
+| Receipt of a business's account  | `business_receipt`    | The receipt was taken back                                                                                                        |
+| Refund processed, sold out       | `order`               | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes                       |
+| Payment not completed            | `order`               | The order is paid or cancelled, or the shopper has started another payment                                                        |
+| Admin invitation                 | `admin_invite`        | The invitation was accepted, withdrawn or has run out, or its role is gone                                                        |
+| Customer's activation link       | `customer_activation` | The link was used or has run out, a newer one was sent, or the account is active, closed or has another address                   |
+| Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own), has run out or was taken back, or the account is closed |
+| Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                                           |
+| Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                                        |
+| Our message about a payment link | `payment_request`     | The payment request was paid, cancelled, replaced or has run out                                                                  |
+| A gift card sent again           | `gift_card`           | The card was blocked or refunded                                                                                                  |
+| Tax invoice, payment reminder    | `invoice`             | Never sent by the round; see below                                                                                                |
 
 An email about a tax invoice is marked on the invoice before it goes (`claimReminder`), which is what keeps the invoice to one message a day. Its row is there for that mark: when the server stopped, the round asks the outbox what became of the email. One that went leaves the mark; any other takes it off, so the order page says again that the invoice was not sent, the button sends it, and a reminder goes with the next round of `credit-reminder-round`.
 
-A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
+A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened. Those days begin anew each time a message is put off because what it tells has no answer yet: a refund the gateway answers after a week is told then.
+
+The warning of a new sign-in address is not given up like that, as it is the one message that reaches somebody whose account is being taken over. When no channel took it, it is tried again like a fault of our own. After five tries its row is marked `stuck` and it is tried once a day, for two weeks after the change (`TRIED_FOR_MS` and `WARNED_FOR_DAYS` in `waiting-messages.ts`). A change the customer confirmed before the warning went is found in the edit log, whose line has an id made from the warning's (`ContactChangeNotices.lineOf`).
+
+The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo or the page and the job. Redis not answering is no fault of its own, so it waits until Redis is back. It has no end date: the image worker takes the row off once the work is done.
 
 The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 

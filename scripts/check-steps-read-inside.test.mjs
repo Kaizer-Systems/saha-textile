@@ -137,6 +137,71 @@ describe('what is found', () => {
 	});
 });
 
+/** The list of waiting work, with a remover that carries the step's session: no query tells that it is called too early. */
+const OUTBOX = `
+	export class WaitingMessages {
+		constructor(private readonly box: BoxPort) {}
+		async keep(id: string, context: Context) { await this.box.read(id, context); }
+		async send(id: string) { await this.box.open(id); }
+	}
+	export class Jobs {
+		constructor(private readonly waiting: WaitingMessages) {}
+		async send(ids: string[]) { for (const id of ids) await this.waiting.send(id); }
+	}
+	export class BoxService {
+		constructor(
+			private readonly waiting: WaitingMessages,
+			private readonly jobs: Jobs,
+			private readonly steps: Steps,
+		) {}`;
+
+describe('work handed over', () => {
+	test('inside the step that writes it down, a single row and a list through another service', () => {
+		const service = `${OUTBOX}
+			one(id: string) {
+				return this.steps.withTransaction(async (context) => {
+					await this.waiting.keep(id, context);
+					await this.waiting.send(id);
+				});
+			}
+			list(ids: string[]) {
+				return this.steps.withTransaction(async (context) => {
+					for (const id of ids) await this.waiting.keep(id, context);
+					await this.jobs.send(ids);
+				});
+			}
+		}`;
+		const found = placesOutside(repository(service));
+		assert.deepEqual(
+			found.map(({ kind, store, by }) => `${by} ${kind} ${store}`),
+			['BoxService.one sends WaitingMessages.send', 'Jobs.send sends WaitingMessages.send'],
+		);
+		assert.match(line(found[1]), /BoxService\.list/);
+	});
+
+	test('after the step: nothing to say', () => {
+		const service = `${OUTBOX}
+			async one(id: string) {
+				await this.steps.withTransaction((context) => this.waiting.keep(id, context));
+				await this.waiting.send(id);
+			}
+		}`;
+		assert.deepEqual(brief(service), []);
+	});
+
+	test('in a step has no excuse: an entry for it is one too many', () => {
+		const place = { kind: 'sends', store: 'WaitingMessages.send', by: 'BoxService.one' };
+		const entry = {
+			store: 'WaitingMessages.send',
+			in: ['BoxService.one'],
+			reason: 'A reason of more than thirty letters.',
+		};
+		const { refused, stale } = compare([place], { places: [entry] });
+		assert.deepEqual(refused, [place]);
+		assert.deepEqual(stale, ['WaitingMessages.send in BoxService.one']);
+	});
+});
+
 describe('what is left', () => {
 	test('reads before the step and after it, and everything read with it', () => {
 		assert.deepEqual(

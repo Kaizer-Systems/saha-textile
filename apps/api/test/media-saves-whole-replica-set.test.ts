@@ -18,6 +18,7 @@ import {
 	MongoSiteSettingsRepository,
 	MongoStorageLedgerRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	StorageReservationModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
@@ -46,6 +47,8 @@ import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SettingsLog } from '../src/infra/settings-log';
+import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { BrandService } from '../src/media/brand.service';
 import { EmailPicturesService } from '../src/media/email-pictures.service';
@@ -112,6 +115,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 
 	let jobs: MediaJob[] = [];
 	const queue = { enqueue: async (job: MediaJob) => void jobs.push(job) };
+	const follows = new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, assets);
 	const storage = {
 		getUrl: (key: string) => `https://cdn.example.test/${key}`,
 		setVisibility: async () => undefined,
@@ -147,6 +151,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		storageCheck,
 		profiles,
 		admins,
+		follows,
 		emailPictures,
 		languages,
 		undefined,
@@ -176,6 +181,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		replacing,
 		null,
 		transactions,
+		follows,
 	);
 	const profileRules = new MediaProfilesService(profiles, audit, null, transactions);
 	const passwords = { hashPassword: async () => 'hash', verifyPassword: async () => true };
@@ -202,7 +208,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		storageCheck,
 		transactions,
 	);
-	const cleanUp = new EmailPicturesService(emailPictures, storage, queue, audit, admins, transactions);
+	const cleanUp = new EmailPicturesService(emailPictures, storage, follows, audit, admins, transactions);
 	const brand = new BrandService(settings, assets, storage, roles, null, new SettingsLog(transactions, audit));
 	const moderation = new ReviewsService(
 		reviews,
@@ -217,6 +223,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		transactions,
 		null,
 		audit,
+		follows,
 	);
 
 	/** The line in the edit log, where a save is stopped; `after` so many lines that are still written. */
@@ -330,6 +337,18 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					derivatives: [],
 				}),
 			() => library.setFileVisibility(ACTOR, 'med_1', 'public'),
+		],
+		[
+			'a public file made private',
+			'media.visibility',
+			() => file('med_1', { kind: 'file', originalFormat: 'application/pdf', versions: [], derivatives: [] }),
+			() => library.setFileVisibility(ACTOR, 'med_1', 'private'),
+		],
+		[
+			'a new web file name on a photo without versions',
+			'media.asset.text.update',
+			() => file('med_1', { versions: [], derivatives: [] }),
+			() => media.updateText(ACTOR, 'med_1', banarasi),
 		],
 		[
 			'new versions',
@@ -570,7 +589,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			assets,
 			stars,
 			links,
-			queue,
+			filesGo: follows,
 			emailPictures,
 			transactions,
 			actor: ACTOR,
@@ -584,6 +603,8 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			links,
 			emailPictures,
 			transactions,
+			queue,
+			now: () => new Date(),
 			storage: { deleteMany: async () => undefined },
 			cdn: { purgeUrls: async () => undefined },
 			record: (action: string, metadata: Record<string, unknown>, by: string | null) =>
@@ -598,14 +619,31 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		};
 		const selection = { fileIds: ['med_2'], folderIds: ['fld_1'] };
 
-		it('stopped, everything is still in Trash, and the worker ends it with one line of who asked', async () => {
+		it('stopped, everything is still in Trash and no file is asked for; pressed again, all of it goes', async () => {
 			await inTrash();
 			const was = await saved();
 			stopped();
 			await expect(deleteMediaForever(deps, selection)).rejects.toThrow('the server stopped');
-			expect(await saved()).toBe(was);
-			const job = jobs.find((one) => one.type === 'delete-media') as Extract<MediaJob, { type: 'delete-media' }>;
-			expect(job.by).toBe(ACTOR);
+			expect([await saved(), jobs]).toEqual([was, []]);
+			await deleteMediaForever(deps, selection);
+			expect([await assets.findById('med_1'), await assets.findById('med_2')]).toEqual([null, null]);
+			expect([await stars.listAll(), await folders.findManyByIds(['fld_1'])]).toEqual([[], []]);
+			expect(await lines('media.delete_forever')).toMatchObject([
+				{ actorUserId: ACTOR, metadata: { files: ['med_1', 'med_2'], folders: ['fld_1'] } },
+			]);
+			expect(jobs).toMatchObject([{ type: 'delete-objects' }]);
+		});
+
+		it('a job an earlier version left is ended once by two workers, with one line of who asked', async () => {
+			await inTrash();
+			const photos = ['med_1', 'med_2'].map((id) => ({
+				id,
+				trashedAt: '2026-12-31T10:00:00.000Z',
+				keys: [`media/${id}/original.jpg`],
+				urls: [],
+				emailPictures: [],
+			}));
+			const job = { type: 'delete-media', photos, action: 'media.delete_forever', by: ACTOR } as const;
 			await Promise.all([finishDeletion(worker, job), finishDeletion(worker, job)]);
 			expect([await assets.findById('med_1'), await assets.findById('med_2')]).toEqual([null, null]);
 			expect(await stars.listAll()).toEqual([]);
@@ -787,6 +825,24 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			);
 		};
 
+		const filesOf = (id: string) => ({
+			type: 'delete-objects',
+			keys: expect.arrayContaining([picture(id, null, 'review_full').storageKey]),
+		});
+
+		it('that its author drops go with the edit, or stay with the review as it was', async () => {
+			await review(['med_1', 'med_2']);
+			const was = await saved();
+			vi.spyOn(MongoReviewRepository.prototype, 'updateByAuthor').mockRejectedValueOnce(new Error('stopped'));
+			const edit = { rating: 4, title: null, body: 'Lovely still', imageAssetIds: ['med_2'] };
+			await expect(moderation.update('c1', 'rev_1', edit)).rejects.toThrow('stopped');
+			expect([await saved(), jobs]).toEqual([was, []]);
+			await moderation.update('c1', 'rev_1', edit);
+			expect(await reviews.findById('rev_1')).toMatchObject({ imageAssetIds: ['med_2'] });
+			expect((await assets.findManyByIds(['med_1', 'med_2'])).map(({ id }) => id)).toEqual(['med_2']);
+			expect(jobs).toMatchObject([filesOf('med_1')]);
+		});
+
 		it.each(['approve', 'reject'] as const)(
 			'are shown or go with the decision and its line: %s',
 			async (decision) => {
@@ -797,7 +853,10 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					'the server stopped',
 				);
 				expect(await saved()).toBe(was);
+				expect(jobs).toEqual([]);
 				await moderation.moderate(ACTOR, 'rev_1', { decision } as never);
+				// A rejected one's files are asked for once the records have gone, and not before.
+				expect(jobs).toMatchObject(decision === 'approve' ? [] : ['med_1', 'med_2'].map(filesOf));
 				expect(await reviews.findById('rev_1')).toMatchObject(
 					decision === 'approve'
 						? { status: 'approved', imageAssetIds: ['med_1', 'med_2'] }

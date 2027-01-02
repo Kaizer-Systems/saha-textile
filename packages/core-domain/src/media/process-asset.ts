@@ -1,16 +1,24 @@
-import type { ImageDerivative, MediaAsset, MediaProfile, MediaVersion, MediaWarning } from '@saha-textile/contracts';
+import type {
+	ImageDerivative,
+	MediaAsset,
+	MediaProfile,
+	MediaRoleDefinition,
+	MediaVersion,
+	MediaWarning,
+} from '@saha-textile/contracts';
 
 import { PHOTO_FORMATS } from '../catalog/media-files';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
-import type { ImageCodecPort, ImageProbe } from '../ports/image-codec.port';
+import type { ImageCodecPort, ImageProbe, RenderedImage } from '../ports/image-codec.port';
 import { ImageDecodeError } from '../ports/image-codec.port';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
-import type { OneStepDeps } from '../ports/one-step';
+import { inOneStep, type OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
+import { emailPicturesLeaving } from './email-pictures';
 import { deleteKeptDue, keptNow } from './kept-files';
 import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
@@ -53,6 +61,28 @@ export const canBeMadeAgain = (
 		width: asset.width ?? 0,
 		height: asset.height ?? 0,
 	});
+
+/**
+ * Writes one picture file. It stands on the photo's list of files to delete first (`aboutToWrite`), until the photo shows
+ * it: a worker may stop after any of them, and by the next try the photo may have another web file name.
+ */
+const writePicture = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	storageKey: string,
+	rendered: RenderedImage,
+	contentType: ImageDerivative['format'],
+): Promise<void> => {
+	const { bytes } = rendered;
+	await deps.assets.aboutToWrite(asset.id, { key: storageKey, bytes: bytes.byteLength }, deps.now().toISOString());
+	await deps.storage.upload({
+		key: storageKey,
+		body: bytes,
+		contentType,
+		visibility: asset.visibility,
+		cacheControl: IMMUTABLE_CACHE_CONTROL,
+	});
+};
 
 export type ProcessOutcome =
 	| { status: 'ready'; rendered: number; skipped: number }
@@ -152,13 +182,7 @@ export const processMediaAsset = async (
 				sha256: rendered.sha256,
 				format: planned.spec.format,
 			});
-			await deps.storage.upload({
-				key: storageKey,
-				body: rendered.bytes,
-				contentType: planned.spec.format,
-				visibility: asset.visibility,
-				cacheControl: IMMUTABLE_CACHE_CONTROL,
-			});
+			await writePicture(deps, asset, storageKey, rendered, planned.spec.format);
 			derivatives.push({
 				role: planned.role,
 				storageKey,
@@ -255,13 +279,7 @@ export const renderPhoto = async (
 	const write = async (key: (sha256: string) => string, spec: Parameters<ImageCodecPort['render']>[1]) => {
 		const rendered = await deps.codec.render(bytes, spec);
 		const storageKey = key(rendered.sha256);
-		await deps.storage.upload({
-			key: storageKey,
-			body: rendered.bytes,
-			contentType: spec.format,
-			visibility: asset.visibility,
-			cacheControl: IMMUTABLE_CACHE_CONTROL,
-		});
+		await writePicture(deps, asset, storageKey, rendered, spec.format);
 		await options.onFile?.();
 		return { storageKey, rendered };
 	};
@@ -427,16 +445,32 @@ const makeVersions = async (
 };
 
 /**
- * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The job is queued before the
- * product is saved, so the photo is marked here, by the run that makes them. While another run has the photo, this one
- * only marks it: that run finds the mark at its end and asks for one more.
+ * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The photo is marked here, by the
+ * run that makes them, and not by the save that asks for it: one that isn't marked still lacks them. While another run
+ * has the photo, this one only marks it: that run finds the mark at its end and asks for one more.
+ *
+ * The mark says that they are wanted and not that they are there, as it stands before the first of them is made. So asked
+ * again, the photo's files are looked at, and nothing is made when they are all there.
  */
 export const processMainPhoto = async (
 	deps: ProcessMediaAssetDeps,
 	input: { assetId: string },
 ): Promise<ProcessOutcome> => {
-	await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	const photo = await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	if (photo && hasMainSizes(photo, await deps.roles.list())) return { status: 'ready', rendered: 0, skipped: 0 };
 	return processMediaAsset(deps, { assetId: input.assetId, reprocess: true });
+};
+
+/** Whether a photo that was made has every size only a main photo gets, as far as it is large enough for them. */
+const hasMainSizes = (photo: MediaAsset, roles: readonly MediaRoleDefinition[]): boolean => {
+	if (!wasReady(photo) || photo.width === null || photo.height === null) return false;
+	const have = new Set(photo.derivatives.map((file) => `${file.role}@${file.width}`));
+	return planDerivatives({
+		asset: photo,
+		source: { width: photo.width, height: photo.height },
+		roles: roles.filter((role) => role.primaryOnly),
+		servesAsPrimary: true,
+	}).derivatives.every((file) => have.has(`${file.role}@${file.spec.width}`));
 };
 
 /**
@@ -464,7 +498,11 @@ const deleteListed = (deps: ProcessMediaAssetDeps, asset: MediaAsset, now: Date)
 		),
 	);
 
-/** Records a successful run and retires every object the new derivative set dropped. */
+/**
+ * Records a successful run and retires every object the new derivative set dropped. The list of files to delete is written
+ * as it was when the run took the photo: what this run wrote is the photo's own now. An email picture under a name the
+ * photo no longer has stays for emails already sent, and Clean up lists it from here on.
+ */
 const settle = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
@@ -480,13 +518,19 @@ const settle = async (
 	const now = deps.now();
 	const gone = keptNow(dropped, discardOriginal ? asset.originalStorageKey : null, now);
 
-	const stored = await deps.assets.change(asset.id, {
-		...made,
-		...(discardOriginal ? { originalStorageKey: null } : {}),
-		...(gone ? { keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
-		processing: { state: 'ready', error: null, processedAt: now.toISOString() },
+	const leaving = emailPicturesLeaving(asset, kept, 'replaced', now, null);
+
+	const stored = await inOneStep(deps, async () => {
+		const photo = await deps.assets.change(asset.id, {
+			...made,
+			...(discardOriginal ? { originalStorageKey: null } : {}),
+			keptFiles: [...(asset.keptFiles ?? []), ...(gone ? [gone] : [])],
+			processing: { state: 'ready', error: null, processedAt: now.toISOString() },
+		});
+		if (photo && leaving.length) await deps.emailPictures?.keep(leaving);
+		return photo;
 	});
-	if (gone && stored) await deleteListed(deps, stored, now);
+	if (stored) await deleteListed(deps, stored, now);
 	await runAgain(deps, asset, stored);
 	return outcome;
 };

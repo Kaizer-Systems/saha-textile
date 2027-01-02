@@ -66,13 +66,13 @@ import {
 	type ProductRepository,
 	type ProductTagRepository,
 	type ProductVariantRepository,
-	type MediaJobQueuePort,
 	type SeoRedirectRepository,
 	type OrderRepository,
 	soldByChangeProblem,
 	type StockReadRepository,
 	type StoragePort,
 	type TransactionContext,
+	type WaitingMessage,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
@@ -92,7 +92,6 @@ import {
 	CATEGORY_REPOSITORY,
 	FAQ_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
-	MEDIA_JOB_QUEUE,
 	PRODUCT_REPOSITORY,
 	PRODUCT_RELATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
@@ -116,6 +115,7 @@ import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
 
@@ -166,7 +166,7 @@ export class CatalogService {
 		// Named outright: a `| null` type is recorded as Object, which Nest cannot resolve.
 		@Optional() @Inject(SearchVocabularyService) private readonly vocabulary: SearchVocabularyService | null = null,
 		@Optional() @Inject(FAQ_REPOSITORY) private readonly faqs: FaqRepository | null = null,
-		@Optional() @Inject(MEDIA_JOB_QUEUE) private readonly mediaJobs: MediaJobQueuePort | null = null,
+		@Optional() @Inject(WaitingMediaJobs) private readonly mediaJobs: WaitingMediaJobs | null = null,
 		@Optional()
 		@Inject(SEARCH_OUTBOX)
 		private readonly searchOutbox:
@@ -1077,8 +1077,7 @@ export class CatalogService {
 					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
 				},
 			);
-		await this.promotePrimaryImage(next);
-		const stored = await this.inTransaction(async (context) => {
+		const saving = await this.inTransaction(async (context) => {
 			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
 			const template = next.addonTemplateCode;
 			if (
@@ -1147,24 +1146,37 @@ export class CatalogService {
 				priceDiffs(rows, nextRows),
 				context,
 			);
-			return { ...saved, tags: next.tags };
+			const forWorker = [
+				...(await this.keepMainPhotoSizes(next, context)),
+				...(await this.keepLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(saved), context)),
+			];
+			return { stored: { ...saved, tags: next.tags }, forWorker };
 		});
 		// It went live, was taken off, was discontinued or was given another address since it was read: the save is judged
 		// again as it stands now.
-		if (!stored) return this.updateMerchandising(product.id, body, actorUserId, rights);
-		await this.syncSaved(product, stored);
-		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(stored));
-		return { id: product.id, slug: stored.slug };
+		if (!saving) return this.updateMerchandising(product.id, body, actorUserId, rights);
+		await this.syncSaved(product, saving.stored);
+		await this.sendMediaJobs(saving.forWorker);
+		return { id: product.id, slug: saving.stored.slug };
 	}
 
 	/**
-	 * Swatch pictures a save left behind (owner, 22 Nov 2026): each goes to the worker, which deletes it for good only
-	 * when it is a swatch cut that nothing uses any more. Photos and library pictures are never deleted this way.
+	 * Swatch pictures a save leaves behind (owner, 22 Nov 2026): each is written down for the worker in the step of that
+	 * save (`context`), and handed over after it (`sendMediaJobs`). The worker deletes one for good only when it is a
+	 * swatch cut that nothing uses any more. Photos and library pictures are never deleted this way.
 	 */
-	async dropLeftBehindSwatches(before: readonly (string | undefined)[], after: readonly (string | undefined)[]) {
-		if (!this.mediaJobs) return;
-		for (const assetId of swatchesLeftBehind(before, after))
-			await this.mediaJobs.enqueue({ type: 'drop-cut', assetId });
+	async keepLeftBehindSwatches(
+		before: readonly (string | undefined)[],
+		after: readonly (string | undefined)[],
+		context: TransactionContext | undefined,
+	): Promise<readonly WaitingMessage[]> {
+		const jobs = swatchesLeftBehind(before, after).map((assetId) => ({ type: 'drop-cut' as const, assetId }));
+		return this.mediaJobs ? this.mediaJobs.keep(jobs, context) : [];
+	}
+
+	/** Hands the worker what a save wrote down for it. The save stands, and its answer comes, also while Redis is away. */
+	async sendMediaJobs(waiting: readonly WaitingMessage[]): Promise<void> {
+		await this.mediaJobs?.send(waiting);
 	}
 
 	/**
@@ -1297,17 +1309,19 @@ export class CatalogService {
 	/**
 	 * The product's first photo gets the sizes only a main photo needs: the 1200×630 link-preview
 	 * card, the shopping-feed square and the email thumbnail. The worker marks the photo and makes
-	 * them (`processMainPhoto`); a photo already marked is left alone. Call it before the save: a server
-	 * that stops in between leaves a photo with a few files more, never a first photo without them. For
-	 * the same reason a photo that stops being first keeps its extra sizes, which also keeps any link
-	 * already shared working.
+	 * them (`processMainPhoto`); a photo already marked is left alone. Written down in the step of the
+	 * save, so a saved first photo is never without them, whether the server stops or Redis is away. A
+	 * photo that stops being first keeps its extra sizes, which keeps any link already shared working.
 	 */
-	private async promotePrimaryImage(product: Product): Promise<void> {
+	private async keepMainPhotoSizes(
+		product: Product,
+		context: TransactionContext | undefined,
+	): Promise<readonly WaitingMessage[]> {
 		const assetId = productGallery(product)[0];
-		if (!assetId || !this.media || !this.mediaJobs) return;
+		if (!assetId || !this.media || !this.mediaJobs) return [];
 		const asset = await this.media.findById(assetId);
-		if (asset && !asset.servesAsPrimary)
-			await this.mediaJobs.enqueue({ type: 'reprocess', assetId, reason: 'primary' });
+		if (!asset || asset.servesAsPrimary) return [];
+		return this.mediaJobs.keep([{ type: 'reprocess', assetId, reason: 'primary' }], context);
 	}
 
 	private async imageTiles(product: Product, variantImages: readonly string[] = []) {

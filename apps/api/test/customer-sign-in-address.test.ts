@@ -39,15 +39,18 @@ describe('a customer’s sign-in address changed by staff', () => {
 			return done;
 		}),
 	};
+	/** The customer as they are stored. */
+	let stored = held();
 	const customers = {
-		findById: vi.fn(async (): Promise<Customer | null> => held()),
+		findById: vi.fn(async (): Promise<Customer | null> => stored),
 		findByEmail: vi.fn(async (): Promise<{ id: string } | null> => null),
 		changeSignInAddress: vi.fn(async (_id: string, change: SignInAddressChange): Promise<Customer | null> => {
 			steps.push('written');
-			return held({
+			stored = held({
 				...(change.email ? { email: change.email.to } : {}),
 				...(change.phone ? { phone: change.phone.to } : {}),
 			});
+			return stored;
 		}),
 	};
 	const sessions = { revokeAllForUser: vi.fn(async () => (steps.push('sessions ended'), 1)) };
@@ -91,6 +94,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		stored = held();
 		steps.length = 0;
 		({ waiting, notices } = contactNoticesInMemory({ notifications, customers, audit }));
 	});
@@ -177,6 +181,25 @@ describe('a customer’s sign-in address changed by staff', () => {
 		expect(customers.findByEmail).toHaveBeenCalledTimes(1);
 		await service({ consents: null }).changeSignInAddress('cus_1', { email: 'other@example.test' }, ACTOR);
 		expect(consents.contactChanged).toHaveBeenCalledTimes(1);
+		notifications.send.mockResolvedValue({ status: 'sent' });
+	});
+
+	it('names a customer nobody told, by what there is, with both changes as one row', async () => {
+		notifications.send.mockResolvedValue({ status: 'failed' });
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test', phone: '+919000000001' }, ACTOR);
+		const names = async (over: Partial<Customer>) => {
+			customers.findById.mockResolvedValueOnce({ ...stored, ...over });
+			return (await notices.worklistRows()).map(({ params }) => [params['name'], params['what']]);
+		};
+		expect(await names({})).toEqual([]);
+		for (let tries = 1; tries < 5; tries += 1) {
+			waiting.rows.forEach((one) => (one.heldUntil = 0));
+			await waiting.service.round(wholeRound);
+		}
+		expect(await names({})).toEqual([['Asha', 'both']]);
+		expect(await names({ displayName: undefined })).toEqual([['new@example.test', 'both']]);
+		expect(await names({ displayName: undefined, email: undefined })).toEqual([['+919000000001', 'both']]);
+		expect(await names({ displayName: undefined, email: undefined, phone: undefined })).toEqual([['', 'both']]);
 		notifications.send.mockResolvedValue({ status: 'sent' });
 	});
 

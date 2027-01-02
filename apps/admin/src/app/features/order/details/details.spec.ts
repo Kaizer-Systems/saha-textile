@@ -269,7 +269,7 @@ describe('order page (od05–od08, pl01–pl05)', () => {
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_detail_toast');
 	});
 
-	it('tells of a message only what became of it: sent, still waiting, refused, or nothing when it was held back', () => {
+	it('tells of a message only what became of it: sent, waiting, refused, never sent, or nothing when it was held back', () => {
 		data.set(detail());
 		const { page } = render();
 		const messages = [
@@ -279,6 +279,7 @@ describe('order page (od05–od08, pl01–pl05)', () => {
 			{ channel: 'sms', template: 'order_shipped', went: 'waiting' },
 			{ channel: 'email', template: 'order_delivered', went: 'failed' },
 			{ channel: 'sms', template: 'order_delivered', went: 'not_sent' },
+			{ channel: 'email', template: 'refund_processed', went: 'not_sent', neverWent: true },
 		];
 		const line = page.historyLine({ at: 'x', by: null, byName: null, kind: 'comment', messages } as never);
 		expect(line.messages.map((message) => page.messageWords(message))).toEqual([
@@ -286,6 +287,14 @@ describe('order page (od05–od08, pl01–pl05)', () => {
 			'ord_channel_msg_email',
 			'ord_channel_msg_sms: cofr_state_waiting',
 			'ord_channel_msg_email: ord_request_failed',
+			'ord_channel_msg_email: ord_msg_never_went',
+		]);
+		expect(line.messages.map((message) => page.messageTitle(message))).toEqual([
+			'ord_col_customer_told',
+			'ord_col_customer_told',
+			null,
+			null,
+			'ord_msg_never_went_why',
 		]);
 	});
 });

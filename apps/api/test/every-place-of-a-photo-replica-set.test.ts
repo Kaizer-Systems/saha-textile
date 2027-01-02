@@ -2,8 +2,6 @@ import {
 	connectMongo,
 	disconnectMongo,
 	getMongoose,
-	MEDIA_OWNER_REGISTRY,
-	type MediaOwnerEntry,
 	MongoAdminUserRepository,
 	MongoAuditLogRepository,
 	MongoEmailPictureRepository,
@@ -19,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { canRun } from './accuracy/boot';
+import { nameAt, PHOTO_PLACES } from './photo-places';
 
 /**
  * A photo or file is used while any record names it, whatever the record: one of each kind in the store's list names a
@@ -29,15 +28,6 @@ import { canRun } from './accuracy/boot';
 const DATABASE = 'saha_textile_photo_places_test';
 const ACTOR = 'adm_1';
 const LONG_AGO = new Date('2026-06-01T00:00:00.000Z');
-
-/** The lists on the way to a photo; every other step is a part of the record itself. */
-const LISTS = new Set(['lines', 'rows', 'attachments', 'settlements', 'returns', 'terms', 'optionGroups']);
-const naming = (path: string, photo: string): Record<string, unknown> => {
-	const [first, ...rest] = path.split('.') as [string, ...string[]];
-	const inner = rest.length ? naming(rest.join('.'), photo) : /Ids$|^gallery$/.test(first) ? [photo] : photo;
-	return { [first]: LISTS.has(first) ? [inner] : inner };
-};
-const placeOf = (entry: MediaOwnerEntry) => `${entry.model.modelName}.${entry.path}`;
 
 describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_000 }, () => {
 	const assets = new MongoMediaAssetRepository();
@@ -53,13 +43,17 @@ describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_
 		{ release: async () => undefined } as never,
 		new MongoMediaProfileRepository(),
 		new MongoAdminUserRepository(),
+		// Nothing is deleted for good here, so nothing follows.
+		{} as never,
 		new MongoEmailPictureRepository(),
 		undefined,
 		undefined,
 		assets,
 		new MongoTransactionManager(),
 	);
-	const places = MEDIA_OWNER_REGISTRY.map((entry, at) => ({ entry, id: `rec_${at}`, file: `med_place_${at}` }));
+	const places = PHOTO_PLACES.map((one, at) => ({ ...one, file: `med_place_${at}` }));
+	/** The records that name them, in the same order. */
+	const records: string[] = [];
 	const files = places.map(({ file }) => file);
 	const inTrash = async (ids: readonly string[]) =>
 		(await assets.findManyByIds(ids)).filter((asset) => asset.trashedAt).map((asset) => asset.id);
@@ -81,13 +75,7 @@ describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_
 		await getMongoose()
 			.connection.collection('mediaAssets')
 			.updateMany({}, { $set: { createdAt: LONG_AGO } });
-		for (const { entry, id, file } of places)
-			await entry.model.collection.insertOne({
-				number: id,
-				name: 'A supplier’s name',
-				...naming(entry.path, file),
-				_id: id,
-			} as never);
+		for (const [at, { entry, file }] of places.entries()) records.push(await nameAt(entry, at, file));
 	}, 120_000);
 	afterAll(async () => {
 		await getMongoose().connection.dropDatabase();
@@ -98,10 +86,12 @@ describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_
 		const answer = await library.trash(ACTOR, { fileIds: [...files, 'med_nowhere'], folderIds: [] });
 		expect(answer.done).toBe(1);
 		const refused = new Map(answer.inUse.map((row) => [row.id, row.usedOn]));
-		expect(places.filter(({ file }) => !refused.has(file)).map(({ entry }) => placeOf(entry))).toEqual([]);
+		expect(places.filter(({ file }) => !refused.has(file)).map(({ place }) => place)).toEqual([]);
 		expect(await inTrash([...files, 'med_nowhere'])).toEqual(['med_nowhere']);
 		// A paper says what it is and its id, never whose it is: who may see Media may have no right to the paper.
-		const papers = places.filter(({ entry }) => entry.says === 'id');
+		const papers = places
+			.map((one, at) => ({ ...one, id: records[at] }))
+			.filter(({ entry }) => entry.says === 'id');
 		expect(papers.length).toBeGreaterThan(20);
 		for (const { entry, id, file } of papers) expect(refused.get(file)).toEqual([`${entry.owner} · ${id}`]);
 	});

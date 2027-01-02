@@ -229,6 +229,10 @@
 			"reason": "A worker takes the photo, makes its pictures, then saves them in one. After a stop the round finds a photo that was taken and never finished, and has it made again."
 		},
 		{
+			"in": ["makeVersions", "renderPhoto"],
+			"reason": "Each file is put on the photo's list of files to delete just before it is uploaded, and the one save at the end takes them off. After a stop the list names every file that is left: the next run makes them again, or the daily sweep deletes them."
+		},
+		{
 			"in": ["buildZip"],
 			"reason": "A download says how far it is while it is being made. After a stop the round has it made again, and the hourly sweep removes the file of one that never was."
 		},
@@ -545,8 +549,8 @@
 			"reason": "The change of the address, the rest of the form, its line, the warning and the end of every session, link and code are one step. Access is ended once more after it, for what was started meanwhile, and the warning is then sent; a second time changes nothing."
 		},
 		{
-			"in": ["WaitingMessages.finish", "WaitingMessages.givenUp", "WaitingMessages.round"],
-			"reason": "One message, one save: put off, taken off the list, or its stop counted. Taken off after too many stops in a save of its own: stopped in between, the next round counts once more and takes it off. The message's own key in the message outbox stops a second sending."
+			"in": ["WaitingMessages.givenUp", "WaitingMessages.round"],
+			"reason": "One message, one save: put off, taken off the list, or its stop counted. After too many stops it is taken off, or marked as stuck, in a save of its own: stopped in between, the next round counts once more and does that. The message's own key in the message outbox stops a second sending."
 		},
 		{
 			"in": ["savedUnlessMoved"],
@@ -807,7 +811,7 @@
 		},
 		{
 			"in": ["deleteMediaForever"],
-			"reason": "A hundred photos at a time, each in one step with their line, after the job that deletes their files is in the queue. A stop leaves a photo whole in Trash, or its job does the rest."
+			"reason": "A hundred photos at a time, each hundred in one step with its line and the request for its files. A stop leaves a photo whole in Trash, or gone with its files asked for; pressed again, the rest follows."
 		},
 		{
 			"in": ["MediaLibraryService.addVersions"],
@@ -1007,6 +1011,10 @@
 		{
 			"in": ["ShopPaymentsService.judge"],
 			"reason": "Each attempt's answer from its gateway is saved whole by itself: it is true whatever becomes of the order that is judged."
+		},
+		{
+			"in": ["WaitingMediaJobs.keep"],
+			"reason": "Every save that asks for work hands in the context of its own step, so its rows are written down all together or not at all. Only a service made by hand in a test has no step to hand in."
 		},
 		{
 			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],

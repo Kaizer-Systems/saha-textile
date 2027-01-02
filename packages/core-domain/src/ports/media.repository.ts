@@ -91,9 +91,15 @@ export interface MediaAssetRepository {
 	/** Ends one hold; those of other deletions of the same photos stay. */
 	releaseFiles(assetIds: readonly string[], hold: string): Promise<void>;
 	/**
+	 * Puts a picture file among the photo's kept files, due at `now`, just before a run writes it. The write that makes it
+	 * one of the photo's own files (`change`, `settleVersions`, `finishReplace`) takes it off again. So a run that stops in
+	 * between leaves no file that nothing names, also when its next try writes under another web file name.
+	 */
+	aboutToWrite(assetId: string, file: { key: string; bytes: number }, now: string): Promise<void>;
+	/**
 	 * Records a versions run (media step 2b) without overwriting what changed meanwhile: sets the photo's facts and
-	 * processing state, adds the new files, and replaces only the versions this run made, so a version asked for
-	 * during the run stays asked for. Returns the photo as stored afterwards.
+	 * processing state, adds the new files and takes them off the kept files (`aboutToWrite`), and replaces only the
+	 * versions this run made, so a version asked for during the run stays asked for. Returns the photo as stored afterwards.
 	 */
 	settleVersions(input: {
 		assetId: string;

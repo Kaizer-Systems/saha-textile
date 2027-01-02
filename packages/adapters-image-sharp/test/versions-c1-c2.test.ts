@@ -92,6 +92,7 @@ const run = async (original: Uint8Array, versions: MediaVersion[], contentType =
 	const files = new Map<string, Uint8Array>();
 	const jobs: MediaJob[] = [];
 	const assets = {
+		aboutToWrite: async () => undefined,
 		claimForProcessing: async () => (row = { ...row, processing: { ...row.processing, state: 'processing' } }),
 		settleVersions: async (input: Parameters<MediaAssetRepository['settleVersions']>[0]) => {
 			const byId = new Map(input.versions.map((version) => [version.id, version]));

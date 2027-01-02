@@ -1032,6 +1032,51 @@ describe('the Media page: the last cases', () => {
 			expect(failing.notifications.showError).toHaveBeenCalledWith('fm_action_failed');
 		});
 
+		it('says what went, and what stayed because something uses it', async () => {
+			const used = (id: string) => ({
+				id,
+				name: `${id}.jpg`,
+				usedOn: ['page · Home'],
+				bytes: 1,
+				thumbnailUrl: null,
+			});
+			const says = async (answer: object, press: 'deleteItem' | 'emptyTrash') => {
+				const { page, notifications } = setup({
+					params: { view: 'trash' },
+					answers: [true],
+					gateway: { deleteForever: vi.fn(() => of({ undoId: null, ...answer })) },
+				});
+				await loaded(page);
+				await (press === 'emptyTrash'
+					? page.emptyTrash()
+					: page.deleteItem({ type: 'file', id: 'med_1' } as never));
+				return [notifications.showSuccess.mock.calls.flat(), notifications.showError.mock.calls.flat()];
+			};
+			for (const press of ['deleteItem', 'emptyTrash'] as const) {
+				expect(await says({ done: 1, inUse: [] }, press)).toEqual([['fm_deleted_for_good'], []]);
+				expect(await says({ done: 0, inUse: [used('med_1')] }, press)).toEqual([
+					[],
+					['fm_kept_in_use_other {"count":"1"}'],
+				]);
+				expect(await says({ done: 2, inUse: [used('med_1'), used('med_2')] }, press)).toEqual([
+					['fm_deleted_for_good'],
+					['fm_kept_in_use_other {"count":"2"}'],
+				]);
+			}
+		});
+
+		it('says only that it failed when a delete is refused', async () => {
+			const { page, notifications } = setup({
+				params: { view: 'trash' },
+				answers: [true],
+				gateway: { deleteForever: vi.fn(() => throwError(() => new Error('down'))) },
+			});
+			await loaded(page);
+			await page.deleteItem({ type: 'file', id: 'med_1' } as never);
+			expect(notifications.showSuccess).not.toHaveBeenCalled();
+			expect(notifications.showError).toHaveBeenCalledTimes(1);
+		});
+
 		it('asks nothing without its popup, so nothing is deleted', async () => {
 			const { page, gateway } = setup({ params: { view: 'trash' }, bare: true });
 			await loaded(page);

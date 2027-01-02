@@ -319,8 +319,8 @@ export class OrderNoticesService {
 	/**
 	 * The order's history with what became of each message: sent, still waiting, refused, or held back. Read from the
 	 * outbox each time and never stored, so a delivery report that comes later shows as well. A message that is in
-	 * neither list was dropped, as it was not true any more when its turn came. An entry from before the places were
-	 * kept is shown as it is.
+	 * neither list never went (`neverWent`): it was not true any more when its turn came, or could not go in time. One
+	 * held back on purpose is in the outbox. An entry from before the places were kept is shown as it is.
 	 */
 	async withOutcomes({ id, history }: Pick<Order, 'id' | 'history'>): Promise<Order['history']> {
 		const placed = history.flatMap(({ messages }) => messages).filter(isPlaced);
@@ -331,15 +331,17 @@ export class OrderNoticesService {
 			placed.map(({ template, place }) => noticeWaitingId(id, template, place)),
 		);
 		const statuses = await this.outcomes.statusesOf(placed.map((message) => orderNoticeKey(id, message)));
-		const wentOf = (message: PlacedOrderNotice): MessageWent => {
+		const wentOf = (message: PlacedOrderNotice): { went: MessageWent; neverWent?: boolean } => {
 			const status = statuses[orderNoticeKey(id, message)];
-			if (status) return messageWent(status);
-			return waiting.includes(noticeWaitingId(id, message.template, message.place)) ? 'waiting' : 'not_sent';
+			if (status) return { went: messageWent(status) };
+			return waiting.includes(noticeWaitingId(id, message.template, message.place))
+				? { went: 'waiting' }
+				: { went: 'not_sent', neverWent: true };
 		};
 		return history.map((entry) => ({
 			...entry,
 			messages: entry.messages.map((message) =>
-				isPlaced(message) ? { ...message, went: wentOf(message) } : message,
+				isPlaced(message) ? { ...message, ...wentOf(message) } : message,
 			),
 		}));
 	}

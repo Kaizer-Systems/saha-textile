@@ -17,17 +17,24 @@ import {
 	MongoShareLinkRepository,
 	MongoSiteSettingsRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
+	WaitingMessageModel,
 } from '@saha-textile/adapters-db-mongo';
+import { BullMqMediaJobQueue } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { MediaAsset, MediaReplacement, MediaVersion } from '@saha-textile/contracts';
-import { SEEDED_MEDIA_PROFILES, reconcileMediaJobs, type MediaJob } from '@saha-textile/core-domain';
+import { SEEDED_MEDIA_PROFILES, TRASH_DAYS, reconcileMediaJobs, type MediaJob } from '@saha-textile/core-domain';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { EmailPicturesService } from '../src/media/email-pictures.service';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { composeMediaWorker } from '../src/worker/media-worker';
 import { canRun } from './accuracy/boot';
+import { forgetNames, nameAt, PHOTO_PLACES } from './photo-places';
+import { wholeRound } from './waiting-messages-copy';
 
 /**
  * A stored file is deleted only while nothing names it: the shipping worker on the replica set, with the store's own rows.
@@ -42,6 +49,7 @@ const outside = vi.hoisted(() => ({
 	bucket: new Map<string, Uint8Array>(),
 	/** Spaces doesn't answer a deletion. */
 	away: false,
+	redisAway: false,
 	uploads: 0,
 	handlers: [] as Record<string, Run>[],
 	queued: [] as object[],
@@ -112,7 +120,10 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => {
 	return {
 		...(await original<typeof import('@saha-textile/adapters-queue-bullmq')>()),
 		BullMqMediaJobQueue: class {
-			enqueue = async (job: object) => void outside.queued.push(job);
+			enqueue = async (job: object) => {
+				if (outside.redisAway) throw new Error('Redis did not answer within 2000 ms');
+				outside.queued.push(job);
+			};
 			registerSchedules = async () => undefined;
 			close = async () => undefined;
 		},
@@ -156,8 +167,10 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 	const emailPictures = new MongoEmailPictureRepository();
 	const settings = new MongoSiteSettingsRepository();
 	const storage = new SpacesStorageAdapter({} as never);
-	const queue = { enqueue: async (job: object) => void outside.queued.push(job) } as never;
+	const queue = new BullMqMediaJobQueue({} as never);
 	const holds = { release: vi.fn(async () => undefined) };
+	const waiting = new WaitingMessages(new MongoWaitingMessageRepository());
+	const follows = new WaitingMediaJobs(waiting, queue, assets);
 	const library = new MediaLibraryService(
 		new MongoMediaFolderRepository(),
 		assets,
@@ -170,13 +183,21 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 		holds as never,
 		new MongoMediaProfileRepository(),
 		new MongoAdminUserRepository(),
+		follows,
 		emailPictures,
 		undefined,
 		undefined,
 		assets,
 		new MongoTransactionManager(),
 	);
-	const cleanUp = new EmailPicturesService(emailPictures, storage, queue, audit, new MongoAdminUserRepository());
+	const cleanUp = new EmailPicturesService(
+		emailPictures,
+		storage,
+		follows,
+		audit,
+		new MongoAdminUserRepository(),
+		new MongoTransactionManager(),
+	);
 	const workers: Awaited<ReturnType<typeof composeMediaWorker>>[] = [];
 	let replacements = 0;
 
@@ -284,7 +305,7 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 	});
 	beforeEach(() => {
 		outside.queued.length = 0;
-		outside.away = false;
+		outside.away = outside.redisAway = false;
 		outside.onRender = outside.onUpload = outside.onDelete = outside.onAbort = null;
 		holds.release.mockClear();
 	});
@@ -435,6 +456,238 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 		expect(meanwhile).toBe(0);
 	});
 
+	/** A file's deletion can't be undone, so each way that leads to it is shown with the shop's own rows. */
+	describe('deleting for good', () => {
+		const daysAgo = (days: number, ms = 0) => new Date(Date.now() - days * 86_400_000 + ms).toISOString();
+		const isEmail = (key: string) => key.startsWith('media/email/');
+		const change = (id: string, set: object) =>
+			MediaAssetModel.collection.updateOne({ _id: id as never }, { $set: set } as never);
+		/** A photo in Trash so long that the nightly purge takes it, with all its files. */
+		const inTrash = async (id: string, what = id, trashedAt = daysAgo(31)) => {
+			await photo(id, what);
+			await change(id, { trashedAt: new Date(trashedAt) });
+			return filesOf(id);
+		};
+		const ways = [
+			['an admin', (ids: string[]) => library.deleteForever(ACTOR, { fileIds: ids, folderIds: [] })],
+			['the nightly purge', () => run('trash-purge')],
+		] as const;
+		const rows = () => WaitingMessageModel.find({}).lean().exec();
+		const left = (files: readonly string[]) => files.filter((key) => outside.bucket.has(key));
+		/** Everything in Spaces but these files. */
+		const others = (files: readonly string[]) =>
+			[...outside.bucket.keys()].filter((key) => !files.includes(key)).sort();
+		/** The 20-second round of a copy, later than every hold. */
+		const round = async () => {
+			await WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(0) } });
+			const copy = new WaitingMessages(new MongoWaitingMessageRepository());
+			// What a copy makes at its start: it tells the round how a job is handed over.
+			new WaitingMediaJobs(copy, queue, assets);
+			await copy.round(wholeRound);
+		};
+		beforeEach(async () => {
+			await forgetNames();
+			await WaitingMessageModel.deleteMany({});
+			await MediaAssetModel.collection.deleteMany({ trashedAt: { $ne: null } } as never);
+		});
+
+		describe.each(ways)('by %s', (way, press) => {
+			const named = way === 'an admin' ? 'hand' : 'night';
+
+			it('takes the photo’s own files and nothing else, its e-mail pictures left to Clean up', async () => {
+				const id = `med_${named}_own`;
+				const files = await inTrash(id);
+				const gone = files.filter((key) => !isEmail(key));
+				const rest = others(gone);
+				expect(files.filter(isEmail).length).toBeGreaterThan(0);
+				outside.redisAway = true;
+				await press([id]);
+				// The row names each file by its whole address: no folder, and nothing of the e-mail pictures.
+				const [row, ...more] = await rows();
+				expect(more).toEqual([]);
+				expect([...(row?.files?.keys ?? [])].sort()).toEqual([...gone].sort());
+				expect(await assets.findById(id)).toBeNull();
+				outside.redisAway = false;
+				await round();
+				await tryDeletions();
+				expect([left(gone), others(gone), await rows()]).toEqual([[], rest, []]);
+				expect((await emailPictures.findByKeys(files)).map((one) => one.key).sort()).toEqual(
+					files.filter(isEmail).sort(),
+				);
+			});
+
+			it('leaves in Trash, with all its files, each photo a record names, whatever the kind of record', async () => {
+				const nobodys = `med_${named}_nobodys`;
+				await inTrash(nobodys);
+				const files: Record<string, string[]> = {};
+				for (const [at, { entry, place }] of PHOTO_PLACES.entries()) {
+					const id = `med_${named}_${at}`;
+					files[place] = await inTrash(id);
+					await nameAt(entry, at, id);
+				}
+				const ids = PHOTO_PLACES.map((_, at) => `med_${named}_${at}`);
+				const answer = await press([nobodys, ...ids]);
+				if (way === 'an admin') {
+					expect(answer).toMatchObject({ done: 1 });
+					expect((answer as { inUse: { id: string }[] }).inUse.map((row) => row.id).sort()).toEqual(
+						[...ids].sort(),
+					);
+				}
+				await tryDeletions();
+				expect(await assets.findById(nobodys)).toBeNull();
+				const stay = new Set(
+					(await assets.findManyByIds(ids)).filter((one) => one.trashedAt).map((one) => one.id),
+				);
+				expect(PHOTO_PLACES.filter((_, at) => !stay.has(ids[at] as string)).map(({ place }) => place)).toEqual(
+					[],
+				);
+				for (const { place } of PHOTO_PLACES)
+					expect(left(files[place] as string[]), place).toEqual(files[place]);
+			});
+
+			it('leaves the files of each when its record comes between the step and the worker’s turn', async () => {
+				const files: Record<string, string[]> = {};
+				const ids = PHOTO_PLACES.map((_, at) => `med_${named}_late_${at}`);
+				for (const [at, { place }] of PHOTO_PLACES.entries()) files[place] = await inTrash(ids[at] as string);
+				await press(ids);
+				expect(await assets.findManyByIds(ids)).toEqual([]);
+				for (const [at, { entry }] of PHOTO_PLACES.entries()) await nameAt(entry, at, ids[at] as string);
+				await tryDeletions();
+				for (const { place } of PHOTO_PLACES)
+					expect(left(files[place] as string[]), place).toEqual(files[place]);
+				expect(deletionsWaiting()).toBe(0);
+			});
+
+			it('leaves a file at another photo’s address, also when that photo comes to name it only after the step', async () => {
+				const other = await photo(`med_${named}_other`, 'other');
+				const own = await filesOf(other);
+				const id = `med_${named}_strange`;
+				const files = await inTrash(id);
+				// As if a fault had written the other photo's files on this one.
+				await change(id, { renditions: own.map((storageKey) => ({ storageKey })) });
+				// One of them stands on the other photo's own record only once the step is over.
+				await change(other, { originalStorageKey: null });
+				await press([id]);
+				expect(await assets.findById(id)).toBeNull();
+				await change(other, { originalStorageKey: own[0] });
+				await tryDeletions();
+				expect([left(own), left(files).filter((key) => !isEmail(key))]).toEqual([own, []]);
+			});
+
+			it('deletes nothing while the database doesn’t answer who names a file', async () => {
+				const id = `med_${named}_unasked`;
+				const files = await inTrash(id);
+				const gone = files.filter((key) => !isEmail(key));
+				const asked = vi.spyOn(MongoMediaAssetRepository.prototype, 'whereUsed');
+				const silent = () => asked.mockRejectedValueOnce(new Error('the database doesn’t answer'));
+				// In the step: everything stays as it was.
+				silent();
+				await expect(press([id])).rejects.toThrow('the database doesn’t answer');
+				expect([await record(id), await rows(), left(files)]).toMatchObject([{ id }, [], files]);
+				// While Redis is away the row waits; then, at the worker's turn, the job does.
+				outside.redisAway = true;
+				await press([id]);
+				await round();
+				expect(await rows()).toHaveLength(1);
+				outside.redisAway = false;
+				await round();
+				expect([(await rows()).length, deletionsWaiting()]).toEqual([1, 1]);
+				silent();
+				await tryDeletions();
+				expect([(await rows()).length, deletionsWaiting(), left(files)]).toEqual([1, 1, files]);
+				await tryDeletions();
+				expect([await rows(), deletionsWaiting(), left(gone)]).toEqual([[], 0, []]);
+				asked.mockRestore();
+			});
+
+			it('goes on when Redis comes back empty: the job is asked for again and its files go', async () => {
+				const id = `med_${named}_emptied`;
+				const gone = (await inTrash(id)).filter((key) => !isEmail(key));
+				await press([id]);
+				expect([deletionsWaiting(), left(gone)]).toEqual([1, gone]);
+				outside.queued.length = 0;
+				await round();
+				await tryDeletions();
+				expect([left(gone), await rows()]).toEqual([[], []]);
+				await round();
+				expect(deletionsWaiting()).toBe(0);
+			});
+
+			it('asked for again, leaves every file whose address is in use again', async () => {
+				const id = `med_${named}_again`;
+				const gone = (await inTrash(id)).filter((key) => !isEmail(key));
+				await press([id]);
+				// A worker of the release before does the job. It knows nothing of rows, so the row stays.
+				const [job] = outside.queued.splice(0) as MediaJob[];
+				await run('delete-objects', { ...job, waits: undefined });
+				expect([left(gone), (await rows()).length]).toEqual([[], 1]);
+				// The same photo comes back, and its files get the addresses they had.
+				await photo(id, id);
+				expect(await filesOf(id)).toEqual(expect.arrayContaining(gone));
+				await round();
+				expect(deletionsWaiting()).toBe(1);
+				await tryDeletions();
+				expect([await lost(id), await rows()]).toEqual([[], []]);
+			});
+
+			it('stopped in the middle and run twice, takes the rest and nothing else', async () => {
+				const id = `med_${named}_half`;
+				const gone = (await inTrash(id)).filter((key) => !isEmail(key));
+				const rest = others(gone);
+				await press([id]);
+				const [job] = outside.queued.splice(0) as MediaJob[];
+				// Spaces takes the first file, and then the worker stops.
+				outside.onDelete = async () => {
+					outside.bucket.delete(gone[0] as string);
+					outside.onDelete = null;
+					throw new Error('the worker stopped');
+				};
+				await expect(run('delete-objects', job)).rejects.toThrow('the worker stopped');
+				expect(left(gone)).toEqual(gone.slice(1));
+				await Promise.all([run('delete-objects', job), run('delete-objects', job, 1)]);
+				await run('delete-objects', job);
+				expect([left(gone), others(gone)]).toEqual([[], rest]);
+			});
+
+			it('leaves a photo that is put back in the moment of the press', async () => {
+				const id = `med_${named}_back`;
+				const files = await inTrash(id);
+				const ask = MongoMediaAssetRepository.prototype.whereUsed;
+				const asked = vi.spyOn(MongoMediaAssetRepository.prototype, 'whereUsed');
+				asked.mockImplementationOnce(async (ids) => {
+					// By somebody else, outside this step.
+					await change(id, { trashedAt: null });
+					return ask.call(assets, ids);
+				});
+				await press([id]);
+				asked.mockRestore();
+				await tryDeletions();
+				expect((await record(id)).trashedAt ?? null).toBeNull();
+				expect([left(files), await rows()]).toEqual([files, []]);
+			});
+		});
+
+		it('never takes a folder, the permanent e-mail pictures, or an address that isn’t a photo’s', async () => {
+			put('email/logo.png', 'logo');
+			put('media/email/logo.png', 'logo');
+			const before = [...outside.bucket.keys()];
+			const keys = ['media/', 'media/med_x/', 'media/email/', 'media/email/logo.png', 'email/', 'email/logo.png'];
+			await expect(run('delete-objects', { keys, urls: [] })).resolves.toMatchObject({
+				deleted: 0,
+				unknown: keys,
+			});
+			expect([...outside.bucket.keys()]).toEqual(before);
+		});
+
+		it('waits thirty days in Trash, as before', async () => {
+			expect(TRASH_DAYS).toBe(30);
+			await inTrash('med_day29', 'day29', daysAgo(30, 60_000));
+			await inTrash('med_day30', 'day30', daysAgo(30, -1000));
+			await expect(run('trash-purge')).resolves.toMatchObject({ files: 1 });
+			expect([(await record('med_day29')).id, await assets.findById('med_day30')]).toEqual(['med_day29', null]);
+		});
+	});
+
 	describe('an upload that is cancelled', () => {
 		const upload = async (id: string) => {
 			const key = `media/${id}/original.pdf`;
@@ -471,6 +724,9 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 		it('is whole again after a stop, and goes with its file when it is cancelled again, once', async () => {
 			const key = await upload('med_stopped');
 			vi.spyOn(assets, 'hardDelete').mockRejectedValueOnce(new Error('stopped'));
+			await expect(library.cancelUpload(ACTOR, 'med_stopped')).rejects.toThrow('stopped');
+			// Nor does it lose its record when the names of its files can't be written down.
+			vi.spyOn(follows, 'keep').mockRejectedValueOnce(new Error('stopped'));
 			await expect(library.cancelUpload(ACTOR, 'med_stopped')).rejects.toThrow('stopped');
 			await tryDeletions();
 			expect([(await record('med_stopped')).processing.state, outside.bucket.has(key)]).toEqual([

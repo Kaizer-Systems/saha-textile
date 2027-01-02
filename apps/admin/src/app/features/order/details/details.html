@@ -1499,7 +1499,7 @@
 							$index) {
 							<span
 								class="fm-chip ms-1"
-								[attr.title]="message.went === 'waiting' || message.went === 'failed' ? null : ('ord_col_customer_told' | transloco)"
+								[attr.title]="messageTitle(message)"
 							>
 								{{ messageWords(message) }}
 							</span>

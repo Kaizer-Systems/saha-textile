@@ -1,4 +1,11 @@
-import type { ImageDerivative, MediaAsset, MediaKeptFiles, MediaProfile, MediaVersion } from '@saha-textile/contracts';
+import type {
+	ImageDerivative,
+	MediaAsset,
+	MediaKeptFiles,
+	MediaProfile,
+	MediaReplacement,
+	MediaVersion,
+} from '@saha-textile/contracts';
 
 import { PHOTO_FORMATS, isProcessedPhoto } from '../catalog/media-files';
 import { ImageDecodeError } from '../ports/image-codec.port';
@@ -13,6 +20,33 @@ import { checkVersionRequest } from './version-plan';
 
 /** Old files stay this long after a Replace, so pages already open keep their pictures (decision 11). */
 export const KEEP_REPLACED_DAYS = 7;
+
+/** A photo that can be made again from its own original. */
+export type MeasuredPhoto = MediaAsset & { originalStorageKey: string; width: number; height: number };
+export const isMeasured = (asset: MediaAsset): asset is MeasuredPhoto =>
+	!!asset.originalStorageKey && !!asset.width && !!asset.height;
+
+/** A run on the photo's own original: a focal point, a new name or today's profile settings. */
+export const ownOriginal = (
+	asset: MeasuredPhoto,
+	why: Pick<MediaReplacement, 'reason' | 'slug' | 'profileKey'>,
+	by: string | null,
+	now: Date,
+): MediaReplacement => ({
+	key: asset.originalStorageKey,
+	contentType: asset.originalFormat,
+	byteSize: asset.originalByteSize,
+	width: asset.width,
+	height: asset.height,
+	sha256: asset.sha256 ?? null,
+	phase: 'queued',
+	...why,
+	made: 0,
+	total: 0,
+	error: null,
+	startedAt: now.toISOString(),
+	by,
+});
 
 /** The new photo as the browser read it, before a byte moves (C05). */
 export interface ReplacementPhoto {

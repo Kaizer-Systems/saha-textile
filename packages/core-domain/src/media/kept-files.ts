@@ -7,7 +7,7 @@ import { isEmailPictureKey } from './storage-keys';
 
 /**
  * Files a photo no longer shows, listed on its record (`keptFiles`) until they are deleted: those a Replace left, for 7
- * days, and those nobody needs any more, at once. The list is written with the change that leaves them, so a stop right
+ * days, and those nobody needs any more, at once. A file a run is about to write is listed too until the photo shows it. The list is written with the change that leaves them, so a stop right
  * after it loses no file: the daily sweep goes through the lists.
  */
 
@@ -22,6 +22,13 @@ export const keptNow = (
 	const bytes = files.reduce((sum, row) => sum + row.byteSize, 0);
 	return { keys, bytes, deleteAfter: now.toISOString(), reason: 'removed' };
 };
+
+/**
+ * The files of an entry that may be deleted. Email pictures a Replace left stay for good (R6-1); one a run wrote and
+ * never finished (`removed`) was in no email, and the deletion asks Clean up's list once more.
+ */
+export const keysThatGo = (row: MediaKeptFiles): string[] =>
+	row.keys.filter((key) => row.reason === 'removed' || !isEmailPictureKey(key));
 
 /** Every stored file a photo shows or is about to show: these are never deleted by the kept-files sweep. */
 function liveKeys(asset: Pick<MediaAsset, 'originalStorageKey' | 'derivatives' | 'replacing'>): Set<string> {
@@ -44,7 +51,7 @@ export const deleteKeptDue = async (deps: KeptFilesDeps, asset: MediaAsset, now:
 	if (!rows.length) return;
 	// A file the photo shows again (same bytes, same address) stays, whatever the list says.
 	const live = liveKeys(asset);
-	const keys = rows.flatMap((row) => row.keys).filter((key) => !live.has(key) && !isEmailPictureKey(key));
+	const keys = rows.flatMap(keysThatGo).filter((key) => !live.has(key));
 	if (keys.length) {
 		const pictures = keys.filter((key) => !/\/original[.-]/.test(key));
 		await deps.queue.enqueue({

@@ -158,6 +158,10 @@ Do not wrap external network calls inside a database transaction. Use durable st
 - What another system does (a mail, a payment, a file, a search index) can't be undone with a transaction. Write a queued
   job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
   twice.
+- Hand over after the step exactly the rows the step kept. A job for the image worker is written with
+  `WaitingMediaJobs.keep(jobs, context)`, the step gives those rows back, and `WaitingMediaJobs.send(rows)` gets them by
+  name once it is done. `pnpm check:saves-whole` then takes the hand-over for a part of the save. Anything else counts as
+  a second save ([What is saved in one step](/maintenance/overview#what-is-saved-in-one-step)).
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Add a record inside `addingOnce`, which writes the form's once-only key in the same step, so a save sent twice adds one
   record. See [Saves that add something once](../backend/adds-once.md).

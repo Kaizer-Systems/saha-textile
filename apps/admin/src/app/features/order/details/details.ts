@@ -748,15 +748,23 @@ export class Details {
 		const by =
 			(entry.by ? this.staffNames().get(entry.by) : undefined) ??
 			(entry.byName ? firstName(entry.byName) : t(order?.channel === 'shop' ? 'ord_by_shop' : 'ord_by_system'));
-		// One held back on purpose (switched off, no consent) told the customer nothing, so it is not listed.
-		const messages = entry.messages.filter((message) => message.went !== 'not_sent');
+		// One held back on purpose (switched off, no consent) told the customer nothing, so it is not listed. One that
+		// never went is: the customer should have been told.
+		const messages = entry.messages.filter((message) => message.went !== 'not_sent' || message.neverWent);
 		return { at: entry.at, lead, text, comment, by, messages };
 	}
 
-	/** "Email"; "Email: Waiting" while it is still to go; "Email: Failed" once the provider refused it. */
-	messageWords({ channel, went }: OrderHistoryEntry['messages'][number]): string {
+	/** "Email"; "Email: Waiting" while it is still to go; "Email: Failed" once the provider refused it; "Email: Not sent". */
+	messageWords({ channel, went, neverWent }: OrderHistoryEntry['messages'][number]): string {
 		const name = this.t(`ord_channel_msg_${channel}`);
+		if (neverWent) return `${name}: ${this.t('ord_msg_never_went')}`;
 		return went === 'waiting' || went === 'failed' ? `${name}: ${this.t(WENT_WORDS[went])}` : name;
+	}
+
+	/** The chip's hover name: the customer was told, or why a message never went. */
+	messageTitle({ went, neverWent }: OrderHistoryEntry['messages'][number]): string | null {
+		if (neverWent) return this.t('ord_msg_never_went_why');
+		return went === 'waiting' || went === 'failed' ? null : this.t('ord_col_customer_told');
 	}
 
 	/** The order's lines named by their ids (a comma list kept in the history), in the order's own order. */

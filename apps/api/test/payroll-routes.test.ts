@@ -63,6 +63,7 @@ import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
 import { SetupChecksService } from '../src/payroll/setup-checks';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
+import { StuckPhotoWork } from '../src/media/stuck-photo-work';
 import { CashModule } from '../src/cash/cash.module';
 import { CommissionModule } from '../src/commission/commission.module';
 import { DisputesModule } from '../src/disputes/disputes.module';
@@ -226,6 +227,7 @@ describe('the payroll module', () => {
 			EmployeeLoginsService,
 			PayrollDraftsService,
 			WorklistService,
+			StuckPhotoWork,
 			SetupChecksService,
 			StatutoryPaymentsService,
 			StatutoryDuesService,

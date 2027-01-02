@@ -1,8 +1,8 @@
 import type { EmailPicture } from '@saha-textile/contracts';
-import { FILES_WAIT_MS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EmailPicturesService } from '../src/media/email-pictures.service';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** Clean up › Email pictures (media step 3f; Media brief R6-1, A50, A51). */
 const picture = (key: string, goneBy: string | null = 'adm_1'): EmailPicture => ({
@@ -18,7 +18,10 @@ const picture = (key: string, goneBy: string | null = 'adm_1'): EmailPicture => 
 	lastSentAt: null,
 });
 
-const setup = (rows: EmailPicture[]) => {
+const setup = (
+	rows: EmailPicture[],
+	transactions?: { withTransaction: (work: (step: object) => unknown) => unknown },
+) => {
 	const store = new Map(rows.map((row) => [row.key, row]));
 	const pictures = {
 		keep: vi.fn(),
@@ -35,9 +38,10 @@ const setup = (rows: EmailPicture[]) => {
 	const service = new EmailPicturesService(
 		pictures as never,
 		{ getUrl: (key: string) => `https://cdn.test/${key}` },
-		{ enqueue: async (job: object, options: object) => void jobs.push({ ...job, ...options }) } as never,
+		mediaJobsInMemory({ enqueue: async (job: object) => void jobs.push(job) }, {}).service,
 		audit as never,
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		transactions as never,
 	);
 	return { service, pictures, jobs, audit, store };
 };
@@ -66,13 +70,11 @@ describe('EmailPicturesService', () => {
 		]);
 		expect(done).toEqual({ deleted: 1, bytes: 20_000 });
 		expect(jobs).toEqual([
-			{
+			withItsRow({
 				type: 'delete-objects',
 				keys: ['media/email/med_gone/a-300w-1.jpg'],
 				urls: ['https://cdn.test/media/email/med_gone/a-300w-1.jpg'],
-				// The worker keeps what Clean up still lists: it asks once the rows have gone.
-				delayMs: FILES_WAIT_MS,
-			},
+			}),
 		]);
 		expect(store.size).toBe(0);
 		expect(audit.append).toHaveBeenCalledWith(
@@ -81,5 +83,20 @@ describe('EmailPicturesService', () => {
 			undefined,
 		);
 		expect(await service.remove('adm_1', ['media/email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
+	});
+
+	it('writes Activity in the step of the removal, and asks for the files only once that step is over', async () => {
+		const STEP = { step: 'one' };
+		const askedInside: number[] = [];
+		const made = setup([picture('media/email/med_gone/a-300w-1.jpg')], {
+			withTransaction: async (work) => {
+				const answer = await work(STEP);
+				askedInside.push(made.jobs.length);
+				return answer;
+			},
+		});
+		await made.service.remove('adm_1', ['media/email/med_gone/a-300w-1.jpg']);
+		expect(made.audit.append).toHaveBeenCalledExactlyOnceWith(expect.anything(), STEP);
+		expect([askedInside, made.jobs.length, made.store.size]).toEqual([[0], 1, 0]);
 	});
 });

@@ -122,6 +122,36 @@ describe('messages that follow a change', () => {
 		expect(made.rows.get('m1')?.stops).toBe(0);
 	});
 
+	it('keeps one that waits for an answer for as long as the answer takes, and sends it then', async () => {
+		const DAY = 24 * 60 * 60_000;
+		vi.useFakeTimers();
+		try {
+			await made.service.keep(message('m1'), step);
+			outcome = 'later';
+			for (let day = 1; day <= 5; day += 1) {
+				vi.advanceTimersByTime(DAY);
+				await round();
+			}
+			expect(await made.service.stillWaiting(['m1'])).toEqual(['m1']);
+			outcome = 'done';
+			vi.advanceTimersByTime(DAY);
+			expect([await round(), told.length]).toEqual(['finished 1', 6]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('leaves one that nobody could send in three days', async () => {
+		vi.useFakeTimers();
+		try {
+			await made.service.keep(message('m1'), step);
+			vi.advanceTimersByTime(3 * 24 * 60 * 60_000);
+			expect([await round(), told, await made.service.stillWaiting(['m1'])]).toEqual([undefined, [], []]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('gives one up after five faults of our own, and counts none while the database is away', async () => {
 		await made.service.keep(message('m1'), step);
 		vi.spyOn(made.repository, 'couldNot').mockRejectedValueOnce(new Error('away'));

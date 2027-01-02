@@ -218,6 +218,8 @@ import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
+import { REDIS_ANSWER } from './redis-answer';
+import { WaitingMediaJobs } from './waiting-media-jobs';
 import { WaitingMessages } from './waiting-messages';
 import { buildMailboxPort, buildMailboxTokenStore, buildMailDrop } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
@@ -572,6 +574,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PENDING_ACCOUNT_MESSAGE_REPOSITORY, useClass: MongoPendingAccountMessageRepository },
 		{ provide: WAITING_MESSAGE_REPOSITORY, useClass: MongoWaitingMessageRepository },
 		WaitingMessages,
+		WaitingMediaJobs,
 		{ provide: AUTH_IDENTITY_REPOSITORY, useClass: MongoAuthIdentityRepository },
 		{ provide: PASSWORD_RESET_TOKEN_REPOSITORY, useClass: MongoPasswordResetTokenRepository },
 		{ provide: EMAIL_VERIFICATION_TOKEN_REPOSITORY, useClass: MongoEmailVerificationTokenRepository },
@@ -867,7 +870,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: ProviderSignIns, useFactory: () => new ProviderSignIns() },
 		{
 			provide: MEDIA_JOB_QUEUE,
-			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis),
+			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis, REDIS_ANSWER),
 			inject: [APP_CONFIG],
 		},
 		{
@@ -969,6 +972,7 @@ import { LanguageStore } from '../languages/language-store';
 		PENDING_CONTACT_CHANGE_REPOSITORY,
 		PENDING_ACCOUNT_MESSAGE_REPOSITORY,
 		WaitingMessages,
+		WaitingMediaJobs,
 		AUTH_IDENTITY_REPOSITORY,
 		PASSWORD_RESET_TOKEN_REPOSITORY,
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,

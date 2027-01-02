@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { changeIn } from './media-asset-change';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
 function harness(transactions?: TransactionManagerPort) {
@@ -288,6 +289,7 @@ function harness(transactions?: TransactionManagerPort) {
 			},
 		},
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		mediaJobsInMemory(queue, assetRepo).service,
 		undefined,
 		LanguageStore.fixed(['en', 'bn']),
 		// Settings › Languages' Photos to-do: these two photos the website shows lack বাংলা alt text.
@@ -562,6 +564,24 @@ describe('the Media page', () => {
 		expect(h.files.has('med_1')).toBe(false);
 		expect(h.deletedKeys).toEqual(['media/med_1/original.jpg']);
 		expect(h.audit[0]).toMatchObject({ action: 'media.delete_forever', actorUserId: 'adm_1' });
+		// One that something uses by now stays in Trash, and the answer names it as the Trash check does.
+		h.file('med_used', { trashedAt: '2026-11-01T00:00:00.000Z' });
+		h.used.set('med_used', ['product gallery · Red Banarasi Silk']);
+		expect(await h.service.deleteForever('adm_1', { fileIds: ['med_used'], folderIds: [] })).toEqual({
+			done: 0,
+			inUse: [
+				{
+					id: 'med_used',
+					name: 'med_used.jpg',
+					usedOn: ['product gallery · Red Banarasi Silk'],
+					bytes: 100,
+					thumbnailUrl: null,
+				},
+			],
+			undoId: null,
+		});
+		expect(h.files.has('med_used')).toBe(true);
+		h.files.delete('med_used');
 		h.file('med_old', { trashedAt: '2026-09-01T00:00:00.000Z' });
 		h.file('med_new', { trashedAt: '2026-11-14T00:00:00.000Z' });
 		expect(await h.service.purgeTrash(new Date('2026-11-15T00:00:00.000Z'))).toBe(1);
@@ -958,7 +978,9 @@ describe('plain files', () => {
 		});
 		await h.service.cancelUpload('adm_1', mine.assetId);
 		expect(h.files.has(mine.assetId)).toBe(false);
-		expect(h.jobs).toEqual([{ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }]);
+		expect(h.jobs).toEqual([
+			withItsRow({ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }),
+		]);
 		expect(h.storageCheck.release).toHaveBeenCalledWith(`res_${mine.assetId}`);
 		// A finished file is not an upload to cancel.
 		h.file('med_done', { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
@@ -1078,7 +1100,7 @@ describe('plain files', () => {
 		expect(h.files.get('med_pdf')?.visibility).toBe('public');
 		expect(h.jobs).toEqual([]);
 		await h.service.setFileVisibility('adm_1', 'med_pdf', 'private');
-		expect(h.jobs).toEqual([{ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] }]);
+		expect(h.jobs).toEqual([withItsRow({ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] })]);
 		h.file('med_photo');
 		expect(await refusalCode(h.service.setFileVisibility('adm_1', 'med_photo', 'private'))).toBe(
 			'not_a_plain_file',

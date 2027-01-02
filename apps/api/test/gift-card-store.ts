@@ -445,7 +445,7 @@ export function giftCardHarness(
 		sendCard: vi.fn(async () => true),
 		remind: vi.fn(async (): Promise<'sent' | GiftCardReminderStop> => 'sent'),
 	};
-	const queue = { schedule: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
+	const queue = { schedule: vi.fn(async () => undefined) };
 	const log = { append: vi.fn(async () => undefined), nameOf: vi.fn(async () => 'Owner Name') };
 	const journal = { balancesAt: vi.fn(async (): Promise<Record<string, number>> => ({ led_gc: -500_000 })) };
 	const codes = new GiftCardCodes(CODE_CONFIG);

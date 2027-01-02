@@ -18,6 +18,7 @@ source_of_truth:
     - apps/api/src/worker/media-worker.ts
     - apps/api/src/worker/lost-document.ts
     - apps/api/src/worker/counted-jobs.ts
+    - apps/api/src/infra/waiting-media-jobs.ts
     - packages/adapters-pdf-chromium/src/chromium-document-renderer.ts
     - packages/adapters-pdf-chromium/src/container-memory.ts
     - packages/adapters-pdf-chromium/src/paper-parts.ts
@@ -52,6 +53,44 @@ A keyed job folds a second request into the one still waiting or running. A fini
 A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media queue and both document queues.
+
+### While Redis is away
+
+A queue's connection waits for Redis without end, which is right for a worker and wrong for a request. So in the API a media job or a gift card's job that Redis has not taken within 2 seconds is refused (`REDIS_ANSWER`, the one place for that time). After one such refusal the next ones come at once, so versions asked for 60 photos wait 2 seconds and not two minutes (`AnswerLimit`). The queue has then sent Redis one question of its own, and its answer ends this without a restart. The worker and the seeds wait as before.
+
+What is saved is answered as saved, also while Redis is away. Where the saved record says itself that the work waits, the request asks once (`askWorker`) and something finds the record later:
+
+| Saved                                                                                                     | Found again by                                                  |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| an upload that finished, a swatch cut, a version                                                          | the [safety net](#the-redis-safety-net), within about 7 minutes |
+| a Replace, a focal point, a new web file name on a photo with versions, older versions brought up to date | the safety net: each runs as a Replace                          |
+| a .zip                                                                                                    | the safety net                                                  |
+| a swatch cut that took another one's place                                                                | the nightly sweep of the cuts nothing uses (`cut-sweep`)        |
+| files a photo has let go (`keptFiles`)                                                                    | the daily sweep of kept files                                   |
+| a gift card set for a moment                                                                              | the gift-card round, every 5 minutes from the card's moment     |
+
+Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back.
+
+**The row stays until the work is done.** Redis may lose a job it has taken, when it comes back empty. So the job names its row (`waits`: the row's id and the request), and the worker takes the row off after the work (`rowsGoWithTheirJobs`). A row has no end date.
+
+- An hour after a job was handed over, the round looks at its row again. For a job planned for a later moment (`page-warm`, files that may still be uploading) the hour begins at that moment. A queue that still has the job keeps it as it is, because one request is one job there; otherwise the job goes in again.
+- Every request has a name of its own. When a save asks for the same work once more, the worker that did the earlier request leaves the later one's row alone.
+- While a photo is being made, files that wait for it and a new web file name are looked at again after five minutes.
+- A job that failed as often as it is tried keeps its row, marked `stuck` with the day it began and the last error. It is tried again a day later, and the mark goes with the row once the work is done. Until then the admin's Worklist shows it ([`photo_work_stuck`](../admin/worklist.md)).
+- While two releases run beside each other, a worker of the older one does the work and leaves the row: the repeat does nothing and takes it off. A new worker whose row is gone already takes off nothing.
+
+A large import can leave many thousands of rows. In one round the messages go first, then work nobody has handed over, and only then at most 200 rows that are looked at again (`LOOKED_AT_A_ROUND`), each time the one that waited longest, by the index `{ seen, heldUntil }`. When Redis refuses a job, the round hands over no more.
+
+| Written down with                                                                                                                                                 | The job              | Handed over a second time                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
+| a product, for its first photo                                                                                                                                    | `reprocess`, primary | The worker looks at the photo's files first and makes none when they are all there (`processMainPhoto`) |
+| a product or an attribute, for a cut left                                                                                                                         | `drop-cut`           | The cut has gone                                                                                        |
+| a file made private, for its public address                                                                                                                       | `purge`              | The CDN forgets it once more; the next visitor is refused by Spaces                                     |
+| a new web file name on a photo without versions                                                                                                                   | `reprocess`, slug    | Every file wears the name already (`wearsItsName`), so none is made again                               |
+| a review's edit or rejection, Delete for good, the nightly purge of the Trash, a cancelled upload and an email picture deleted in Clean up, for the files that go | `delete-objects`     | The files have gone; one whose address a record names again by then stays (`deleteFiles`)               |
+| a Go Live, a waiting one that goes live, and Put back                                                                                                             | `page-warm`          | The queue keeps one job per page and moment; asking for a page changes nothing                          |
+
+The rows of `purge` and `delete-objects` carry the file names and addresses as they were in the step (`WaitingFiles`), on purpose: the record that named them has gone by then or names others. Nobody renames a stored file, and the job asks the records once more, just before it deletes one, whether any of them names it.
 
 ## PDFs in the worker
 
@@ -225,7 +264,7 @@ Work the safety net does not need to cover:
 - **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
 - **Search changes.** They wait in the `searchOutbox` collection, those of a very large ask in `searchRequestLists` until the drain turns them into rows; the drain is a recurring job, which step 1 brings back.
 - **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
-- **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
+- **Page warms, purges and file deletes.** Those a save asks for wait beside it while Redis is away ([While Redis is away](#while-redis-is-away)). One that Redis loses after it took it is not asked for again: a lost warm leaves a page cold for its first visitor, and a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
 
 ## Files brought in
 

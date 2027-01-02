@@ -14,6 +14,7 @@ import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
 import { refusalsInWords } from './refusals-in-words';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /** The refusal the admin words by its code. */
 const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
@@ -85,6 +86,10 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 		{ list: async () => [] } as never,
 		audit as never,
 		queue,
+		null,
+		null,
+		null,
+		mediaJobsInMemory(queue, {}).service,
 	);
 	const goLive = new PageGoLiveService(
 		store.repo,
@@ -775,6 +780,8 @@ describe('who may change each page (SG-19)', () => {
 describe('cache warming at each switch (FX-8)', () => {
 	it('queues a warm now for a Go Live that shows at once, and one just after each later switch', async () => {
 		const queue = { enqueue: vi.fn(async () => undefined) };
+		const jobs = mediaJobsInMemory(queue, {});
+		const add = vi.spyOn(jobs.waiting.repository, 'add');
 		const store = memoryLayouts();
 		const builder = new PageBuilderService(
 			store.repo,
@@ -786,6 +793,10 @@ describe('cache warming at each switch (FX-8)', () => {
 			{ list: async () => [] } as never,
 			null,
 			queue as never,
+			null,
+			null,
+			null,
+			jobs.service,
 		);
 		await store.repo.goLive({
 			pageType: 'home',
@@ -799,12 +810,22 @@ describe('cache warming at each switch (FX-8)', () => {
 			},
 			at: T0.toISOString(),
 		});
-		expect(await builder.warmSwitches('home', T0, true)).toBe(3);
 		const calls = queue.enqueue.mock.calls as unknown as [{ at: string }, { delayMs: number }][];
-		expect(calls.map(([job, options]) => [job.at, options.delayMs])).toEqual([
-			[T0.toISOString(), 2_000],
+		const asked = () => calls.map(([job, options]) => [job.at, options.delayMs]);
+		const laterOnes = [
 			[later(60).toISOString(), 60 * 60_000 + 2_000],
 			[later(120).toISOString(), 120 * 60_000 + 2_000],
-		]);
+		];
+		vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+		const rows = await builder.keepWarms('home', T0, true, { step: 'of the change' });
+		expect(add.mock.calls.map(([, , context]) => context)).toEqual(rows.map(() => ({ step: 'of the change' })));
+		expect(asked()).toEqual([]);
+		await builder.sendWarms(rows);
+		vi.useRealTimers();
+		expect(asked()).toEqual([[T0.toISOString(), 2_000], ...laterOnes]);
+		// The nightly check asks again for those still to come.
+		calls.length = 0;
+		expect(await builder.warmSwitches('home', T0)).toBe(2);
+		expect(asked()).toEqual(laterOnes);
 	});
 });

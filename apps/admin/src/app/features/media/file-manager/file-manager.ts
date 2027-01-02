@@ -1618,7 +1618,9 @@ export class FileManager {
 
 	async deleteItem(item: TrashItem): Promise<void> {
 		if (!(await this.confirm({ kind: 'delete', item }))) return;
-		await this.run(this.gateway.deleteForever(selection(item)), 'fm_deleted_for_good');
+		const result = await this.change(this.gateway.deleteForever(selection(item)));
+		void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
+		if (result) this.deletedForGood(result);
 	}
 
 	/** Deletes for good everything in Trash (or all a search in it finds), however far the list is scrolled. */
@@ -1637,7 +1639,13 @@ export class FileManager {
 			{ fileIds, folderIds },
 			(part) => this.gateway.deleteForever(part),
 		);
-		if (result) this.notifications.showSuccess(this.transloco.translate('fm_deleted_for_good'));
+		if (result) this.deletedForGood(result);
+	}
+
+	/** What a page or a product uses by now stayed in Trash, and the admin is told. */
+	private deletedForGood({ done, inUse }: Pick<MediaOperationResult, 'done' | 'inUse'>): void {
+		if (done) this.notifications.showSuccess(this.transloco.translate('fm_deleted_for_good'));
+		if (inUse.length) this.notifications.showError(this.translateCount('fm_kept_in_use', inUse.length));
 	}
 
 	/** Every file of the view, loaded or not; null after saying that they can't be read. */

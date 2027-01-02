@@ -44,6 +44,35 @@ beforeEach(() => {
 	page = TestBed.createComponent(WorklistPage).componentInstance;
 });
 
+describe('work on a photo that is tried again every day', () => {
+	const words = (params: Record<string, unknown>) => page.what(row('photo_work_stuck', params));
+
+	it('names the photo, or that it is a deleted one', () => {
+		expect(words({ what: 'name', name: 'Red silk saree' })).toMatch(/^Red silk saree: .*Tried again every day$/);
+		expect(words({ what: 'private', name: '' })).toMatch(
+			/^A deleted photo is private now, .*Tried again every day$/,
+		);
+		expect(words({ what: 'files', count: 1 })).toMatch(/^The files of a deleted picture .*Tried again every day$/);
+	});
+
+	it('gives the number when it is more than a few, for every sort of work', () => {
+		for (const what of ['sharing', 'name', 'swatch', 'private', 'files']) {
+			expect(words({ what, name: 'X' })).not.toContain('wl_');
+			expect(words({ what, count: 120 })).toMatch(/120 .*Tried again every day$/);
+		}
+	});
+});
+
+describe('a customer nobody told of a changed email or phone', () => {
+	it('says what was changed, and that it is tried every day', () => {
+		const words = (what: string) => page.what(row('customer_not_warned', { name: 'Maya Sen', what }));
+		expect(words('phone')).toContain('Maya Sen could not be told that their phone number was changed');
+		expect(words('email')).toContain('their email was changed');
+		expect(words('both')).toContain('their email and phone number were changed');
+		for (const what of ['phone', 'email', 'both']) expect(words(what)).toMatch(/Tried again every day$/);
+	});
+});
+
 describe('a row from the orders', () => {
 	it('names an invoice on credit nobody has sent, with the day its money is due', () => {
 		const words = page.what(

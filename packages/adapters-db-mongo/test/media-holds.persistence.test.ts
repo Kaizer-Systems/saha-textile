@@ -57,6 +57,37 @@ describe.runIf(hasMongoEnv())('media assets: files under deletion (rs0)', { time
 		await disconnectMongo();
 	});
 
+	it('lists each file a run is about to write, until the write that makes it the photo’s own', async () => {
+		const now = '2026-11-20T10:00:00.000Z';
+		const file = (name: string) => `media/${M('writes')}/v/${name}-card-400w-abcdef01.webp`;
+		const before = { keys: [file('a'), file('old')], bytes: 9, deleteAfter: now, reason: 'rename' as const };
+		const id = await photo('writes', { keptFiles: [before] });
+		const { updatedAt } = (await held(id)) ?? {};
+		for (const name of ['a', 'b', 'c']) await assets.aboutToWrite(id, { key: file(name), bytes: 7 }, now);
+		const listed = (name: string) => ({ keys: [file(name)], bytes: 7, deleteAfter: now, reason: 'removed' });
+		expect((await assets.findById(id))?.keptFiles).toEqual([before, listed('a'), listed('b'), listed('c')]);
+		// The safety net goes by the time of the photo's last change.
+		expect((await held(id))?.updatedAt).toEqual(updatedAt);
+		expect((await assets.listKeptDue(now, 1_000)).map((one) => one.id)).toContain(id);
+
+		// The run ends without the third file, and what a Replace left before it stays as it was.
+		const derivative = {
+			role: 'card',
+			width: 400,
+			height: 400,
+			byteSize: 7,
+			format: 'image/webp' as const,
+			roleVersion: 1,
+		};
+		const stored = await assets.settleVersions({
+			assetId: id,
+			set: { processing: { state: 'ready', attempts: 1, error: null, processedAt: now } },
+			addDerivatives: ['a', 'b'].map((name) => ({ ...derivative, storageKey: file(name) })),
+			versions: [],
+		});
+		expect(stored?.keptFiles).toEqual([before, listed('c')]);
+	});
+
 	it('a run gets its photo once the last of two deletions has ended', async () => {
 		const id = await photo('sizes');
 		const first = await assets.holdFiles([id, M('none')], 20_000);

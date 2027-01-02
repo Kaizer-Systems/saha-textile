@@ -117,14 +117,19 @@ describe('what became of the messages the history lists', () => {
 		const old = { channel: 'email', template: 'order_confirmed' };
 		const svc = notices({ 'order:ord_1:order_shipped:email:4': 'suppressed_channel_disabled' });
 		const [entry] = await svc.withOutcomes({ id: 'ord_1', history: history(old, email, sms) });
-		expect(entry?.messages).toEqual([old, { ...email, went: 'not_sent' }, { ...sms, went: 'not_sent' }]);
+		// The email was held back on purpose; the SMS is in neither list, so it never went.
+		const never = { went: 'not_sent', neverWent: true };
+		expect(entry?.messages).toEqual([old, { ...email, went: 'not_sent' }, { ...sms, ...never }]);
 		await waiting.repository.add(
 			{ id: 'order:ord_1:order_shipped:4', kind: 'order', recordId: 'ord_1', about: {} },
 			{ sendWithinMs: 1_000, holdMs: 0 },
 			{} as never,
 		);
 		const [later] = await svc.withOutcomes({ id: 'ord_1', history: history(email, sms) });
-		expect(later?.messages.map(({ went }) => went)).toEqual(['not_sent', 'waiting']);
+		expect(later?.messages).toEqual([
+			{ ...email, went: 'not_sent' },
+			{ ...sms, went: 'waiting' },
+		]);
 	});
 
 	it('answers the history itself when it lists none, or nothing keeps what became of them', async () => {

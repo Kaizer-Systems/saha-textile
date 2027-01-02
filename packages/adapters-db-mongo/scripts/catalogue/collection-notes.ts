@@ -279,7 +279,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	voucherDrafts: 'One voucher saved as a draft before posting.',
 	wageNotices: 'One minimum-wage notice of a State, from the day it starts.',
 	waitingMessages:
-		'A message that follows a change (an order placed, somebody invited) and is not sent yet; ids only, removed once sent.',
+		'A message that follows a change and is not sent yet, or an image-worker job that is not done yet; ids, or the names of files that go.',
 	walletEntries: 'One credit or debit on the wallet of a customer, with the payments whose money it is.',
 	wishlistItems: 'Products a signed-in customer saved to their wishlist.',
 	yearCloses: 'One financial year close.',

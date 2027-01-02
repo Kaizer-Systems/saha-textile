@@ -351,7 +351,8 @@ export class ContactChangeService {
 
 	private async recordAudit(previous: Customer, consumed: PendingContactChange): Promise<void> {
 		await this.audit.append({
-			id: `aud_${randomUUID()}`,
+			// By it the warning finds what was changed, should it not have gone yet.
+			id: ContactChangeNotices.lineOf(consumed),
 			actorUserId: previous.id,
 			targetUserId: previous.id,
 			audience: 'storefront',

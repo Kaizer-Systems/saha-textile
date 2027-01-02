@@ -1,5 +1,8 @@
 import type { EmailPicture } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+import type { JobRow, WaitingMessage } from './waiting-message.repository';
+
 /**
  * One photo or file on its way out: its record's id and since when it was in Trash, its stored objects, the public
  * addresses the CDN may hold, and its email pictures, which stay and are noted for Clean up once the photo has gone.
@@ -12,8 +15,13 @@ export interface DeletedMedia {
 	emailPictures: EmailPicture[];
 }
 
-/** Background media work. Each job is idempotent: running it twice leaves the same state. */
-export type MediaJob =
+/**
+ * Background media work. Each job is idempotent: running it twice leaves the same state. `waits` names the row of a job that
+ * was written down with the save it follows: the worker takes it off once the work is done.
+ */
+export type MediaJob = MediaWork & { waits?: JobRow };
+
+type MediaWork =
 	/** Decode, validate, and render every role for a freshly uploaded asset. */
 	| { type: 'process'; assetId: string }
 	/**
@@ -48,10 +56,28 @@ export type MediaJob =
 	/** Page Builder FX-8: just after a switch at `at`, ask the shop for the page in each shop language. */
 	| { type: 'page-warm'; pageType: string; at: string };
 
+/** Stored files to delete, with their public addresses. */
+export type FilesToDelete = Extract<MediaJob, { type: 'delete-objects' }>;
+
+/** Who is asked for the files of a record that goes: the queue itself, or the step that removes the record. */
+export interface FileDeletions {
+	enqueue(job: FilesToDelete, options?: { delayMs?: number }): Promise<void>;
+}
+
+/**
+ * Files that go with their records: written down in the step that removes these (`deletionsIn`) and handed to the worker
+ * after it (`send`). So a stop leaves no record without its files, and no file without its record.
+ */
+export interface FilesThatGo {
+	deletionsIn(context: TransactionContext | undefined): { queue: FileDeletions; rows: readonly WaitingMessage[] };
+	send(rows: readonly WaitingMessage[]): Promise<void>;
+}
+
 /**
  * Enqueue port for media jobs (`MediaJobQueuePort`), implemented with BullMQ + Redis at the
  * edge. Core enqueues and returns; the worker process runs the matching use case.
  */
 export interface MediaJobQueuePort {
+	/** Refused in the API when the queue doesn't answer in time, so that no request waits for Redis. */
 	enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void>;
 }

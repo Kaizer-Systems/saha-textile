@@ -17,6 +17,7 @@ import {
 } from '../src/media/storefront-media.controller';
 import { YouTubeService } from '../src/media/youtube.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 const derivative = (role: string, width = 100) => ({
 	role,
@@ -38,6 +39,7 @@ const asset = (overrides: Record<string, unknown> = {}) =>
 		width: 300,
 		height: 400,
 		derivatives: [],
+		renditions: [],
 		visibility: 'public',
 		processing: { state: 'ready', attempts: 1, error: null, processedAt: null },
 		warnings: [],
@@ -83,6 +85,7 @@ const mediaDeps = (found: unknown = asset()) => {
 		),
 	};
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
+	const follows = mediaJobsInMemory(queue, assets);
 	const service = new MediaService(
 		assets as never,
 		roles as never,
@@ -93,8 +96,12 @@ const mediaDeps = (found: unknown = asset()) => {
 		browse as never,
 		folders as never,
 		storageCheck as never,
+		undefined,
+		null,
+		null,
+		follows.service,
 	);
-	return { service, assets, roles, storage, queue, audit, browse, folders, storageCheck };
+	return { service, assets, roles, storage, queue, audit, browse, folders, storageCheck, follows };
 };
 
 const admin = { type: 'admin', id: 'a1' } as const;
@@ -228,8 +235,11 @@ describe('MediaService', () => {
 		const waiting = asset({
 			processing: { state: 'awaiting_upload', attempts: 0, error: null, processedAt: null },
 		});
-		const { service, queue, assets } = mediaDeps(waiting);
-		await service.finalize(admin, 'med_1');
+		const { service, queue, assets, storageCheck } = mediaDeps(waiting);
+		// Redis doesn't take it: the record says that it waits, and the upload is finished.
+		queue.enqueue.mockRejectedValueOnce(new Error('Redis did not answer within 2000 ms'));
+		expect(await service.finalize(admin, 'med_1')).toMatchObject({ assetId: 'med_1' });
+		expect(storageCheck.release).toHaveBeenCalledWith('res_med_1');
 		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'process', assetId: 'med_1' });
 		expect(assets.change.mock.calls).toEqual([['med_1', { processing: { state: 'queued' } }, ['awaiting_upload']]]);
 		// A second call at the same moment: the first one has put it in line already.
@@ -349,12 +359,52 @@ describe('MediaService', () => {
 		expect(queue.enqueue).not.toHaveBeenCalled();
 		await service.updateText('a1', 'med_1', renamed);
 		expect(assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['ready']);
-		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
 		expect(audit.append).toHaveBeenCalledTimes(3);
 		const busy = mediaDeps(asset({ processing: { state: 'queued', attempts: 0, error: null, processedAt: null } }));
 		await busy.service.updateText('a1', 'med_1', renamed);
 		expect(busy.assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['queued']);
 		expect(busy.queue.enqueue).not.toHaveBeenCalled();
+	});
+
+	it('keeps the request for files under a new name with it, as nothing on the photo says they have the old one', async () => {
+		const { service, queue, follows } = mediaDeps();
+		queue.enqueue.mockRejectedValueOnce(new Error('Redis did not answer within 2000 ms'));
+		await service.updateText('a1', 'med_1', renamed);
+		expect([...follows.waiting.rows.keys()]).toEqual(['media_job:slug:med_1']);
+	});
+
+	it('asks for the files of a second new name too when the run for the first one has failed', async () => {
+		const failed = { state: 'failed', attempts: 2, error: 'storage is away', processedAt: null };
+		const { service, queue } = mediaDeps(asset({ processing: failed, derivatives: [derivative('card')] }));
+		await service.updateText('a1', 'med_1', renamed);
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
+	});
+
+	it('refuses a second new name when the run for the first one ended since the photo was read', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck, follows } = mediaDeps();
+		const made = asset({ versions: [{ id: 'product_3x4.white', state: 'ready' }] });
+		assets.findById.mockResolvedValueOnce(asset()).mockResolvedValue(made);
+		const renamer = { renames: ({ versions }: { versions?: unknown[] }) => !!versions?.length };
+		const service = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+			renamer as never,
+			null,
+			null,
+			follows.service,
+		);
+		const refused = await service.updateText('a1', 'med_1', renamed).catch((e) => e);
+		expect(refused.getResponse()).toMatchObject({ issues: [{ code: 'rename_waits' }] });
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(follows.waiting.rows.size).toBe(0);
 	});
 
 	it('refuses a new web file name while the worker is making the files under the old one', async () => {
@@ -367,6 +417,27 @@ describe('MediaService', () => {
 		expect(making.assets.change).toHaveBeenCalledWith('med_1', { slug: 'new', text: {} }, []);
 		expect(making.queue.enqueue).not.toHaveBeenCalled();
 		expect(making.audit.append).not.toHaveBeenCalled();
+	});
+
+	it('saves the words and their line also where nothing that follows a save is wired', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck } = mediaDeps();
+		const bare = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+		);
+		await bare.updateText('a1', 'med_1', { ...renamed, alt: { en: 'A' } });
+		expect(assets.change).toHaveBeenCalledExactlyOnceWith('med_1', { slug: 'new', text: { alt: { en: 'A' } } }, [
+			'ready',
+		]);
+		expect(audit.append).toHaveBeenCalledTimes(1);
+		expect(queue.enqueue).not.toHaveBeenCalled();
 	});
 
 	it('a new web file name on a photo with versions runs like a Replace; a busy one is refused before anything is saved (step 3d)', async () => {
@@ -554,6 +625,7 @@ describe('ReviewsService', () => {
 		const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
 		const outbox = { request: vi.fn(async (_ids: readonly string[], _at: Date) => undefined) };
 		const log = { append: vi.fn(async (entry: AuditLog, _context?: unknown) => entry) };
+		const follows = mediaJobsInMemory(queue, assets);
 		const service = new ReviewsService(
 			reviews as never,
 			assets as never,
@@ -567,8 +639,10 @@ describe('ReviewsService', () => {
 			overrides.transactional === false ? null : (transactions as never),
 			overrides.transactional === false ? null : outbox,
 			overrides.transactional === false ? null : log,
+			overrides.transactional === false ? null : follows.service,
 		);
-		return { service, reviews, assets, products, customers, storage, media, transactions, outbox, log };
+		const made = { service, reviews, assets, products, customers, storage, media, transactions, outbox, log };
+		return { ...made, queue, follows };
 	};
 	const submit = { orderId: 'o1', productId: 'p1', rating: 5, title: 'T', body: 'B', imageAssetIds: [] } as never;
 
@@ -811,6 +885,31 @@ describe('ReviewsService', () => {
 		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toMatchObject({
 			response: { issues: [{ code: 'review_not_found' }] },
 		});
+	});
+
+	const withoutPhotos = { rating: 3, title: null, body: 'Changed', imageAssetIds: [] };
+	const rejected = { decision: 'reject' } as never;
+	it.each([
+		['the author drops', (made: ReturnType<typeof build>) => made.service.update('c1', 'r1', withoutPhotos)],
+		['a moderator rejects', (made: ReturnType<typeof build>) => made.service.moderate('a1', 'r1', rejected)],
+	])('asks for the files of a photo %s after the step that removes its record', async (_who, save) => {
+		const made = build({ review: { ...review, status: 'approved', imageAssetIds: ['m2'] } });
+		const [thumb, original] = [derivative('review_thumb'), 'media/m2/original.jpg'];
+		const photo = asset({ id: 'm2', purpose: 'review', originalStorageKey: original, derivatives: [thumb] });
+		made.assets.findManyByIds.mockResolvedValue([photo]);
+		const files = { keys: [original, thumb.storageKey], urls: [`https://cdn.test/${thumb.storageKey}`] };
+		made.queue.enqueue.mockRejectedValueOnce(new Error('Redis is away'));
+		made.reviews.recomputeAggregate.mockImplementationOnce(async () => {
+			// Still in the step: written down, and the queue has not been asked.
+			expect([...made.follows.waiting.rows.values()]).toMatchObject([{ kind: 'media_job', files }]);
+			expect(made.queue.enqueue).not.toHaveBeenCalled();
+			return {} as never;
+		});
+		await save(made);
+		expect(made.assets.hardDelete).toHaveBeenCalledExactlyOnceWith('m2');
+		expect(made.queue.enqueue).toHaveBeenCalledExactlyOnceWith(withItsRow({ type: 'delete-objects', ...files }));
+		// The queue didn't take it: it waits, and the edit is saved.
+		expect(made.follows.waiting.rows.size).toBe(1);
 	});
 
 	it('refuses a new photo it cannot attach, and an edit that vanished', async () => {

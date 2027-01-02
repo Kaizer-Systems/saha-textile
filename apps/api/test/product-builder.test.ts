@@ -398,7 +398,8 @@ describe('TaxonomyService', () => {
 			pricesMoved: vi.fn(async () => undefined),
 			askForSearch: vi.fn(async (_ids: readonly string[]) => undefined),
 			searchNow: vi.fn(async (_ids: readonly string[]) => undefined),
-			dropLeftBehindSwatches: vi.fn(async () => undefined),
+			keepLeftBehindSwatches: vi.fn(async () => ['the old picture']),
+			sendMediaJobs: vi.fn(async () => undefined),
 			leaveCollections: vi.fn(async () => undefined),
 		};
 		const categories = {
@@ -821,10 +822,12 @@ describe('TaxonomyService', () => {
 			terms: [{ code: 'red', swatchAssetId: 'med_old' }],
 		});
 		await service.saveAttribute(attribute(), null);
-		expect(catalog.dropLeftBehindSwatches).toHaveBeenLastCalledWith(
+		expect(catalog.keepLeftBehindSwatches).toHaveBeenLastCalledWith(
 			['med_old'],
 			(attribute() as { terms: { swatchAssetId?: string }[] }).terms.map((term) => term.swatchAssetId),
+			TX,
 		);
+		expect(catalog.sendMediaJobs).toHaveBeenLastCalledWith(['the old picture']);
 		await expect(service.saveAttribute(attribute({ label: { en: ' ' } }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'english_name_needed' }] },
 		});

@@ -1,7 +1,7 @@
 import type { MediaAsset, MediaFolder } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import type { MediaJob } from '../src/ports/media-job-queue.port';
+import { deleteFiles } from '../src/media/delete-files';
 import {
 	DELETE_TOGETHER,
 	type DeleteForeverDeps,
@@ -9,6 +9,7 @@ import {
 	deleteMediaForever,
 	finishDeletion,
 } from '../src/media/library-use-cases';
+import type { FilesToDelete, MediaJob } from '../src/ports/media-job-queue.port';
 
 const TRASHED = '2026-12-20T00:00:00.000Z';
 /** Put back, and moved to Trash again. */
@@ -33,6 +34,18 @@ const photo = (id: string, over: Partial<MediaAsset> = {}) =>
 		...over,
 	}) as unknown as MediaAsset;
 const filesOf = (id: string) => [`media/${id}/original.jpg`, `media/${id}/card.webp`];
+/** What an earlier version asked the worker for before it removed the records. */
+const olderJob = (rows: readonly MediaAsset[], over: Partial<Deletion> = {}): Deletion => ({
+	type: 'delete-media',
+	photos: rows.map((row) => ({
+		id: row.id,
+		trashedAt: TRASHED,
+		keys: filesOf(row.id),
+		urls: [`https://cdn.example/media/${row.id}/card.webp`],
+		emailPictures: [{ key: `email/${row.id}/thumb.jpg` } as never],
+	})),
+	...over,
+});
 
 /** The process ended here: nothing after this step ran, and nobody catches anything. */
 class Killed extends Error {}
@@ -48,7 +61,11 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 	const records = new Map(photos.map((row) => [row.id, row]));
 	const dirs = new Map(folders.map((row) => [row.id, row]));
 	const stored = new Set(photos.flatMap((row) => filesOf(row.id)));
-	const queue = new Map<string, Deletion>();
+	/** Rows of the steps, and the jobs made of them. */
+	const waiting = new Map<number, FilesToDelete>();
+	const queue: FilesToDelete[] = [];
+	/** What uses a photo, by the photo's id. */
+	const used = new Map<string, string[]>();
 	const stars = new Set(photos.map((row) => row.id));
 	const links = new Set(photos.map((row) => row.id));
 	const noted = new Set<string>();
@@ -58,6 +75,13 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 	const readAtOnce: number[] = [];
 	const run = { steps: 0, endAt: Number.POSITIVE_INFINITY, before: new Map<number, () => void>() };
 	const inside = { now: false, turn: Promise.resolve() as Promise<unknown>, saved: null as (() => void) | null };
+	const handOver = (rows: readonly number[]) => {
+		for (const at of rows) {
+			const job = waiting.get(at);
+			if (job) queue.push(job);
+			waiting.delete(at);
+		}
+	};
 	const step = async <T>(act: () => T): Promise<T> => {
 		await Promise.resolve();
 		run.steps += 1;
@@ -72,7 +96,7 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 	};
 	/** One after another: of two at the same moment the database lets one finish first. */
 	const transaction = async <T>(save: () => Promise<T>): Promise<T> => {
-		const maps = [records, dirs] as Array<Map<string, unknown>>;
+		const maps = [records, dirs, waiting] as Array<Map<string | number, unknown>>;
 		const sets = [stars, links, noted];
 		const was = { maps: maps.map((map) => [...map]), sets: sets.map((set) => [...set]), lines: audit.length };
 		inside.now = true;
@@ -95,6 +119,8 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 		inside.saved?.();
 		return transaction(save);
 	};
+	const whereUsed = (ids: readonly string[]) => step(() => new Map([...used].filter(([id]) => ids.includes(id))));
+	let row = 0;
 	const deps = {
 		transactions: {
 			withTransaction: <T>(save: () => Promise<T>): Promise<T> => {
@@ -118,8 +144,12 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 							: [],
 					),
 				),
+			whereUsed,
 		},
 		assets: {
+			holdFiles: async () => 'hold_1',
+			releaseFiles: async () => undefined,
+			whereUsed,
 			findManyByIds: (ids: readonly string[]) =>
 				step(() => {
 					readAtOnce.push(ids.length);
@@ -136,18 +166,27 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 		links: { removeForAssets: (ids: readonly string[]) => step(() => ids.forEach((id) => links.delete(id))) },
 		emailPictures: {
 			keep: (rows: ReadonlyArray<{ key: string }>) => step(() => rows.forEach((row) => noted.add(row.key))),
+			findByKeys: async () => [],
 		},
-		// Like the real queue: the same photos asked for again while they wait are one job.
-		queue: {
-			enqueue: (job: MediaJob) =>
-				step(() => {
-					const deletion = job as Deletion;
-					queue.set(
-						JSON.stringify(deletion.photos.map((row) => [row.id, row.trashedAt, row.keys])),
-						deletion,
-					);
-				}),
+		// Rows of the same step, handed to the queue after it.
+		filesGo: {
+			deletionsIn: () => {
+				const rows: number[] = [];
+				return {
+					rows,
+					queue: {
+						enqueue: (job: FilesToDelete) =>
+							step(() => {
+								rows.push((row += 1));
+								waiting.set(row, job);
+							}),
+					},
+				};
+			},
+			send: (rows: readonly number[]) => step(() => handOver(rows)),
 		},
+		queue: { enqueue: async () => undefined },
+		now: () => new Date(AGAIN),
 		publicUrl: (key: string) => `https://cdn.example/${key}`,
 		record: (action: string, metadata: Record<string, unknown>, by?: string | null) =>
 			step(() => audit.push({ action, by, ...(metadata as { files: string[]; folders: string[] }) })),
@@ -158,11 +197,14 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 		},
 		cdn: { purgeUrls: (urls: readonly string[]) => step(() => void purged.push(...urls)) },
 	} as unknown as DeleteForeverDeps & FinishDeletionDeps;
-	/** The worker takes every job there is; one that ends in the middle stays in the queue and is tried again. */
+	/** The round hands over the rows a stop left; the worker takes every job, and tries one that ended in the middle again. */
 	const work = async () => {
-		for (const [name, job] of [...queue]) {
-			await finishDeletion(deps, job);
-			queue.delete(name);
+		handOver([...waiting.keys()]);
+		for (;;) {
+			const [job] = queue;
+			if (!job) return;
+			await deleteFiles(deps, job);
+			queue.shift();
 		}
 	};
 	const press = (ids: readonly string[] = [...records.keys()], folderIds: string[] = []) =>
@@ -172,7 +214,9 @@ function shop(photos: MediaAsset[], folders: MediaFolder[] = []) {
 		records,
 		dirs,
 		stored,
+		waiting,
 		queue,
+		used,
 		stars,
 		links,
 		noted,
@@ -192,16 +236,16 @@ const some = (count: number, over: Partial<MediaAsset> = {}) =>
 describe('deleting for good, a hundred photos at a time', () => {
 	it('hands the files over in jobs of a hundred photos, and never reads more records at once', async () => {
 		const world = shop(some(250));
-		expect(await world.press()).toMatchObject({ ok: true, done: 250 });
-		const jobs = [...world.queue.values()];
-		expect(jobs.map((job) => job.photos.length)).toEqual([DELETE_TOGETHER, DELETE_TOGETHER, 50]);
-		expect(jobs[0]?.photos[0]).toMatchObject({
-			id: 'med_0000',
-			trashedAt: TRASHED,
-			keys: filesOf('med_0000'),
-			urls: ['https://cdn.example/media/med_0000/card.webp'],
-			emailPictures: [{ key: 'email/med_0000/thumb.jpg', assetId: 'med_0000', why: 'deleted', goneBy: 'adm_1' }],
+		expect(await world.press()).toMatchObject({ ok: true, done: 250, inUse: [] });
+		expect(world.queue.map((job) => job.keys.length)).toEqual([2 * DELETE_TOGETHER, 2 * DELETE_TOGETHER, 100]);
+		expect(world.queue[0]).toMatchObject({
+			type: 'delete-objects',
+			keys: expect.arrayContaining(filesOf('med_0000')),
+			urls: expect.arrayContaining(['https://cdn.example/media/med_0000/card.webp']),
 		});
+		// An email picture is noted for Clean up, and never among the files that go.
+		expect(world.queue.flatMap((job) => job.keys).filter((key) => key.includes('email'))).toEqual([]);
+		expect(world.noted).toContain('email/med_0000/thumb.jpg');
 		expect(Math.max(...world.readAtOnce)).toBe(DELETE_TOGETHER);
 		expect([world.records.size, world.stars.size, world.links.size]).toEqual([0, 0, 0]);
 		await world.work();
@@ -211,16 +255,18 @@ describe('deleting for good, a hundred photos at a time', () => {
 			250,
 			[],
 		]);
-		// Each hundred has its line, saved with it; the worker found nothing left to remove and wrote none.
+		// Each hundred has its line, saved with it.
 		expect(world.audit.map((line) => line.files.length)).toEqual([100, 100, 50]);
 	});
 
 	it('pressed twice at the same moment, or again before the worker came, deletes each file once', async () => {
 		const world = shop(some(230));
 		const ids = [...world.records.keys()];
-		await Promise.all([world.press(ids), world.press(ids)]);
+		const both = await Promise.all([world.press(ids), world.press(ids)]);
 		await world.press(ids);
-		expect([...world.queue.values()].map((job) => job.photos.length)).toEqual([100, 100, 30]);
+		// What has gone by the other press has gone as asked.
+		expect(both).toMatchObject([{ done: 230 }, { done: 230 }]);
+		expect(world.queue.flatMap((job) => job.keys).sort()).toEqual(ids.flatMap(filesOf).sort());
 		await world.work();
 		expect([world.records.size, world.stored.size, world.deletedTwice]).toEqual([0, 0, []]);
 		expect(world.audit.flatMap((line) => line.files).sort()).toEqual(ids);
@@ -263,34 +309,22 @@ describe('deleting for good, a hundred photos at a time', () => {
 	it('a worker stopped before any one of its steps does the whole job at its next try', async () => {
 		const start = async () => {
 			const world = shop(some(3));
-			// The request ended right after its job was in the queue: the records are the worker's to remove.
-			world.run.endAt = 5;
-			await expect(world.press()).rejects.toThrow(Killed);
-			expect([world.queue.size, world.records.size]).toEqual([1, 3]);
+			await world.press();
 			world.run.steps = 0;
-			world.run.endAt = Number.POSITIVE_INFINITY;
 			return world;
 		};
 		const whole = await start();
 		await whole.work();
+		expect(whole.run.steps).toBeGreaterThan(2);
 		for (let endAt = 1; endAt <= whole.run.steps; endAt += 1) {
 			const world = await start();
 			world.run.endAt = endAt;
 			await expect(world.work()).rejects.toThrow(Killed);
 			world.run.endAt = Number.POSITIVE_INFINITY;
 			await world.work();
-			expect([world.records.size, world.stored.size, world.stars.size, world.links.size]).toEqual([0, 0, 0, 0]);
+			expect([world.stored.size, world.queue.length]).toEqual([0, 0]);
 			expect(world.purged.length).toBeGreaterThan(0);
-			expect(world.noted.size).toBe(3);
-			// The line the request could not write names who pressed, whatever the worker stopped at.
-			expect(world.audit).toEqual([
-				{
-					action: 'media.delete_forever',
-					by: 'adm_1',
-					files: ['med_0000', 'med_0001', 'med_0002'],
-					folders: [],
-				},
-			]);
+			expect(world.audit).toHaveLength(1);
 		}
 	});
 
@@ -307,18 +341,43 @@ describe('deleting for good, a hundred photos at a time', () => {
 		expect(world.audit.map((line) => line.folders)).toEqual([[]]);
 	});
 
-	it('a job from before it said who asked has its line too, as the worker’s own', async () => {
-		const world = shop(some(1));
-		const keys = filesOf('med_0000');
-		const old = { id: 'med_0000', trashedAt: TRASHED, keys, urls: [], emailPictures: [] };
-		await finishDeletion(world.deps, { type: 'delete-media', photos: [old] });
-		expect(world.audit).toEqual([{ action: 'media.delete_forever', by: null, files: ['med_0000'], folders: [] }]);
+	it('leaves a photo that something uses by now whole in Trash, with the folders it lies in', async () => {
+		const dir = (id: string, ancestors: string[]) =>
+			({ id, ancestors, trashedAt: TRASHED }) as unknown as MediaFolder;
+		const dirs = [dir('fld_a', []), dir('fld_b', ['fld_a']), dir('fld_c', ['fld_a']), dir('fld_d', [])];
+		const world = shop([...some(120, { folderId: 'fld_b' }), photo('med_z', { folderId: 'fld_c' })], dirs);
+		world.used.set('med_0007', ['product gallery · Red']);
+		const answer = await world.press([], ['fld_a', 'fld_d']);
+		expect(answer).toMatchObject({
+			ok: true,
+			done: 1,
+			folders: ['fld_c', 'fld_d'],
+			inUse: [{ asset: { id: 'med_0007' }, usedOn: ['product gallery · Red'] }],
+		});
+		await world.work();
+		expect([...world.records.keys()]).toEqual(['med_0007']);
+		expect([...world.stored].sort()).toEqual(filesOf('med_0007').sort());
+		expect([...world.stars, ...world.links]).toEqual(['med_0007', 'med_0007']);
+		expect([...world.dirs.keys()]).toEqual(['fld_a', 'fld_b']);
+		expect(world.audit.flatMap((line) => line.files)).not.toContain('med_0007');
+		// Once nothing uses it, it goes too.
+		world.used.clear();
+		expect(await world.press([], ['fld_a'])).toMatchObject({ done: 1, inUse: [] });
+		await world.work();
+		expect([world.records.size, world.dirs.size, world.stored.size]).toEqual([0, 0, 0]);
 	});
 
-	it('leaves a photo that is put back in that moment whole, in the request and in the worker', async () => {
+	it('keeps the files of a photo that something names between its step and the worker’s turn', async () => {
+		const world = shop(some(3));
+		await world.press();
+		world.used.set('med_0001', ['order line picture · ST-1']);
+		await world.work();
+		expect([...world.stored].sort()).toEqual(filesOf('med_0001').sort());
+	});
+
+	it('leaves a photo that is put back in that moment whole', async () => {
 		const steps = shop(some(3));
 		await steps.press();
-		await steps.work();
 		for (let at = 1; at <= steps.run.steps; at += 1) {
 			const world = shop(some(3));
 			let back = false;
@@ -363,75 +422,90 @@ describe('deleting for good, a hundred photos at a time', () => {
 		}
 	});
 
-	it('the worker, too, leaves it, until it is asked for itself', async () => {
-		const world = shop(some(3));
-		// The request ended with its job in the queue and the records still there.
-		world.run.endAt = 5;
-		await expect(world.press()).rejects.toThrow(Killed);
-		world.run.endAt = Number.POSITIVE_INFINITY;
-		const row = world.records.get('med_0001') as MediaAsset;
-		// Put back, given a new original, moved to Trash and deleted for good, all before the worker came.
-		world.records.set('med_0001', { ...row, trashedAt: AGAIN, originalStorageKey: 'media/med_0001/new.jpg' });
-		world.stored.delete('media/med_0001/original.jpg');
-		world.stored.add('media/med_0001/new.jpg');
-		const [first] = [...world.queue.values()];
-		await finishDeletion(world.deps, first as Deletion);
-		expect([...world.records.keys()]).toEqual(['med_0001']);
-		expect([...world.stored].sort()).toEqual(['media/med_0001/card.webp', 'media/med_0001/new.jpg']);
-		await world.press();
-		expect(world.queue.size).toBe(2);
-		await world.work();
-		expect([world.records.size, world.stored.size]).toEqual([0, 0]);
-	});
-
 	it('writes down what has gone when the rest could not go, and nothing when none has', async () => {
 		const world = shop(some(150));
-		const enqueue = world.deps.queue.enqueue;
-		let jobs = 0;
-		world.deps.queue.enqueue = async (job) => {
-			jobs += 1;
-			if (jobs !== 1) throw new Error('Redis is away');
-			await enqueue(job);
+		const keep = world.deps.stars.removeTargets;
+		let steps = 0;
+		world.deps.stars.removeTargets = async (type, ids) => {
+			steps += 1;
+			if (steps !== 1) throw new Error('no answer');
+			await keep(type, ids);
 		};
-		await expect(world.press()).rejects.toThrow('Redis is away');
+		await expect(world.press()).rejects.toThrow('no answer');
 		expect(world.audit).toEqual([
 			{ action: 'media.delete_forever', files: some(100).map((row) => row.id), folders: [] },
 		]);
 		expect(world.records.size).toBe(50);
-		await expect(world.press()).rejects.toThrow('Redis is away');
-		expect(world.audit).toHaveLength(1);
-		expect(world.records.size).toBe(50);
+		await expect(world.press()).rejects.toThrow('no answer');
+		expect([world.audit.length, world.records.size, world.queue.length]).toEqual([1, 50, 1]);
 	});
 
 	it('asks the worker for nothing when all of a hundred were put back before their turn came', async () => {
 		const world = shop(some(101));
 		// Steps 1 to 3 look at what is asked for; the last one is put back while the first hundred go.
-		world.run.before.set(5, () => {
+		world.run.before.set(4, () => {
 			const last = world.records.get('med_0100') as MediaAsset;
 			world.records.set('med_0100', { ...last, trashedAt: null });
 		});
 		expect(await world.press()).toMatchObject({ ok: true, done: 100 });
-		expect([...world.queue.values()].map((job) => job.photos.length)).toEqual([100]);
+		expect(world.queue).toHaveLength(1);
 		await world.work();
 		expect([...world.records.keys()]).toEqual(['med_0100']);
 		expect([...world.stored].sort()).toEqual(filesOf('med_0100').sort());
 	});
+});
+
+describe('a job an earlier version left in the queue', () => {
+	it('stopped before any one of its steps, does the whole job at its next try, with one line of who asked', async () => {
+		const whole = shop(some(3));
+		await finishDeletion(whole.deps, olderJob(some(3), { by: 'adm_1' }));
+		for (let endAt = 1; endAt <= whole.run.steps; endAt += 1) {
+			const world = shop(some(3));
+			const job = olderJob(some(3), { by: 'adm_1' });
+			world.run.endAt = endAt;
+			await expect(finishDeletion(world.deps, job)).rejects.toThrow(Killed);
+			world.run.endAt = Number.POSITIVE_INFINITY;
+			expect(await finishDeletion(world.deps, job)).toEqual({ photos: 3, files: 6 });
+			expect([world.records.size, world.stored.size, world.stars.size, world.links.size]).toEqual([0, 0, 0, 0]);
+			expect([world.purged.length > 0, world.noted.size]).toEqual([true, 3]);
+			expect(world.audit).toEqual([
+				{
+					action: 'media.delete_forever',
+					by: 'adm_1',
+					files: ['med_0000', 'med_0001', 'med_0002'],
+					folders: [],
+				},
+			]);
+		}
+	});
+
+	it('has its line too when it doesn’t say who asked, as the worker’s own', async () => {
+		const world = shop(some(1));
+		await finishDeletion(world.deps, olderJob(some(1)));
+		expect(world.audit).toEqual([{ action: 'media.delete_forever', by: null, files: ['med_0000'], folders: [] }]);
+	});
+
+	it('leaves a photo that was put back, moved to Trash again or used since, and the files something names', async () => {
+		const world = shop(some(5));
+		const row = (id: string) => world.records.get(id) as MediaAsset;
+		world.records.set('med_0001', { ...row('med_0001'), trashedAt: null });
+		world.records.set('med_0002', { ...row('med_0002'), trashedAt: AGAIN });
+		world.used.set('med_0003', ['product gallery · Red']);
+		world.records.delete('med_0004');
+		world.used.set('med_0004', ['order line picture · ST-1']);
+		expect(await finishDeletion(world.deps, olderJob(some(5)))).toEqual({ photos: 2, files: 2 });
+		expect([...world.records.keys()]).toEqual(['med_0001', 'med_0002', 'med_0003']);
+		expect([...world.stored].sort()).toEqual(
+			some(5)
+				.slice(1)
+				.flatMap((one) => filesOf(one.id))
+				.sort(),
+		);
+	});
 
 	it('does nothing at the storage or the CDN when every photo of the job is there again', async () => {
 		const world = shop(some(1, { trashedAt: null }));
-		const job: Deletion = {
-			type: 'delete-media',
-			photos: [
-				{
-					id: 'med_0000',
-					trashedAt: TRASHED,
-					keys: filesOf('med_0000'),
-					urls: ['https://cdn.example/x'],
-					emailPictures: [],
-				},
-			],
-		};
-		expect(await finishDeletion(world.deps, job)).toEqual({ photos: 0, files: 0 });
+		expect(await finishDeletion(world.deps, olderJob(some(1)))).toEqual({ photos: 0, files: 0 });
 		expect([world.stored.size, world.purged]).toEqual([2, []]);
 	});
 });

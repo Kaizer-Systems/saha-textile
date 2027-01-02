@@ -4,6 +4,7 @@ import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { changeThrough } from './change-through';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 type ProductRow = z.output<typeof Product>;
 
@@ -49,6 +50,11 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[], refus
 		stock: { quantity: 1 },
 	});
 	const none = undefined as never;
+	const photos = {
+		findById: async (id: string) => store.get(id) ?? null,
+		findManyByIds: async (ids: string[]) => ids.flatMap((id) => store.get(id) ?? []),
+	};
+	const follows = mediaJobsInMemory({ enqueue: async (job: unknown) => void jobs.push(job) }, photos);
 	const catalog = new CatalogService(
 		{
 			findById: async () => saved,
@@ -66,17 +72,14 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[], refus
 		none,
 		none,
 		none,
-		{
-			findById: async (id: string) => store.get(id) ?? null,
-			findManyByIds: async (ids: string[]) => ids.flatMap((id) => store.get(id) ?? []),
-		} as never,
+		photos as never,
 		none,
 		none,
 		none,
 		none,
 		none,
 		none,
-		{ enqueue: async (job: unknown) => void jobs.push(job) } as never,
+		follows.service,
 	);
 	const save = () =>
 		catalog.updateMerchandising(
@@ -111,7 +114,7 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[], refus
 				],
 			}),
 		);
-	return { save, jobs, catalog };
+	return { save, jobs, catalog, waits: follows.waiting.rows };
 }
 
 describe('main-photo sizes on product save', () => {
@@ -122,14 +125,14 @@ describe('main-photo sizes on product save', () => {
 				[asset('med_one', false, state), asset('med_two', false)],
 			);
 			await save();
-			expect(jobs).toEqual([{ type: 'reprocess', assetId: 'med_one', reason: 'primary' }]);
+			expect(jobs).toEqual([withItsRow({ type: 'reprocess', assetId: 'med_one', reason: 'primary' })]);
 		}
 	});
 
-	it('asks before the save, so a server that stops in between leaves no first photo without them', async () => {
-		const { save, jobs } = harness(['med_one'], [asset('med_one', false)], true);
+	it('asks for nothing when the product could not be saved', async () => {
+		const { save, jobs, waits } = harness(['med_one'], [asset('med_one', false)], true);
 		await expect(save()).rejects.toThrow('the database did not answer');
-		expect(jobs).toEqual([{ type: 'reprocess', assetId: 'med_one', reason: 'primary' }]);
+		expect([jobs, waits.size]).toEqual([[], 0]);
 	});
 
 	it('leaves a photo already marked alone', async () => {
@@ -152,8 +155,12 @@ describe('swatch cuts left behind by a save (owner, 22 Nov 2026)', () => {
 		const run = harness(['med_a'], [asset('med_a', true)]);
 		await run.save();
 		expect(run.jobs.some((job) => (job as { type: string }).type === 'drop-cut')).toBe(false);
-		await run.catalog.dropLeftBehindSwatches(['med_cut1', 'med_keep', undefined], ['med_keep']);
-		expect(run.jobs).toContainEqual({ type: 'drop-cut', assetId: 'med_cut1' });
-		expect(run.jobs).not.toContainEqual({ type: 'drop-cut', assetId: 'med_keep' });
+		const before = ['med_cut1', 'med_keep', undefined];
+		const waiting = await run.catalog.keepLeftBehindSwatches(before, ['med_keep'], undefined);
+		expect(run.jobs).toEqual([]);
+		await run.catalog.sendMediaJobs(waiting);
+		expect(run.jobs).toEqual([withItsRow({ type: 'drop-cut', assetId: 'med_cut1' })]);
+		// Its row stays until the worker says that the cut has gone.
+		expect(run.waits.size).toBe(1);
 	});
 });

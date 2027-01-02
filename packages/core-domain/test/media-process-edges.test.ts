@@ -74,7 +74,7 @@ const PROFILES = [
 
 function deps(over: Record<string, unknown> = {}, render?: ImageCodecPort['render']) {
 	return {
-		assets: {},
+		assets: { aboutToWrite: async () => undefined },
 		roles: { list: async () => [...SEEDED_MEDIA_ROLES] },
 		profiles: { list: async () => PROFILES },
 		storage: { upload: vi.fn(async () => undefined), getUrl: (key: string) => `https://cdn.example/${key}` },

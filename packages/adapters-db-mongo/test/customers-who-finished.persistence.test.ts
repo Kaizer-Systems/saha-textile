@@ -56,10 +56,11 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('migration 0160: the customers w
 	});
 
 	it('takes the moment from the first proof there is, and says how many of each kind it found', async () => {
-		// The answer to the terms goes before everything else, the first one of two.
+		// The answer to the terms goes before everything else, the first one of three.
 		await put('terms', { status: 'disabled', lastLoginAt: day(9) });
 		await terms('terms', day(6), 'k2');
 		await terms('terms', day(5), 'k1');
+		await terms('terms', day(7), 'k3');
 		await password('terms', day(2));
 		await put('password', { status: 'locked', lastLoginAt: day(9) });
 		await password('password', day(3));

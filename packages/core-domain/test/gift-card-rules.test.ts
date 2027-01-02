@@ -426,6 +426,81 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoCarryingPaise({ lines, promoBacks: [back({ valueINR: 9_000 })] as never })).toBe(0);
 		// Pieces left out stay on the lines too.
 		expect(promoCarryingPaise({ lines, promoBacks: [back({ reason: 'pieces_left_out' })] as never })).toBe(162_500);
+		// Cancelled pieces whose credit note was undone: their share is out again, for none of the pieces on the lines.
+		const undone = back({ reason: 'pieces_cancelled', undoneAt: '2026-12-23T00:00:00.000Z' });
+		expect(promoCarryingPaise({ lines, promoBacks: [undone] as never })).toBe(487_500);
+	});
+
+	it('gives each piece its own share whatever is cancelled or returned before it, and never more than was used', () => {
+		let seed = 20_270_102;
+		const pick = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+		for (let run = 0; run < 400; run++) {
+			// An order as checkout makes it: one to four lines of one to four pieces, part of it paid by promotional money.
+			const totals = Array.from({ length: 1 + pick(4) }, () => ({
+				quantity: 1 + pick(4),
+				paise: 100 + pick(900_000),
+			}));
+			const goods = totals.reduce((sum, line) => sum + line.paise, 0);
+			const used = 1 + pick(goods - 1);
+			const parts = spreadDiscount(
+				totals.map((line, index) => ({ lineId: `l${index}`, netPaise: line.paise })),
+				used,
+			);
+			let lines = totals.map((line, index) => ({
+				lineId: `l${index}`,
+				quantity: line.quantity,
+				lineTotalINR: line.paise / 100,
+				couponINR: (parts.get(`l${index}`) ?? 0) / 100,
+			}));
+			const returned = new Map<string, number>();
+			const promoBacks: unknown[] = [];
+			const paisa = goods / (goods - used);
+			let out = used;
+			let steps = 0;
+			for (;;) {
+				const open = lines.filter((line) => line.quantity > (returned.get(line.lineId) ?? 0));
+				const line = open[pick(Math.max(1, open.length))];
+				if (!line) break;
+				const { valuePaise } = promoMeasure(lines, [{ lineId: line.lineId, quantity: 1 }]);
+				const carryingPaise = promoCarryingPaise({ lines, promoBacks } as never);
+				const share = promoShareOf({ leftPaise: out, carryingPaise, valuePaise });
+				expect(share).toBeLessThanOrEqual(out);
+				// What checkout took off that piece. A paisa of rounding in what was paid moves the share by more, the
+				// smaller the part of the goods that was paid.
+				const own = (line.couponINR * 100) / line.quantity;
+				expect(Math.abs(share - own)).toBeLessThanOrEqual((2 + 2 * steps) * paisa);
+				out -= share;
+				steps += 1;
+				const cancelled = pick(2) === 0;
+				promoBacks.push({
+					reason: cancelled ? 'pieces_cancelled' : 'credit_note',
+					valueINR: valuePaise / 100,
+					undoneAt: null,
+				});
+				if (!cancelled) returned.set(line.lineId, (returned.get(line.lineId) ?? 0) + 1);
+				else {
+					const left = line.quantity - 1;
+					const kept = (inr: number) => Math.round((inr * 100 * left) / line.quantity) / 100;
+					lines = lines.flatMap((row) =>
+						row !== line
+							? [row]
+							: left
+								? [
+										{
+											...row,
+											quantity: left,
+											lineTotalINR: kept(row.lineTotalINR),
+											couponINR: kept(row.couponINR),
+										},
+									]
+								: [],
+					);
+				}
+			}
+			// Every piece is gone: all of it came back, but for the last paise of that rounding.
+			expect(out).toBeGreaterThanOrEqual(0);
+			expect(out).toBeLessThanOrEqual(2 * paisa);
+		}
 	});
 
 	it('gives pieces credited again their share less what the buyer had spent of it', () => {

@@ -332,13 +332,16 @@ const STAYING: ReadonlySet<string> = new Set(['credit_note', 'pieces_left_out'])
 /**
  * What the order's lines still cost that carries promotional money, for `promoShareOf`: what they cost now
  * (`promoMeasure`), less the pieces whose promotional share already came back while they stay on the lines (returned on
- * a refunded credit note, or left out by a stock-out note); cancelled pieces leave the lines.
+ * a refunded credit note, or left out by a stock-out note). Cancelled pieces leave the lines with their share; once their
+ * credit note is undone that share is out again, for no piece on the lines, so what they cost counts again: the pieces
+ * still on the order never get it.
  */
 export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {
-	const credited = (order.promoBacks ?? [])
-		.filter((back) => STAYING.has(back.reason) && !back.undoneAt)
-		.reduce((sum, back) => sum + paise(back.valueINR), 0);
-	return Math.max(0, promoMeasure(order.lines, []).carryingPaise - credited);
+	const valueOf = (counts: (back: GiftCardPromoBack) => boolean) =>
+		(order.promoBacks ?? []).filter(counts).reduce((sum, back) => sum + paise(back.valueINR), 0);
+	const credited = valueOf((back) => !back.undoneAt && STAYING.has(back.reason));
+	const offTheLines = valueOf((back) => !!back.undoneAt && back.reason === 'pieces_cancelled');
+	return Math.max(0, promoMeasure(order.lines, []).carryingPaise + offTheLines - credited);
 }
 
 /**

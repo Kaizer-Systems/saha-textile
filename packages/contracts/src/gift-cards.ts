@@ -834,7 +834,10 @@ export const GiftCardPromoBack = z.object({
 	lotId: Id.nullable(),
 	/** `pieces_left_out`: pieces a stock-out note left out, never supplied, whose held money went back. */
 	reason: z.enum(['order_cancelled', 'pieces_cancelled', 'credit_note', 'pieces_left_out']),
-	/** The document it went back for: the order, or the credit note whose refund gave it back. */
+	/**
+	 * The document it went back for: the order, or the credit note of its pieces. Cancelled pieces get theirs from the
+	 * cancel, named for their note; a note still a draft then has no number yet, and this keeps none.
+	 */
 	document: z
 		.object({ type: z.enum(['order', 'creditNote']), id: Id, number: z.string().nullable() })
 		.nullable()

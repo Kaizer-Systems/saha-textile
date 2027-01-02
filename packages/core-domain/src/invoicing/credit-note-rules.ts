@@ -30,9 +30,10 @@ export const NOTE_DELIVERY_SAC = '996812';
 export const PIECES_CANCELLED_REASON = 'Pieces cancelled before they left';
 
 /**
- * B10-PROMO (owner, 22 Dec 2026): whether a credit note's refund gives back the promotional gift card share of its pieces:
- * pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on pieces the
- * buyer keeps gives none.
+ * B10-PROMO (owner, 22 Dec 2026): whether the promotional gift card share of a credit note's pieces goes back to its
+ * cards: pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on
+ * pieces the buyer keeps gives none. Cancelled pieces get theirs from the cancel (`takesPiecesOffOrder`), any other with
+ * the note's refund.
  */
 export function notePromoBack(note: {
 	kind: CreditNoteKind;

@@ -248,15 +248,69 @@ describe('B10-PROMO: a credit note’s refund gives the promotional share of its
 		expect(JSON.stringify(made.posted[0])).toContain('162500');
 	});
 
-	it('measures a credit note for cancelled pieces by the money it lowers; a price agreed lower gives nothing', async () => {
-		const cancelled = setup({
-			note: noteOf({ kind: 'price_adjustment', reason: 'Pieces cancelled before they left' }),
-		});
-		await cancelled.service.refund('cn_4', byHand, 'adm_1', NOW);
-		expect(cancelled.gift.givePromoBack.mock.calls[0]?.[1]).toBe(87_500);
+	it('a price agreed lower gives nothing', async () => {
 		const lower = setup({ note: noteOf({ kind: 'price_adjustment', reason: 'Price agreed lower' }) });
 		await lower.service.refund('cn_4', byHand, 'adm_1', NOW);
 		expect(lower.gift.givePromoBack).not.toHaveBeenCalled();
+	});
+
+	/** The order once one of its two pieces was cancelled before it left: the other one is all its line holds. */
+	const shrunk = (patch: Partial<Order> = {}) =>
+		orderOf({ lines: [{ lineId: 'l1', quantity: 1, lineTotalINR: 2_500, couponINR: 875 }] as never, ...patch });
+
+	it('pieces cancelled before they left got theirs from the cancel: the refund of their note gives none', async () => {
+		const [draw] = orderOf().giftCardDiscounts ?? [];
+		const order = shrunk({
+			promoBacks: [back({ reason: 'pieces_cancelled' })],
+			giftCardDiscounts: [{ ...(draw as NonNullable<typeof draw>), refundedINR: 875 }],
+		});
+		for (const kind of ['not_sent', 'price_adjustment']) {
+			const made = setup({ note: noteOf({ kind, reason: 'Pieces cancelled before they left' }), order });
+			await made.service.refund('cn_4', byHand, 'adm_1', NOW);
+			expect(made.gift.givePromoBack).not.toHaveBeenCalled();
+			expect(made.updates).toEqual([]);
+		}
+		// The other piece, returned later, takes what is left.
+		const other = setup({ note: noteOf({ id: 'cn_4', returnId: 'ret_1' }), order: { ...order, promoBacks: [] } });
+		await other.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(other.gift.givePromoBack.mock.calls[0]?.[1]).toBe(87_500);
+	});
+
+	it('a note for cancelled pieces with no share on record gives it with its refund, measured with its pieces still there', async () => {
+		for (const kind of ['not_sent', 'price_adjustment']) {
+			const made = setup({
+				note: noteOf({ kind, reason: 'Pieces cancelled before they left' }),
+				order: shrunk(),
+			});
+			await made.service.refund('cn_4', byHand, 'adm_1', NOW);
+			expect(made.gift.givePromoBack).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'ord_1' }),
+				87_500,
+				expect.objectContaining({ reason: 'pieces_cancelled', round: 0, valuePaise: 162_500 }),
+				{},
+				NOW,
+			);
+		}
+	});
+
+	it('what the buyer kept of a cancelled piece’s share never counts for the piece returned from the same line', async () => {
+		// The cancel gave ₹875; a debit note undid its note and took ₹500 of it back: ₹375 had been spent.
+		const undone = noteOf({ id: 'cn_3', number: 'CN/26-27/000003', kind: 'not_sent', debitNoteId: 'dn_1' });
+		const document = { type: 'creditNote' as const, id: 'cn_3', number: 'CN/26-27/000003' };
+		const reason = 'pieces_cancelled' as const;
+		const promoBacks = [
+			back({ document, reason, amountINR: 500, valueINR: 928.57, undoneAt: NOW.toISOString() }),
+			back({ document, reason, amountINR: 375, valueINR: 696.43 }),
+		];
+		const [draw] = orderOf().giftCardDiscounts ?? [];
+		const order = shrunk({
+			promoBacks,
+			giftCardDiscounts: [{ ...(draw as NonNullable<typeof draw>), refundedINR: 375 }],
+		});
+		const made = setup({ earlier: undone, note: noteOf({ returnId: 'ret_1' }), order });
+		await made.service.refund('cn_4', byHand, 'adm_1', NOW);
+		// Its own ₹875: not ₹500, and not the ₹1,375 that is out.
+		expect(made.gift.givePromoBack.mock.calls[0]?.[1]).toBe(87_500);
 	});
 
 	it('gives nothing with no promotional money out, no gift card service, or no share for the pieces', async () => {
@@ -432,6 +486,18 @@ describe('B10-PROMO with B7-ED5: Reverse this refund takes the promotional balan
 		const kept = made.order().promoBacks ?? [];
 		expect(kept.map((b) => !!b.undoneAt)).toEqual([true, true, false, false, true, false, false]);
 		expect(made.order().giftCardDiscounts?.[0]?.refundedINR).toBe(-975);
+	});
+
+	it('leaves the share of pieces cancelled before they left: they stay cancelled, and it stands in nobody’s way', async () => {
+		const { refund } = paid();
+		const note = noteOf({ kind: 'not_sent', reason: 'Cancelled before the goods left', refund });
+		const order = orderOf({ promoBacks: [back({ reason: 'pieces_cancelled' })] });
+		const made = setup({ note, order, whole: false });
+		const checks = await made.service.refundUndoChecks('cn_4', '2026-12-23', NOW);
+		expect(checks).toMatchObject({ giftCard: false, giftCardSpent: false, offered: ['never_left', 'came_back'] });
+		await made.service.undoRefund('cn_4', { how: 'never_left', reason: 'Bank bounced it' } as never, 'adm_1', NOW);
+		expect(made.gift.takeBackPromo).not.toHaveBeenCalled();
+		expect(made.order().promoBacks).toEqual(order.promoBacks);
 	});
 
 	it('refuses once any of it is spent, and has nothing to take with none given back', async () => {

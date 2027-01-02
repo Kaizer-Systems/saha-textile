@@ -1916,7 +1916,10 @@ export class ReturnsService {
 		return { ways, walletINR: roundMoney(walletINR), voucherIds };
 	}
 
-	/** B10-PROMO: the order, all its promotional give-backs, and those of a credit note's current refund round not undone. */
+	/**
+	 * B10-PROMO: the order, all its promotional give-backs, and those of a credit note not undone: of its current refund
+	 * round, or, for pieces cancelled before they left, the one the cancel gave, whatever became of the note's refund.
+	 */
 	private async roundPromoBacks(
 		note: CreditNote,
 	): Promise<{ order: Order; all: GiftCardPromoBack[]; backs: GiftCardPromoBack[] }> {
@@ -1926,7 +1929,7 @@ export class ReturnsService {
 			(back) =>
 				back.document?.type === 'creditNote' &&
 				back.document.id === note.id &&
-				back.round === refundUndos(note) &&
+				(takesPiecesOffOrder(note) || back.round === refundUndos(note)) &&
 				!back.undoneAt,
 		);
 		return { order, all, backs };
@@ -1935,8 +1938,11 @@ export class ReturnsService {
 	/**
 	 * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own
 	 * date; no money entry"): a credit note's refund gives the promotional gift card share of its pieces back to their
-	 * cards (pieces returned, never delivered, lost or damaged, or cancelled before they left; a price agreed lower gives
-	 * none), in the refund's own transaction, with the order's record of it. Nothing is posted: the note credited what the
+	 * cards (pieces returned, never delivered, lost or damaged; a price agreed lower gives none), in the refund's own
+	 * transaction, with the order's record of it. Pieces cancelled before they left got theirs from the cancel, in its own
+	 * step (`cancelWaitingPieces`), so the refund of their note gives none; only a note made before the cancel did that
+	 * has none on record, and its refund gives it, measured with the note's pieces still among what the order's lines
+	 * carry, as on the day of the cancel. Nothing is posted: the note credited what the
 	 * buyer paid, never the promotional money. Copied values: the draws' `refundedINR` and `promoBacks` on the order follow
 	 * the lots made in this same transaction; the round keys a refund made again after an undo apart from the first. Of
 	 * pieces credited before, on a note a debit note undid, what the buyer had spent by then counts towards their share.
@@ -1944,18 +1950,23 @@ export class ReturnsService {
 	private async promoBack(note: CreditNote, actorId: string | null, now: Date, context: TransactionContext) {
 		const { order, backs } = await this.roundPromoBacks(note);
 		const leftPaise = promoLeftPaise(order.giftCardDiscounts);
-		// Given back with the note itself (`promoBackWithNote`), it is not given once more with a refund of it.
+		// Given back by the cancel, or with the note itself (`promoBackWithNote`), it is not given once more with a refund.
 		if (!this.giftCards || leftPaise <= 0 || !notePromoBack(note) || backs.length) return;
 		const goods = note.lines.filter((line) => !line.delivery);
-		// A price note for cancelled pieces lowers their lines by what was paid for them; a goods note names its pieces.
-		const pieces = takesPiecesOffOrder(note)
+		// A note for cancelled pieces credits what was paid for them; a goods note names its pieces.
+		const offOrder = takesPiecesOffOrder(note);
+		const pieces = offOrder
 			? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
 			: promoMeasure(
 					order.lines,
 					goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
 				).valuePaise;
 		const { sharePaise, valuePaise } = promoShareAgain(
-			{ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise: pieces },
+			{
+				leftPaise,
+				carryingPaise: promoCarryingPaise(order) + (offOrder ? pieces : 0),
+				valuePaise: pieces,
+			},
 			(await this.promoOfUndone(note, order)).filter((back) => !back.undoneAt),
 		);
 		if (sharePaise <= 0) return;
@@ -1965,7 +1976,7 @@ export class ReturnsService {
 			sharePaise,
 			{
 				key: `creditNote:${note.id}:promo~${round}`,
-				reason: 'credit_note',
+				reason: offOrder ? 'pieces_cancelled' : 'credit_note',
 				by: actorId,
 				document: { type: 'creditNote', id: note.id, number: note.number },
 				round,
@@ -1985,12 +1996,16 @@ export class ReturnsService {
 		);
 	}
 
-	/** B10-PROMO: what the order's earlier notes for these same pieces, undone by a debit note since, had given back. */
+	/**
+	 * B10-PROMO: what the order's earlier notes for these same pieces, undone by a debit note since, had given back. Pieces
+	 * cancelled before they left are off the order for good: no other note is for the same ones, though it may name their
+	 * line.
+	 */
 	private async promoOfUndone(note: CreditNote, order: Order): Promise<GiftCardPromoBack[]> {
 		const backs = (order.promoBacks ?? []).filter((back) => back.document?.type === 'creditNote');
-		if (!backs.length) return [];
+		if (!backs.length || takesPiecesOffOrder(note)) return [];
 		const undone = (await this.notes.listForOrder(order.id)).filter(
-			(other) => other.debitNoteId && samePieces(other, note),
+			(other) => other.debitNoteId && !takesPiecesOffOrder(other) && samePieces(other, note),
 		);
 		return backs.filter((back) => undone.some((other) => other.id === back.document?.id));
 	}
@@ -2109,8 +2124,11 @@ export class ReturnsService {
 					: 0;
 			walletShortINR = Math.max(0, roundMoney(made.walletINR - available));
 		}
-		// B10-PROMO: promotional balance this refund gave back counts as a gift card share: undone only while unspent.
-		const promo = (await this.roundPromoBacks(note)).backs.filter((back) => back.lotId);
+		// B10-PROMO: promotional balance this refund gave back counts as a gift card share: undone only while unspent. What
+		// went back for pieces cancelled before they left is the cancel's, and stays with an undo of their refund.
+		const promo = takesPiecesOffOrder(note)
+			? []
+			: (await this.roundPromoBacks(note)).backs.filter((back) => back.lotId);
 		const giftCard = !!refund?.giftCard || promo.length > 0;
 		// The approved rule: a gift card share only while its new lots are unspent.
 		const giftCardSpent =
@@ -2273,9 +2291,10 @@ export class ReturnsService {
 					);
 					for (const payment of changed) await this.payments.save(payment, context);
 				}
-				// B10-PROMO: the promotional balance it gave back comes back off its cards while whole, as the gift card share.
+				// B10-PROMO: the promotional balance it gave back comes back off its cards while whole, as the gift card
+				// share. Pieces cancelled before they left stay cancelled, so theirs stays back.
 				const key = `creditNote:${note.id}:promo_undone~${round}`;
-				await this.takeBackPromo(note, { key, by: actorId }, context, now);
+				if (!takesPiecesOffOrder(note)) await this.takeBackPromo(note, { key, by: actorId }, context, now);
 			} else {
 				const voucher = await this.ledger.post(
 					{
@@ -2431,7 +2450,7 @@ export class ReturnsService {
 			const undone = CreditNote.parse({ ...note, debitNoteId: debit.id });
 			await this.saveNote(undone, note.version, context);
 			await this.moneyFollows(undone, actorId, now, context);
-			// The promotional gift card money its refund gave back goes off the card again, as far as it is still there: a
+			// The promotional gift card money given back for its pieces goes off the card again, as far as it is still there: a
 			// debit note is a tax paper and is never refused for what the buyer has spent. The money refunded stands, and
 			// the buyer owes it.
 			const promo = await this.takePromoOff(note, `debitNote:${debit.id}`, actorId, context, now);

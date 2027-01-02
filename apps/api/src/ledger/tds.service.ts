@@ -25,6 +25,7 @@ import {
 	type TdsQuarterRow,
 	type TdsQuote,
 	type TdsReceivable,
+	type TdsSectionFromUs,
 	type TdsReceivableMark,
 	type TdsStatementImport,
 	type TdsStatementImportResult,
@@ -38,6 +39,7 @@ import {
 	kindEffects,
 	precedingFinancialYear,
 	tdsEntriesOf,
+	tdsSectionsFromUs,
 	turnoverOf,
 	type ChoiceFacts,
 	addDays,
@@ -257,6 +259,14 @@ export class TdsService {
 			sections.map((section) => section.entry),
 			await this.facts(day, sections),
 		);
+	}
+
+	/**
+	 * Revision 10, H7: the sections a customer can have deducted under from what it paid us on a day, from the TDS
+	 * sections rule set by that day: a receipt of March 2026 names the 1961 Act's, one of April section 393.
+	 */
+	async sectionsFromUs(day: string): Promise<TdsSectionFromUs[]> {
+		return tdsSectionsFromUs(await this.templates.ruleSetEntries(TDS_SECTIONS_SET), day);
 	}
 
 	/**

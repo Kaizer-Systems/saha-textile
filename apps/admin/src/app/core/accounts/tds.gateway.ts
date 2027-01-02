@@ -18,6 +18,7 @@ import type {
 	TdsQuoteQuery,
 	TdsReceivable,
 	TdsReceivableMark,
+	TdsSectionFromUs,
 	TdsStatementImport,
 	TdsStatementImportResult,
 } from '@saha-textile/contracts';
@@ -29,6 +30,7 @@ const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 export const TDS_KEYS = {
 	all: ['tds'] as const,
 	choices: (day: string) => ['tds', 'choices', day] as const,
+	fromUs: (day: string) => ['tds', 'from-us', day] as const,
 	payable: ['tds', 'payable'] as const,
 	quarters: ['tds', 'quarters'] as const,
 	interestRates: (day: string) => ['tds', 'interest-rates', day] as const,
@@ -46,6 +48,11 @@ export class TdsGateway {
 
 	choices(day: string): Observable<TdsChoice[]> {
 		return this.http.get<TdsChoice[]>(this.api('choices'), { params: { day } });
+	}
+
+	/** The sections a customer can have deducted under from what it paid us on a day. */
+	fromUs(day: string): Observable<TdsSectionFromUs[]> {
+		return this.http.get<TdsSectionFromUs[]>(this.api('from-us'), { params: { day } });
 	}
 
 	quote(query: TdsQuoteQuery): Observable<TdsQuote> {

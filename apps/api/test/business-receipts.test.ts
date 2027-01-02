@@ -218,7 +218,7 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 	it('settles the orders by the amount and the TDS, posts both, and keeps the deduction', async () => {
 		const tds = { insertReceivable: vi.fn(async () => undefined) };
 		const { svc, settled, posted } = harness({ noEmail: true, tds });
-		const deducted = { amountINR: 50, section: '194Q' };
+		const deducted = { amountINR: 50, section: '393', key: 'purchase_of_goods' };
 		await svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {
 			id: 'adm_1',
 			name: null,
@@ -230,7 +230,9 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 				date: '2026-11-20',
 				businessId: 'biz_1',
 				partyName: 'Ganguly Stores',
-				section: '194Q',
+				// Every section is 393 from 1 April 2026: the key says it was goods.
+				section: '393',
+				key: 'purchase_of_goods',
 				amountINR: 50,
 				receiptId: 'rcpt_1',
 				receiptNumber: 'RC/26-27/000457',
@@ -247,6 +249,15 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 			{ id: 'adm_1', name: null },
 		);
 		expect(unnumbered.insertReceivable).toHaveBeenCalledWith(expect.objectContaining({ receiptNumber: '' }), {});
+		// A form opened before the key was sent still saves its section, and no key.
+		const older = { insertReceivable: vi.fn(async (_row: object) => undefined) };
+		await harness({ noEmail: true, tds: older }).svc.record(
+			'biz_1',
+			receipt({ amountINR: 19_950, tdsDeducted: { amountINR: 50, section: '194Q' } }) as never,
+			{ id: 'adm_1', name: null },
+		);
+		expect(older.insertReceivable.mock.calls[0]?.[0]).toMatchObject({ section: '194Q' });
+		expect(older.insertReceivable.mock.calls[0]?.[0]).not.toHaveProperty('key');
 		// Without the TDS store wired, the receipt still settles and posts.
 		const plain = harness({ noEmail: true });
 		await plain.svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {

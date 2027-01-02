@@ -145,6 +145,13 @@ describe('the gateways of revision 10', () => {
 		]);
 	});
 
+	it('reads the sections a customer can have deducted under by the receipt’s day (H7)', async () => {
+		const { http } = setup();
+		const tds = TestBed.inject(TdsGateway);
+		expect(TDS_KEYS.fromUs('2026-04-01')).toEqual(['tds', 'from-us', '2026-04-01']);
+		await expectCalls(http, [[tds.fromUs('2026-04-01'), 'GET', '/admin/accounts/tds/from-us?day=2026-04-01']]);
+	});
+
 	it('lists, books, saves and matches providers’ monthly fee invoices (H8)', async () => {
 		const { http } = setup();
 		const settlements = TestBed.inject(SettlementsGateway);

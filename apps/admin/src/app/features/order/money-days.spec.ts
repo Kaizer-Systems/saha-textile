@@ -14,6 +14,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { TdsGateway } from '@core/accounts/tds.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
@@ -186,6 +187,7 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 				},
 			},
 			{ provide: BusinessesGateway, useValue: { openOrders: () => of([]), recordReceipt: save } },
+			{ provide: TdsGateway, useValue: { fromUs: () => of([]) } },
 			{
 				provide: ReturnsGateway,
 				useValue: {

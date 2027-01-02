@@ -22,6 +22,7 @@ import { BusinessList } from './business-list';
 import { BusinessPage } from './business-page';
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
 import type { Business, BusinessCreate, LedgerStatementRow } from '@saha-textile/contracts';
@@ -1231,7 +1232,7 @@ describe('the business popups’ remaining cases (bz05, bz06, so02)', () => {
 	function popup<T>(type: Type<T>) {
 		const s = services();
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: s.providers });
+		TestBed.configureTestingModule({ providers: [s.providers, customerTdsSections()] });
 		TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
 		return { ...s, c: TestBed.createComponent(type).componentInstance };
 	}

@@ -105,6 +105,12 @@ export const TdsTerms = z.object({
 	tanNeeded: z.boolean().default(true),
 	/** When it is deducted: on each payment or credit, or once in the year's last month or when the tenancy ends (194-IB). */
 	deductAt: z.enum(['payment_or_credit', 'year_or_tenancy_end']).default('payment_or_credit'),
+	/**
+	 * `us`: a section the company never deducts under, only others deduct it from the company (an e-commerce operator, on
+	 * what is sold through its platform). No supplier's payment offers it; a customer's receipt does. Left out on every
+	 * section the company deducts under itself.
+	 */
+	deductedFrom: z.literal('us').optional(),
 });
 export type TdsTerms = z.infer<typeof TdsTerms>;
 

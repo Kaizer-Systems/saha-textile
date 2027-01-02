@@ -315,11 +315,12 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		const moved = async (role: string) => ((await shop.trial(TODAY))[role] ?? 0) - (before[role] ?? 0);
 
 		// They keep back ₹900 as TDS: ₹50,000 set off settles ₹50,900 of their order and ₹50,000 of our bill.
-		const own = await shop.record(biz, 50_000, { tdsDeducted: { amountINR: 900, section: '194Q' } });
+		const kept = { amountINR: 900, section: '393', key: 'purchase_of_goods' };
+		const own = await shop.record(biz, 50_000, { tdsDeducted: kept });
 		expect([await shop.due('theirs'), await shop.left(bill.id)]).toEqual([39_100, 68_000]);
 		expect(own).toMatchObject({
 			amountINR: -50_900,
-			setOff: { tdsINR: 0, tdsDeducted: { amountINR: 900, section: '194Q' }, orders: [{ amountINR: 50_900 }] },
+			setOff: { tdsINR: 0, tdsDeducted: kept, orders: [{ amountINR: 50_900 }] },
 		});
 		expect(await Promise.all(['creditors_control', 'debtors_control', 'tds_receivable'].map(moved))).toEqual([
 			rs(50_000),
@@ -329,8 +330,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await theirs()).toEqual([
 			expect.objectContaining({
 				date: TODAY,
-				section: '194Q',
-				amountINR: 900,
+				...kept,
 				receiptId: own.documentId,
 				receiptNumber: own.documentNumber,
 				in26as: false,

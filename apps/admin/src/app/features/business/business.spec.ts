@@ -23,6 +23,7 @@ import { statementCsv } from './business-page';
 import { BusinessReceiptPopup, oldestFirst } from './business-receipt-popup';
 import { standingAgreement } from './business-setoff-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, BusinessListRow } from '@saha-textile/contracts';
 
@@ -279,6 +280,7 @@ describe('record a receipt (bz06)', () => {
 				{ provide: BusinessesGateway, useValue: gateway },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+				customerTdsSections(),
 			],
 		});
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });

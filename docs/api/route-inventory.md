@@ -91,7 +91,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1409 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1410 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1511,6 +1511,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST` | `/admin/accounts/gst/2b`                             | `accounts.edit`                                                | Import the GSTR-2B file from the portal                                                              |
 | `POST` | `/admin/accounts/gst/2b/decisions`                   | `accounts.edit`                                                | Record what was done on the portal for a 2B line                                                     |
 | `GET`  | `/admin/accounts/tds/choices`                        | `accounts.index` or `purchase.payment`                         | The TDS sections a payment on a day can deduct under                                                 |
+| `GET`  | `/admin/accounts/tds/from-us`                        | `accounts.index` or `order.payment` or `business.settle`       | The TDS sections a customer can have deducted under from what it paid us on a day                    |
 | `GET`  | `/admin/accounts/tds/quote`                          | `accounts.index` or `purchase.payment`                         | Whether TDS applies to a payment, its rate and amount                                                |
 | `GET`  | `/admin/accounts/tds/payable`                        | `accounts.index`                                               | TDS payable by month and section, with challans                                                      |
 | `POST` | `/admin/accounts/tds/challans`                       | `accounts.edit`                                                | Record a challan paying a month’s TDS                                                                |

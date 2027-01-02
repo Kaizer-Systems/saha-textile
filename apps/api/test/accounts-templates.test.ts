@@ -271,8 +271,8 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-MSME', name: 'Paying small suppliers in time', entries: 6 },
 				{ code: 'RS-RCM', name: 'Reverse-charge list', entries: 8 },
 				{ code: 'RS-STOCK', name: 'Stock count defaults', entries: 2 },
-				// A company deducts under every section's company entry (MC-01).
-				{ code: 'RS-TDS', name: 'TDS sections', entries: 16 },
+				// A company deducts under every section's company entry (MC-01); one is only ever deducted from it.
+				{ code: 'RS-TDS', name: 'TDS sections', entries: 17 },
 				{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', entries: 15 },
 				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 6 },
 				{ code: 'RS-TDS-FORMS', name: 'TDS statements: the forms’ names', entries: 6 },

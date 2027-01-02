@@ -172,8 +172,8 @@ export class BusinessReceiptsService {
 						date: input.receivedOn,
 						businessId,
 						partyName: business.legalName,
-						section: input.tdsDeducted.section,
-						amountINR: input.tdsDeducted.amountINR,
+						// The section as its certificate names it, the rule set's entry it was picked as, and the tax.
+						...input.tdsDeducted,
 						receiptId: entry.documentId,
 						receiptNumber: entry.documentNumber ?? '',
 						createdAt: new Date().toISOString(),

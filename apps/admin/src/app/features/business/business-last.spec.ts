@@ -18,6 +18,7 @@ import { BusinessForm } from './business-form';
 import { toBusinessRow } from './business-list';
 import { BusinessPage, statementCsv } from './business-page';
 import { BusinessReceiptPopup } from './business-receipt-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, BusinessListRow, LedgerStatementRow } from '@saha-textile/contracts';
 
@@ -314,7 +315,7 @@ describe('business screens: the last cases', () => {
 	it('receipt: an amount that is not a number counts as nothing', async () => {
 		const s = services();
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: s.providers });
+		TestBed.configureTestingModule({ providers: [s.providers, customerTdsSections()] });
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(BusinessReceiptPopup).componentInstance;
 		c.setAmount('abc');

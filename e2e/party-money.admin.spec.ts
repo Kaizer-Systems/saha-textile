@@ -246,7 +246,7 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await popup(page).getByRole('button', { name: 'Record set-off' }).dblclick();
 		await closed(page);
 		expect(await balances(api, party.id)).toEqual({ theyOwe: 0, weOwe: 0 });
-		await expect(page.locator('body')).toContainText('TDS they deducted ₹200 (section 194');
+		await expect(page.locator('body')).toContainText('TDS they deducted ₹200 (section 393');
 		await booksLevel(api);
 	});
 

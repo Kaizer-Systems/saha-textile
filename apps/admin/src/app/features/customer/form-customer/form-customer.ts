@@ -63,7 +63,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
-import { addressProblem, type RefusedBox } from '@shared/util/address-refusal';
+import { type AddressCardLine, refusedOnLine, type RefusedBox } from '@shared/util/address-refusal';
 import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -831,13 +831,9 @@ export class FormCustomer {
 		return this.refused().addresses[row?.id ?? ''] ?? [];
 	}
 
-	/** Why an address's card was refused, at the line of the card that shows the box: its postal code, its phone, or the address. */
-	refusedOn(row: CustomerAddressRow, line: 'address' | 'postalCode' | 'phone'): string[] {
-		const lineOf = ({ box }: RefusedBox) =>
-			box === 'postalCode' ? box : box === 'mobile' || box === 'altMobile' ? 'phone' : 'address';
-		return this.refusedBoxesOf(row)
-			.filter((refused) => lineOf(refused) === line)
-			.map((refused) => addressProblem(refused, row, this.transloco));
+	/** Why an address's card was refused, at each of its lines. */
+	refusedOn(row: CustomerAddressRow, line: AddressCardLine): string[] {
+		return refusedOnLine(this.refusedBoxesOf(row), line, row, this.transloco);
 	}
 
 	phoneText(row: CustomerAddressRow): string {

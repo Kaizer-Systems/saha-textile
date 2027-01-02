@@ -105,3 +105,31 @@ export function addressRefusalWords(error: unknown, transloco: Words): string | 
 	const said = refusedAddress(error).map((refused) => addressProblem(refused, {}, transloco));
 	return said.join(' · ') || null;
 }
+
+/**
+ * The refused boxes of each address typed on a form, by its row's id: a refusal names one by its place in the list as it
+ * was sent (`addresses.1.postalCode`). Null when it was refused for anything else.
+ */
+export function refusedRows(error: unknown, rows: readonly { id: string }[]): Record<string, RefusedBox[]> | null {
+	const parts = refusedParts(error);
+	if (parts[0]?.path[0] !== 'addresses') return null;
+	const wrongIn = (index: number) => refusedBoxes(parts.filter(({ path }) => path[1] === String(index)));
+	return Object.fromEntries(rows.map(({ id }, index) => [id, wrongIn(index)]));
+}
+
+/** The lines of an address's card, each with the boxes it shows. */
+export type AddressCardLine = 'address' | 'postalCode' | 'phone';
+
+/** Why an address's card was refused, at the line of the card that shows the box: its postal code, its phone, or the address. */
+export function refusedOnLine(
+	boxes: readonly RefusedBox[],
+	line: AddressCardLine,
+	typed: TypedAddress,
+	transloco: Words,
+): string[] {
+	const lineOf = ({ box }: RefusedBox): AddressCardLine =>
+		box === 'postalCode' ? box : box === 'mobile' || box === 'altMobile' ? 'phone' : 'address';
+	return boxes
+		.filter((refused) => lineOf(refused) === line)
+		.map((refused) => addressProblem(refused, typed, transloco));
+}

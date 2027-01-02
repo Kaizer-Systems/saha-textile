@@ -144,9 +144,9 @@ interface Setup {
 function services(options: Setup = {}) {
 	const gateway = {
 		get: vi.fn(() => of(business())),
-		save: vi.fn((_id: string | null, _body: unknown) => of(business({ id: 'biz_9' }))),
+		save: vi.fn((_id: string, _body: unknown) => of(business({ id: 'biz_9' }))),
+		create: vi.fn((_body: unknown) => of(business({ id: 'biz_9' }))),
 		setStanding: vi.fn((_id: string, _body: unknown) => of(business())),
-		setSetOff: vi.fn((_id: string, _body: unknown) => of(business())),
 		addAddress: vi.fn((_id: string, _body: unknown) => of(business({ addresses: [{ id: 'adr_1' }], revision: 5 }))),
 		replaceAddress: vi.fn(() => of(business({ addresses: [{ id: 'adr_1' }], revision: 6 }))),
 		removeAddress: vi.fn(() => of(business({ addresses: [], revision: 7 }))),
@@ -256,8 +256,8 @@ describe('business screens: the last cases', () => {
 			sellsToUs: true,
 		});
 		await c.save();
-		expect(gateway.save).toHaveBeenCalledTimes(1);
-		expect(gateway.setSetOff).not.toHaveBeenCalled();
+		expect(gateway.create).toHaveBeenCalledTimes(1);
+		expect(gateway.create.mock.lastCall?.[0]).not.toHaveProperty('setOff');
 		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_created');
 	});
 

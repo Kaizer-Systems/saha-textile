@@ -1,4 +1,3 @@
-import { HttpContext } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
@@ -38,7 +37,7 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 const SAVED = { id: 'biz_new', legalName: 'Nandini Boutique LLP', roles: { customer: {} } } as unknown as Business;
 
 function setup() {
-	const gateway = { save: vi.fn(() => of(SAVED)), addAddress: vi.fn() };
+	const gateway = { create: vi.fn(() => of(SAVED)), addAddress: vi.fn() };
 	const router = { navigate: vi.fn() };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
@@ -88,11 +87,7 @@ describe('the business form in a pop-up', () => {
 			kind: 'unregistered',
 		});
 		await form.save();
-		expect(gateway.save).toHaveBeenCalledWith(
-			null,
-			expect.objectContaining({ legalName: 'Nandini Boutique LLP' }),
-			expect.any(HttpContext),
-		);
+		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ legalName: 'Nandini Boutique LLP' }));
 		expect(notifier.showSuccess).toHaveBeenCalled();
 		expect(saved).toHaveBeenCalledWith(SAVED);
 		form.cancel();

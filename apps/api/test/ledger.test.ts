@@ -157,7 +157,7 @@ const setup = (
 		noProfile?: boolean;
 		admins?: { findById: (id: string) => Promise<unknown> };
 		counts?: Record<string, number>;
-		cash?: { unfinishedIn: (month: string) => Promise<unknown[]> };
+		cash?: { unfinishedIn: (month: string) => Promise<unknown[]>; boxes: () => Promise<unknown[]> };
 		transfers?: { inTransitFrom: (month: string) => Promise<unknown[]> };
 	} = {},
 ) => {
@@ -669,7 +669,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('counts the month’s cash sheets still open or waiting for a manager, and tells listeners of every voucher', async () => {
 		const { service } = setup({
-			cash: { unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []) },
+			cash: {
+				unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []),
+				boxes: async () => [],
+			},
 		});
 		const check = async (month: string) => (await service.periodChecks(month)).find((c) => c.key === 'cash_sheets');
 		expect(await check('2026-11')).toEqual({ key: 'cash_sheets', state: 'attention', count: 2 });

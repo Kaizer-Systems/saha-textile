@@ -2,27 +2,17 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
 	getMongoose,
-	MongoAdminUserRepository,
-	MongoAdminUserRoleAssignmentRepository,
 	MongoBankRepository,
 	MongoLocationRepository,
-	MongoRoleRepository,
 } from '@saha-textile/adapters-db-mongo';
-import {
-	AdminUser,
-	AdminUserRoleAssignment,
-	type BankAccount,
-	BankAccountWrite,
-	type Location,
-	LocationUpdate,
-	Role,
-} from '@saha-textile/contracts';
+import { type BankAccount, BankAccountWrite, type Location, LocationUpdate } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { BanksService } from '../src/banks/banks.service';
 import { LocationsService } from '../src/locations/locations.service';
-import { addStaff, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
+import { canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
+import { clerk } from './accuracy/clerk';
 import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
 import { type Answer, ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
@@ -237,22 +227,10 @@ describe.skipIf(!canRun())('a location saved with its bank accounts', { timeout:
 	});
 
 	it('turns accounts only for someone who manages them and works at the location; its own details need neither', async () => {
-		const at = new Date().toISOString();
 		const elsewhere = saved(await add(0, form([]))).id;
-		const clerk = async (who: string, permissions: string[]) => {
-			await addStaff(copies[0], who, who, [], [store.id]);
-			const user = { id: who, email: `${who}@example.test`, displayName: who, role: 'admin', status: 'active' };
-			await new MongoAdminUserRepository().save(AdminUser.parse(user));
-			const role = { id: `role_${who}`, key: who.replace('_', '-'), label: who, baseRole: 'admin', permissions };
-			await new MongoRoleRepository().create(Role.parse({ ...role, createdAt: at, updatedAt: at }));
-			await new MongoAdminUserRoleAssignmentRepository().assign(
-				AdminUserRoleAssignment.parse({ id: `ura_${who}`, userId: who, roleId: role.id, assignedAt: at }),
-			);
-			return signIn(copies[0], who);
-		};
 		const shops = ['setting.index', 'location.edit'];
-		const keeper = await clerk('adm_keeper', [...shops, 'accounts.index', 'accounts.edit']);
-		const helper = await clerk('adm_helper', shops);
+		const keeper = await clerk(copies[0], 'adm_keeper', [...shops, 'accounts.index', 'accounts.edit'], [store.id]);
+		const helper = await clerk(copies[0], 'adm_helper', shops, [store.id]);
 		const ticked = { ticked: [savings.id] };
 		const told = ({ status, refusal }: Answer) => [status, refusal?.code ?? null];
 		// Working at the store only: its accounts can be turned there, and nowhere else.

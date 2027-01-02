@@ -908,13 +908,17 @@
 			"change.on": "free: unused"
 		},
 		"POST /admin/businesses": {
-			"change.on": "free: unused"
+			"change.on": "free: unused",
+			"setOff.signedOn": "businessAgreement.signedOn",
+			"setOff.validUntil": "businessAgreement.validUntil"
 		},
 		"POST /admin/suppliers": {
 			"change.on": "free: unused"
 		},
 		"PUT /admin/businesses/:id": {
-			"change.on": "business.detailsFrom"
+			"change.on": "business.detailsFrom",
+			"setOff.signedOn": "businessAgreement.signedOn",
+			"setOff.validUntil": "businessAgreement.validUntil"
 		},
 		"PUT /admin/suppliers/:id": {
 			"change.on": "business.detailsFrom"

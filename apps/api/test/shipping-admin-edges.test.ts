@@ -528,7 +528,7 @@ describe('zone settings, overview and exceptions: the remaining cases', () => {
 		for (const older of ['2026-11-01T00:00:00.000Z', null])
 			await expect(service.saveException(made.id, write({ note: 'older' }), null, older)).rejects.toMatchObject({
 				status: 409,
-				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 			});
 		expect(await service.exception(made.id)).toEqual(made);
 		expect((await service.saveException(made.id, write(), null, shown)).id).toBe(made.id);

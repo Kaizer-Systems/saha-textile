@@ -293,7 +293,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		);
 		const added = await service.saveRegistration(null, write, true, () => 'gst_1');
 		const now = () => repo.regs.get(added.id)?.updatedAt ?? null;
-		const save = (body: typeof write, copy = now()) =>
+		const save = (body: Parameters<CompanyService['saveRegistration']>[1], copy = now()) =>
 			service.saveRegistration(added.id, body, true, () => added.id, null, copy);
 		for (const from of ['2026-07-01', '2026-01-01']) await save({ ...write, terms: { ...terms, from } });
 		expect((await service.registrations())[0]?.terms.map((t) => t.from)).toEqual([

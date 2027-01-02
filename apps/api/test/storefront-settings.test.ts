@@ -80,7 +80,7 @@ describe('Storefront settings', () => {
 	it('refuses an older page and saves no tab', async () => {
 		const { service, order, brand } = setup({ share: LATER });
 		await expect(service.save({ ...WRITE, expectedUpdatedAt: EARLIER }, 'a1')).rejects.toMatchObject({
-			response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+			response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 		});
 		expect([order, brand.changed.mock.calls.length]).toEqual([[], 0]);
 	});

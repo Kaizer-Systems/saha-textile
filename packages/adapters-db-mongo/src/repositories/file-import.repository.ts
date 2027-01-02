@@ -19,7 +19,6 @@ import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
 const DUPLICATE_KEY = 11000;
-const COLLECTION_EXISTS = 48;
 
 const fromDoc = ({ _id, ...rest }: AggregateDoc): FileImport => FileImport.parse({ ...rest, id: _id });
 const placeOf = ({ kind, placeId }: Pick<FileImport, 'kind' | 'placeId'>) => `${kind}:${placeId}`;
@@ -138,11 +137,8 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 	}
 
 	async open(importId: string): Promise<void> {
-		try {
-			await mongoose.connection.createCollection(`${IMPORT_ROWS_PREFIX}${importId}`);
-		} catch (error) {
-			if ((error as { code?: number }).code !== COLLECTION_EXISTS) throw error;
-		}
+		// Done twice, each of these answers that it stands.
+		await mongoose.connection.createCollection(`${IMPORT_ROWS_PREFIX}${importId}`);
 		await this.of(importId).createIndex(
 			{ list: 1, _id: 1 },
 			{ partialFilterExpression: { list: { $exists: true } } },

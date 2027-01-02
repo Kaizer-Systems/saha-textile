@@ -83,6 +83,8 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 	});
 	beforeEach(async () => {
 		faults.length = 0;
+		// What a test before left in the storage isn't this one's.
+		for (const all of [files.files, files.uploads]) all.clear();
 		await Promise.all([FileImportModel.deleteMany({}), things().deleteMany({})]);
 	});
 	afterAll(async () => {

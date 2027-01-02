@@ -4,6 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { lostAnswerOnPage } from '@core/interceptors/background-request';
 import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { ICustomer } from '@data-access/interfaces/customer.interface';
@@ -35,6 +36,11 @@ export interface PendingContactChange {
 export class ContactChangeService {
 	private http = inject(HttpClient);
 
+	/** The pop-up says in its own alert that no answer came, so no notice says it again. */
+	private onPage() {
+		return { context: lostAnswerOnPage() };
+	}
+
 	private url(path = ''): string {
 		return `${runtimeConfig.apiUrl}/storefront/account/contact${path}`;
 	}
@@ -42,26 +48,26 @@ export class ContactChangeService {
 	/** The change in flight, or null. Restores the code step after a reload. */
 	pending(): Observable<PendingContactChange | null> {
 		return this.http
-			.get<{ pending: PendingContactChange | null }>(this.url())
+			.get<{ pending: PendingContactChange | null }>(this.url(), this.onPage())
 			.pipe(map((response) => response.pending));
 	}
 
 	startEmailChange(newEmail: string, proof: StepUpProof): Observable<PendingContactChange> {
-		return this.http.post<PendingContactChange>(this.url('/email'), { newEmail, ...proof });
+		return this.http.post<PendingContactChange>(this.url('/email'), { newEmail, ...proof }, this.onPage());
 	}
 
 	startPhoneChange(newPhone: string, proof: StepUpProof): Observable<PendingContactChange> {
-		return this.http.post<PendingContactChange>(this.url('/phone'), { newPhone, ...proof });
+		return this.http.post<PendingContactChange>(this.url('/phone'), { newPhone, ...proof }, this.onPage());
 	}
 
 	/** Sends the code again. Takes no proof — the destination is already fixed server-side. */
 	resend(): Observable<PendingContactChange> {
-		return this.http.post<PendingContactChange>(this.url('/resend'), {});
+		return this.http.post<PendingContactChange>(this.url('/resend'), {}, this.onPage());
 	}
 
 	/** Spends the code and answers the updated customer, with the new value on it. */
 	confirm(code: string): Observable<IAccountUser> {
-		return this.http.post<ICustomer>(this.url('/confirm'), { code }).pipe(map(toAccountUser));
+		return this.http.post<ICustomer>(this.url('/confirm'), { code }, this.onPage()).pipe(map(toAccountUser));
 	}
 
 	cancel(): Observable<void> {

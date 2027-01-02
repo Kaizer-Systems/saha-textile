@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LOST_ANSWER_ON_PAGE } from '@core/interceptors/background-request';
+
 import { ReviewPhotoRefusal, ReviewPhotoUploadService } from './review-photo-upload.service';
 
 const heicTo = vi.hoisted(() => vi.fn());
@@ -141,6 +143,21 @@ describe('ReviewPhotoUploadService', () => {
 		await vi.advanceTimersByTimeAsync(1500 * 61);
 		expect(await outcome).toMatchObject({ code: 'processing_failed' });
 		expect(get).toHaveBeenCalledTimes(60);
+	});
+
+	it('leaves a step without an answer to the review box, which says it under the photos', async () => {
+		vi.useFakeTimers();
+		get.mockReturnValue(of({ state: 'ready', previewUrl: null }));
+		post.mockImplementation((url: string) =>
+			url.endsWith('/presign')
+				? of({ assetId: 'a1', uploadUrl: 'https://bucket/put', headers: {} })
+				: of({ state: 'processing' }),
+		);
+		const outcome = service().upload(fileOf(jpeg), 'p1');
+		await vi.advanceTimersByTimeAsync(1600);
+		await outcome;
+		const options = [...post.mock.calls.map((call) => call[2]), ...get.mock.calls.map((call) => call[1])];
+		expect(options.map((one) => one?.context?.get(LOST_ANSWER_ON_PAGE))).toEqual([true, true, true]);
 	});
 
 	it('posts the review to the storefront endpoint', async () => {

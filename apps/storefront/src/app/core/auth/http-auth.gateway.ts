@@ -4,6 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { lostAnswerOnPage } from '@core/interceptors/background-request';
 
 import {
 	type AuthSessionResult,
@@ -150,6 +151,14 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 		return `${runtimeConfig.apiUrl}${path}`;
 	}
 
+	/**
+	 * Each page that signs in, signs up or changes a sign-in method says in its own alert that no answer came, so those
+	 * calls raise no notice for it. The CSRF token is read beside them, and the page then speaks for both.
+	 */
+	private onPage() {
+		return { context: lostAnswerOnPage() };
+	}
+
 	override currentUser(): Observable<AuthUser | null> {
 		// A true guest is 200 with `user: null`. A 401 is a presented session the API refused and the
 		// interceptor could not renew; it stays an error, like an API that does not answer.
@@ -157,14 +166,14 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 	}
 
 	override ensureCsrfToken(): Observable<void> {
-		return this.http.get<{ csrfToken: string }>(this.url(ROUTES.csrf)).pipe(
+		return this.http.get<{ csrfToken: string }>(this.url(ROUTES.csrf), this.onPage()).pipe(
 			tap((response) => this.csrfTokens.remember(response.csrfToken)),
 			map(() => undefined),
 		);
 	}
 
 	override startSignup(input: StartSignupInput): Observable<PendingSignupView> {
-		return this.http.post<PendingSignupView>(this.url(ROUTES.signupStart), input);
+		return this.http.post<PendingSignupView>(this.url(ROUTES.signupStart), input, this.onPage());
 	}
 
 	override currentSignup(): Observable<PendingSignupView | null> {
@@ -188,29 +197,29 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 	}
 
 	override updateSignupField(field: 'email' | 'phone', value: string): Observable<PendingSignupView> {
-		return this.http.post<PendingSignupView>(this.url(ROUTES.signupField), { field, value });
+		return this.http.post<PendingSignupView>(this.url(ROUTES.signupField), { field, value }, this.onPage());
 	}
 
 	override requestSignupOtp(field: 'email' | 'phone'): Observable<PendingSignupView> {
-		return this.http.post<PendingSignupView>(this.url(ROUTES.signupOtpRequest), { field });
+		return this.http.post<PendingSignupView>(this.url(ROUTES.signupOtpRequest), { field }, this.onPage());
 	}
 
 	override verifySignupOtp(field: 'email' | 'phone', code: string): Observable<SignupOtpVerifyResult> {
-		return this.http.post<SignupOtpVerifyResult>(this.url(ROUTES.signupOtpVerify), { field, code });
+		return this.http.post<SignupOtpVerifyResult>(this.url(ROUTES.signupOtpVerify), { field, code }, this.onPage());
 	}
 
 	override finaliseSignup(input: FinaliseSignupRequest): Observable<AuthSessionResult> {
 		// No identifiers. The server finalises from what it verified, so there is nothing here
 		// for a tampered form to substitute.
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupFinalise), input);
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupFinalise), input, this.onPage());
 	}
 
 	override signInFromSignup(field: 'email' | 'phone'): Observable<AuthSessionResult> {
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupSignInExisting), { field });
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.signupSignInExisting), { field }, this.onPage());
 	}
 
 	override startOAuth(provider: SocialProvider): Observable<OAuthStartResult> {
-		return this.http.post<OAuthStartResult>(this.url(ROUTES.oauthState), { provider });
+		return this.http.post<OAuthStartResult>(this.url(ROUTES.oauthState), { provider }, this.onPage());
 	}
 
 	override verifyGoogle(input: {
@@ -218,15 +227,15 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 		credential: string;
 		nonce: string | null;
 	}): Observable<OAuthVerifyResult> {
-		return this.http.post<OAuthVerifyResult>(this.url(ROUTES.oauthGoogle), input);
+		return this.http.post<OAuthVerifyResult>(this.url(ROUTES.oauthGoogle), input, this.onPage());
 	}
 
 	override verifyFacebook(input: { stateId: string; accessToken: string }): Observable<OAuthVerifyResult> {
-		return this.http.post<OAuthVerifyResult>(this.url(ROUTES.oauthFacebook), input);
+		return this.http.post<OAuthVerifyResult>(this.url(ROUTES.oauthFacebook), input, this.onPage());
 	}
 
 	override loginMethods(): Observable<LoginMethodsView> {
-		return this.http.get<LoginMethodsView>(this.url(ROUTES.loginMethods));
+		return this.http.get<LoginMethodsView>(this.url(ROUTES.loginMethods), this.onPage());
 	}
 
 	override sessionNotice(): Observable<string | null> {
@@ -238,53 +247,59 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 	}
 
 	override requestStepUp(channel: 'email' | 'sms'): Observable<void> {
-		return this.http.post<unknown>(this.url(ROUTES.stepUpRequest), { channel }).pipe(map(() => undefined));
+		return this.http
+			.post<unknown>(this.url(ROUTES.stepUpRequest), { channel }, this.onPage())
+			.pipe(map(() => undefined));
 	}
 
 	override connectIdentity(
 		input: { provider: SocialProvider; stateId: string; credential: string; nonce: string | null } & StepUpProof,
 	): Observable<LoginMethodsView> {
-		return this.http.post<LoginMethodsView>(this.url(ROUTES.oauthConnect), input);
+		return this.http.post<LoginMethodsView>(this.url(ROUTES.oauthConnect), input, this.onPage());
 	}
 
 	override setPassword(input: { newPassword: string } & StepUpProof): Observable<LoginMethodsView> {
-		return this.http.post<LoginMethodsView>(this.url(ROUTES.passwordSet), input);
+		return this.http.post<LoginMethodsView>(this.url(ROUTES.passwordSet), input, this.onPage());
 	}
 
 	override disconnectIdentity(input: { provider: SocialProvider } & StepUpProof): Observable<LoginMethodsView> {
-		return this.http.post<LoginMethodsView>(this.url(ROUTES.oauthDisconnect), input);
+		return this.http.post<LoginMethodsView>(this.url(ROUTES.oauthDisconnect), input, this.onPage());
 	}
 
 	override loginWithPassword(input: PasswordLoginInput): Observable<AuthSessionResult> {
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.passwordLogin), input);
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.passwordLogin), input, this.onPage());
 	}
 
 	override requestLoginOtp(identifier: string, purpose: 'login'): Observable<void> {
-		return this.http.post<unknown>(this.url(ROUTES.otpRequest), { identifier, purpose }).pipe(map(() => undefined));
+		return this.http
+			.post<unknown>(this.url(ROUTES.otpRequest), { identifier, purpose }, this.onPage())
+			.pipe(map(() => undefined));
 	}
 
 	override verifyLoginOtp(input: LoginOtpVerifyInput): Observable<AuthSessionResult> {
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.otpVerify), input);
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.otpVerify), input, this.onPage());
 	}
 
 	override requestPasswordReset(identifier: string): Observable<void> {
-		return this.http.post<unknown>(this.url(ROUTES.passwordForgot), { identifier }).pipe(map(() => undefined));
+		return this.http
+			.post<unknown>(this.url(ROUTES.passwordForgot), { identifier }, this.onPage())
+			.pipe(map(() => undefined));
 	}
 
 	override resetPassword(input: PasswordResetInput): Observable<void> {
-		return this.http.post<void>(this.url(ROUTES.passwordReset), input);
+		return this.http.post<void>(this.url(ROUTES.passwordReset), input, this.onPage());
 	}
 
 	override readActivation(token: string): Observable<ActivationReadResponse> {
-		return this.http.post<ActivationReadResponse>(this.url(ROUTES.activateRead), { token });
+		return this.http.post<ActivationReadResponse>(this.url(ROUTES.activateRead), { token }, this.onPage());
 	}
 
 	override activateAccount(input: ActivateCustomerRequest): Observable<AuthSessionResult> {
-		return this.http.post<AuthSessionResult>(this.url(ROUTES.activate), input);
+		return this.http.post<AuthSessionResult>(this.url(ROUTES.activate), input, this.onPage());
 	}
 
 	override verifyEmail(token: string): Observable<EmailLinkResult> {
-		return this.http.post<EmailLinkResult>(this.url(ROUTES.emailVerify), { token });
+		return this.http.post<EmailLinkResult>(this.url(ROUTES.emailVerify), { token }, this.onPage());
 	}
 
 	override logout(): Observable<void> {

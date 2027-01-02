@@ -65,7 +65,7 @@ for (const { at, width, height, language } of [
 			await openWithNotes(page, id, 'Closed on Thursdays');
 			const cut = await cutBeforeSending(page, `/admin/suppliers/${id}`, 'PUT');
 			await page.locator('#supplier_save').click();
-			await expect(page.locator('.toast-error').first()).toHaveText(words('no_answer_save'));
+			await expect(page.locator('.toast-error .toast-message').first()).toHaveText(words('no_answer_save'));
 			expect([cut.sent(), (await stored())?.notes ?? null]).toEqual([1, null]);
 			await expect(page.locator('#supplier_notes')).toHaveValue('Closed on Thursdays');
 			await expect(page.locator('#supplier_save')).toBeEnabled();
@@ -80,7 +80,7 @@ for (const { at, width, height, language } of [
 			await openWithNotes(page, id, 'Closed on Thursdays');
 			await cutAfterSending(page, `/admin/suppliers/${id}`, 'PUT');
 			await page.locator('#supplier_save').click();
-			await expect(page.locator('.toast-error').first()).toHaveText(words('no_answer_save'));
+			await expect(page.locator('.toast-error .toast-message').first()).toHaveText(words('no_answer_save'));
 			const first = await stored();
 			expect(first?.notes).toBe('Closed on Thursdays');
 
@@ -92,7 +92,7 @@ for (const { at, width, height, language } of [
 		test('a list that could not be read says to try again', async ({ page }) => {
 			await page.route(`${API_URL}/admin/suppliers?**`, (route) => route.abort('connectionreset'));
 			await page.goto(`${ADMIN}/suppliers`);
-			await expect(page.locator('.toast-error').first()).toHaveText(words('no_answer_again'));
+			await expect(page.locator('.toast-error .toast-message').first()).toHaveText(words('no_answer_again'));
 			expect(await page.locator('body').innerText()).not.toContain('Failed to fetch');
 		});
 	});

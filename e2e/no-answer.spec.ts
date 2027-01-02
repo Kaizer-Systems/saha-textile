@@ -2,17 +2,25 @@ import { withDatabase } from './database';
 import { cutAfterSending, cutBeforeSending, said } from './lost-answer';
 import { expect, signedIn, test } from './support';
 
+import type { Page } from '@playwright/test';
+
 /**
  * The shop's forms when the network goes, in English on a laptop and in Bengali on a phone: what to do next in plain
  * words, what was typed still there, the button back, and an address added once.
  */
 
 const LANGUAGE = { desktop: 'en', phone: 'bn' } as const;
-/** Each has one saved address and is used by no other case. */
+/** Each has one saved address and is used by no other file. */
 const SHOPPER = { desktop: 'tanya.gupta.055@example.com', phone: 'nikhil.gupta.067@example.com' } as const;
 
 const screen = () => test.info().project.name as keyof typeof LANGUAGE;
 const words = (key: string) => said('storefront', LANGUAGE[screen()], key);
+
+/** The form's own alert says it, and no toast beside it says it again. */
+async function saidOnce(page: Page, key: string): Promise<void> {
+	await expect(page.locator('.alert-danger', { hasText: words(key) })).toBeVisible();
+	await expect(page.getByText(words(key))).toHaveCount(1);
+}
 
 test('a sign-in without an answer is not called a wrong password', async ({ page }) => {
 	await page.goto(`/${LANGUAGE[screen()]}/auth/login`);
@@ -21,12 +29,26 @@ test('a sign-in without an answer is not called a wrong password', async ({ page
 	await page.locator('#password').fill('not-a-real-password');
 	await cutBeforeSending(page, '/auth/storefront/login/password');
 	await page.locator('#login_btn').click();
-	await expect(page.getByRole('alert').filter({ hasText: words('no_answer_again') })).toBeVisible();
+	await saidOnce(page, 'no_answer_again');
 	await expect(page.locator('#email')).toHaveValue('somebody@example.test');
 	await expect(page.locator('#login_btn')).toBeEnabled();
 });
 
+test('a reset link asked for without an answer says so once', async ({ page }) => {
+	await page.goto(`/${LANGUAGE[screen()]}/auth/forgot-password`);
+	await page.waitForLoadState('networkidle');
+	await page.locator('#email').fill('somebody@example.test');
+	await cutBeforeSending(page, '/auth/storefront/password/forgot');
+	await page.locator('#forgot_btn').click();
+	await saidOnce(page, 'no_answer_again');
+	await expect(page.locator('#email')).toHaveValue('somebody@example.test');
+	await expect(page.locator('#forgot_btn')).toBeEnabled();
+});
+
 test.describe('a saved address', () => {
+	// One after the other: both sign the same shopper in, and a newer code ends the one before it.
+	test.describe.configure({ mode: 'serial' });
+
 	const stored = async () => {
 		const customer = await withDatabase((db) => db.collection('customers').findOne({ email: SHOPPER[screen()] }));
 		return customer?.['addresses'] as { id: string; label: string; line1: string }[];
@@ -57,13 +79,15 @@ test.describe('a saved address', () => {
 
 		await save.click();
 		await expect(popup).toHaveCount(0);
-		expect((await stored()).map(({ label }) => label).filter((label) => label === 'Weaving shed')).toHaveLength(1);
-		expect(await stored()).toHaveLength(before + 1);
+		const after = await stored();
+		expect(after.filter(({ label }) => label === 'Weaving shed')).toHaveLength(1);
+		expect(after).toHaveLength(before + 1);
 	});
 
 	test('changed without an answer keeps what was typed, and Save pressed again saves it', async ({ page }) => {
 		const [address] = await stored();
-		const line1 = `${address?.line1} 2nd floor`;
+		// The box begins each word with a capital.
+		const line1 = `${address?.line1} 2nd Floor`;
 		await page.goto(`/${LANGUAGE[screen()]}/account/addresses`);
 		await page.waitForLoadState('networkidle');
 		await page.locator('.address-box').first().locator('.button-group button').first().click();

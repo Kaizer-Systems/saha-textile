@@ -121,7 +121,7 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 ## Session and HTTP behaviour
 
 - `OnceKeyInterceptor` stands before the others and gives every POST the once-only key of its form, so a form sent twice, or again after a lost answer, adds one record ([Saves that add something once](../backend/adds-once.md)).
-- `LostAnswerInterceptor` stands last, nearest the API. It puts a code beside the error of a call that got no answer, and the page says that code's sentence, never the browser's words ([When no answer comes](../backend/adds-once.md#when-no-answer-comes)). The error and its status stay as they came, for the code that waits for the connection or asks again.
+- `LostAnswerInterceptor` stands last, nearest the API. It puts a code beside the error of a call that got no answer, and the page says that code's sentence, never the browser's words ([When no answer comes](../backend/adds-once.md#when-no-answer-comes)). It is said in one place: a form with an alert of its own marks its calls with `lostAnswerOnPage()`, and the toast then leaves the missing answer to the page; every other failure keeps its toast. The error and its status stay as they came, for the code that waits for the connection or asks again.
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and is held in memory.
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.

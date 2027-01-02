@@ -117,7 +117,7 @@ function copy(sent: NotificationMessage[] = []) {
  *   node scripts/secrets/test-login.mjs run saha_textile_customer_form_test -- pnpm --filter @saha-textile/api exec vitest run test/customer-form-replica-set.test.ts
  */
 describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)', () => {
-	const OLDER = { response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] } };
+	const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
 
 	async function customer(over: Record<string, unknown> = {}): Promise<Customer> {
 		const id = `cus_${randomUUID()}`;

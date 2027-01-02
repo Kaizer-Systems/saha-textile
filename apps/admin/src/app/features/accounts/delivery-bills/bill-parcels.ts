@@ -56,7 +56,8 @@ export class BillParcels {
 	readonly notes = signal<Readonly<Record<string, string>>>({});
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
-	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
+	/** Linking parcels is part of entering the bill (Users and Roles round 2), so it asks what the API asks. */
+	readonly canEdit = computed(() => this.auth.permissions().includes('expense_bill.create'));
 	readonly query = injectQuery(() => ({
 		queryKey: DELIVERY_BILL_KEYS.parcels(this.billId()),
 		queryFn: () => firstValueFrom(this.gateway.parcels(this.billId())),

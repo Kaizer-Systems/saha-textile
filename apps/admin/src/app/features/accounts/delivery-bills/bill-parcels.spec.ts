@@ -130,7 +130,7 @@ function setup(
 			{ provide: DeliveryBillsGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['expense_bill.create']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(BillParcels);
@@ -172,7 +172,7 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		});
 		expect(made.fixture.nativeElement.querySelectorAll('#bill_parcels tbody tr')).toHaveLength(3);
 		expect(made.card.canEdit()).toBe(true);
-		expect(setup({ permissions: [] }).card.canEdit()).toBe(false);
+		expect(setup({ permissions: ['accounts.index', 'accounts.edit'] }).card.canEdit()).toBe(false);
 	});
 
 	it('says by how much the rows miss the bill, and names GST rather than IGST on an in-State bill', async () => {

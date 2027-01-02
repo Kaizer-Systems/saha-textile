@@ -17,7 +17,8 @@ import { AtPlace, EveryPlaceOnly } from '../locations/place.decorator';
 
 /**
  * Split-charge brief DB1–DB2 and MS1 (approved 30 Nov): a delivery partner's posted bill linked to our parcels, and the
- * month-end shipping page. Linking posts nothing, so it needs accounts.edit, not accounts.post.
+ * month-end shipping page. Linking posts nothing and is part of entering the bill, so it needs expense_bill.create, not
+ * the permission to post (Users and Roles round 2).
  */
 @ApiTags(API_TAGS.orders)
 @Audience('admin')

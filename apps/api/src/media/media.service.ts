@@ -37,6 +37,7 @@ import {
 	originalStorageKey,
 	resolveImage,
 	staleRolesOf,
+	wasReady,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, refuseOlderCopy, refuseOlderText } from '../common/coded-refusal';
@@ -305,7 +306,8 @@ export class MediaService implements OnModuleInit {
 	 * refused the same way while the worker is making its files.
 	 *
 	 * The words, the new name or the run that gives it, and their lines are one step. So is the request for files under
-	 * the new name: the photo's record doesn't say that they have the old one.
+	 * the new name, for every photo that had files, also one whose last run failed: the run that comes reads the name the
+	 * record has then, so the newest one wins.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
@@ -319,6 +321,8 @@ export class MediaService implements OnModuleInit {
 			const now = await this.requireAsset(assetId);
 			if (update.slug !== undefined) refuseOlderCopy(update.asRead.slug ?? null, now.slug ?? null);
 			for (const field of PHOTO_TEXTS) if (update[field]) refuseOlderText(update.asRead[field], now.text[field]);
+			// The run that was making its files has ended since it was read: it has versions, which a Replace renames.
+			if (renamed && this.renamer?.renames(now)) throw renameWaits();
 			const saved = await this.assets.change(
 				assetId,
 				{
@@ -329,7 +333,8 @@ export class MediaService implements OnModuleInit {
 			);
 			if (renamed && !saved) throw renameWaits();
 			await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged }, context);
-			if (!renamed || asset.processing.state !== 'ready' || !this.follows) return [];
+			const hadFiles = now.processing.state === 'ready' || wasReady(now);
+			if (!renamed || !hadFiles || !this.follows) return [];
 			return this.follows.keep([{ type: 'reprocess', assetId, reason: 'slug' }], context);
 		};
 		if (renames && update.slug && this.renamer) {

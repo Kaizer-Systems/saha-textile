@@ -270,7 +270,9 @@ describe('the worker deletes stored files nobody names', () => {
 		async (question) => {
 			const run = worker([LEFT, ORIGINAL], () => []);
 			const asked = question === 'findByKeys' ? run.deps.emailPictures : run.deps.assets;
-			vi.spyOn(asked as never, question as never).mockRejectedValueOnce(new Error('no answer') as never);
+			vi.spyOn(asked as unknown as Record<string, () => Promise<unknown>>, question).mockRejectedValueOnce(
+				new Error('no answer'),
+			);
 			await expect(deleteFiles(run.deps, job([LEFT, ORIGINAL], { urls: ['u'] }))).rejects.toThrow('no answer');
 			expect([run.bucket.size, run.purged, run.deleteMany.mock.calls]).toEqual([2, [], []]);
 			// The job is tried again, and then it ends.
@@ -311,6 +313,7 @@ describe('a Replace that fails after it made pictures alike', () => {
 		const change = (next: MediaAsset) => (row = next);
 		const deps = {
 			assets: {
+				aboutToWrite: async () => undefined,
 				moveReplace: async (
 					_id: string,
 					from: readonly MediaReplacement['phase'][],

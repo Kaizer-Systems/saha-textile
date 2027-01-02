@@ -78,6 +78,7 @@ import {
 	checkProductVideos,
 	copyYouTubePosters,
 	finishDeletion,
+	giveNewName,
 	purgeMediaTrash,
 	sweepUnfinishedUploads,
 	refreshYouTubeFeed,
@@ -361,13 +362,11 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
-		reprocess: ({ assetId, reason }) =>
-			andCount(
-				assetId,
-				reason === 'primary'
-					? processMainPhoto(processDeps, { assetId })
-					: processMediaAsset(processDeps, { assetId, reprocess: true }),
-			),
+		reprocess: ({ assetId, reason }) => {
+			if (reason === 'primary') return andCount(assetId, processMainPhoto(processDeps, { assetId }));
+			if (reason === 'slug') return andCount(assetId, giveNewName(processDeps, { assetId }));
+			return andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: true }));
+		},
 		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {

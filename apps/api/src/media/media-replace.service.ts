@@ -8,7 +8,6 @@ import type {
 	MediaProfileRefresh,
 	MediaProfileRefreshStarted,
 	MediaReplaceRequest,
-	MediaReplacement,
 	MediaReplaceStatus,
 	MediaReplaceUpload,
 	MediaVersion,
@@ -20,6 +19,7 @@ import {
 	type MediaJobQueuePort,
 	type MediaProfileRepository,
 	MEDIA_INGEST_POLICY,
+	type MeasuredPhoto,
 	type StoragePort,
 	type ReplaceCheck,
 	type TransactionContext,
@@ -27,7 +27,9 @@ import {
 	checkReplace,
 	deleteKeptDue,
 	estimateVersionBytes,
+	isMeasured,
 	olderVersions,
+	ownOriginal,
 	replacementOriginalKey,
 } from '@saha-textile/core-domain';
 
@@ -407,38 +409,11 @@ export class MediaReplaceService {
 	}
 }
 
-/** A photo that can be made again from its own original. */
-type MeasuredPhoto = MediaAsset & { originalStorageKey: string; width: number; height: number };
-const isMeasured = (asset: MediaAsset): asset is MeasuredPhoto =>
-	!!asset.originalStorageKey && !!asset.width && !!asset.height;
-
 /** What a new focal point makes again: the photo's crops. Null when it has none, or can't be made again. */
 const cropsOf = (asset: MediaAsset): { photo: MeasuredPhoto; bytes: number } | null => {
 	const crops = (asset.versions ?? []).filter((version) => version.fill === 'crop').length;
 	return crops && isMeasured(asset) ? { photo: asset, bytes: estimateVersionBytes(asset, crops) } : null;
 };
-
-/** A run on the photo's own original: a focal point, a new name or today's profile settings. */
-const ownOriginal = (
-	asset: MeasuredPhoto,
-	why: Pick<MediaReplacement, 'reason' | 'slug' | 'profileKey'>,
-	by: string,
-	now: Date,
-): MediaReplacement => ({
-	key: asset.originalStorageKey,
-	contentType: asset.originalFormat,
-	byteSize: asset.originalByteSize,
-	width: asset.width,
-	height: asset.height,
-	sha256: asset.sha256 ?? null,
-	phase: 'queued',
-	...why,
-	made: 0,
-	total: 0,
-	error: null,
-	startedAt: now.toISOString(),
-	by,
-});
 
 /** Photos read at a time while bringing a profile up to date. */
 const REFRESH_PAGE = 200;

@@ -327,6 +327,7 @@ const harness = (start: MediaAsset, options: { failOn?: (width: number) => boole
 	const uploads: string[] = [];
 	const jobs: MediaJob[] = [];
 	const assets = {
+		aboutToWrite: async () => undefined,
 		claimForProcessing: async (_id: string, claim?: { allowReady?: boolean }) => {
 			const allowed = ['queued', 'failed', ...(claim?.allowReady ? ['ready'] : [])];
 			if (!allowed.includes(row.processing.state)) return null;

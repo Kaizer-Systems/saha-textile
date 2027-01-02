@@ -332,6 +332,15 @@ export class MongoMediaAssetRepository
 		while (await MediaAssetModel.exists(held).exec()) await pause(HELD_ASK_MS);
 	}
 
+	/** One entry a file, so that the write that ends the run can take off exactly its own. The time of a change stays. */
+	async aboutToWrite(assetId: string, { key, bytes }: { key: string; bytes: number }, now: string): Promise<void> {
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $push: { keptFiles: { keys: [key], bytes, deleteAfter: now, reason: 'removed' } } },
+			{ timestamps: false },
+		).exec();
+	}
+
 	async settleVersions(input: Parameters<MediaAssetRepository['settleVersions']>[0]): Promise<MediaAsset | null> {
 		const { processing, ...facts } = input.set;
 		const $set: Record<string, unknown> = {
@@ -349,7 +358,12 @@ export class MongoMediaAssetRepository
 			{
 				$set,
 				...(input.addDerivatives.length
-					? { $push: { derivatives: { $each: [...input.addDerivatives] } } }
+					? {
+							$push: { derivatives: { $each: [...input.addDerivatives] } },
+							$pull: {
+								keptFiles: { keys: { $in: input.addDerivatives.map((file) => [file.storageKey]) } },
+							},
+						}
 					: {}),
 			},
 			{ arrayFilters, returnDocument: 'after' },

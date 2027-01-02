@@ -13,11 +13,13 @@ const PRIVATE: FollowingMediaJob = { type: 'purge', assetId: 'med_list', urls: [
 const SWITCH: FollowingMediaJob = { type: 'page-warm', pageType: 'home', at: '2026-11-17T10:00:00.000Z' };
 const EVERY = [SIZES, NEW_NAME, OLD_CUT, GONE, PRIVATE, SWITCH];
 const STEP = { step: 'of the save' };
+/** A file under the name a photo had before. */
+const RED = { role: 'card', storageKey: 'media/med_named/red-card-400w-abcdef01.webp' };
 const AWAY = new Error('Redis did not answer within 2000 ms');
 
 /** Jobs for the image worker that follow a save: kept with it, handed over after it, and waiting while Redis is away. */
 describe('the image worker’s jobs that follow a save', () => {
-	let photo: { servesAsPrimary: boolean; versions?: object[] } | null;
+	let photo: { servesAsPrimary: boolean; slug: string; derivatives: object[] } | null;
 	let away: boolean;
 	let taken: unknown[];
 	let made: ReturnType<typeof mediaJobsInMemory>;
@@ -37,7 +39,7 @@ describe('the image worker’s jobs that follow a save', () => {
 	};
 
 	beforeEach(() => {
-		[photo, away, taken] = [{ servesAsPrimary: false }, false, []];
+		[photo, away, taken] = [{ servesAsPrimary: false, slug: 'blue', derivatives: [RED] }, false, []];
 		queue.enqueue.mockClear();
 		made = mediaJobsInMemory(queue, { findById: async () => photo });
 	});
@@ -80,13 +82,19 @@ describe('the image worker’s jobs that follow a save', () => {
 	});
 
 	it.each([
-		['has them by then', { servesAsPrimary: true, versions: [{}] }],
+		['has them by then', { servesAsPrimary: true, slug: 'red', derivatives: [RED] }],
 		['has gone', null],
 	])('asks for no files of a photo that %s', async (_why, now) => {
 		const kept = await made.service.keep([SIZES, NEW_NAME], STEP);
 		photo = now;
 		await made.service.send(kept);
 		expect([taken, rows()]).toEqual([[], []]);
+	});
+
+	it('asks for the files under a new name also when the photo got a version in between', async () => {
+		photo = { servesAsPrimary: true, slug: 'blue', derivatives: [RED], versions: [{}] } as never;
+		await made.service.send(await made.service.keep([NEW_NAME], STEP));
+		expect(taken).toEqual([NEW_NAME]);
 	});
 
 	it('forgets an address again when the file was public in between', async () => {

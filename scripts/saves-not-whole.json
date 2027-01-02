@@ -229,6 +229,10 @@
 			"reason": "A worker takes the photo, makes its pictures, then saves them in one. After a stop the round finds a photo that was taken and never finished, and has it made again."
 		},
 		{
+			"in": ["makeVersions", "renderPhoto"],
+			"reason": "Each file is put on the photo's list of files to delete just before it is uploaded, and the one save at the end takes them off. After a stop the list names every file that is left: the next run makes them again, or the daily sweep deletes them."
+		},
+		{
 			"in": ["buildZip"],
 			"reason": "A download says how far it is while it is being made. After a stop the round has it made again, and the hourly sweep removes the file of one that never was."
 		},

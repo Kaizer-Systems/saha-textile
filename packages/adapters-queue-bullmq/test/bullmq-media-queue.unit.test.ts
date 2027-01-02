@@ -352,6 +352,12 @@ describe('BullMqMediaJobQueue keys and the safety net', () => {
 		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', primary, {
 			jobId: 'reprocess-a1-primary-1700000000002',
 		});
+		// A second new web file name, saved when the run for the first one has just written its last file.
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_003);
+		const slug = { type: 'reprocess', assetId: 'a1', reason: 'slug' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(slug);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', slug, { jobId: 'reprocess-a1-slug-1700000000003' });
 		// Any other reprocess of a running one makes the same files, so it folds into it.
 		const manual = { type: 'reprocess', assetId: 'a1', reason: 'manual' } as const;
 		queueApi.getJob.mockResolvedValueOnce(held('active'));

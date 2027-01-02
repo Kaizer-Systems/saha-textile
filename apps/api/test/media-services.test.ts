@@ -374,6 +374,39 @@ describe('MediaService', () => {
 		expect([...follows.waiting.rows.keys()]).toEqual(['media_job:slug:med_1']);
 	});
 
+	it('asks for the files of a second new name too when the run for the first one has failed', async () => {
+		const failed = { state: 'failed', attempts: 2, error: 'storage is away', processedAt: null };
+		const { service, queue } = mediaDeps(asset({ processing: failed, derivatives: [derivative('card')] }));
+		await service.updateText('a1', 'med_1', renamed);
+		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
+	});
+
+	it('refuses a second new name when the run for the first one ended since the photo was read', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck, follows } = mediaDeps();
+		const made = asset({ versions: [{ id: 'product_3x4.white', state: 'ready' }] });
+		assets.findById.mockResolvedValueOnce(asset()).mockResolvedValue(made);
+		const renamer = { renames: ({ versions }: { versions?: unknown[] }) => !!versions?.length };
+		const service = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+			renamer as never,
+			null,
+			null,
+			follows.service,
+		);
+		const refused = await service.updateText('a1', 'med_1', renamed).catch((e) => e);
+		expect(refused.getResponse()).toMatchObject({ issues: [{ code: 'rename_waits' }] });
+		expect(assets.change).not.toHaveBeenCalled();
+		expect(follows.waiting.rows.size).toBe(0);
+	});
+
 	it('refuses a new web file name while the worker is making the files under the old one', async () => {
 		const making = mediaDeps(
 			asset({ processing: { state: 'processing', attempts: 1, error: null, processedAt: null } }),

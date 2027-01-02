@@ -89,6 +89,8 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 
 A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message. After the last try no version is left `making`, and a photo that was ready before is `ready` again (`settleFailedPhoto`).
 
+**A run that stops leaves no file that nothing names.** Just before each upload the file goes on the photo's `keptFiles`, due at once (`aboutToWrite`), and the write that makes it one of the photo's own takes it off. What a stopped worker leaves is made again by the next try, which writes the same names, or deleted by the daily `kept-files-sweep`, also when the photo has got another web file name in between.
+
 ### The kinds of upload
 
 | Upload                         | Starts at                                        | What is made                                                                                                          |
@@ -229,7 +231,7 @@ A version is `making`, then `ready` or `failed`. One that cannot be made fails a
 
 `share`, `story`, `feed_square`, `email_thumb`, `site_share` and the two review roles belong to no version (`PER_PHOTO_ROLES`). They are made once and added only where missing.
 
-**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo, the garbage collection and the clean-up jobs. `isEmailPictureKey` (`storage-keys.ts`) is the one test every deletion applies: a key under `media/email/`, a key at the first layout's address `email/{assetId}/…`, or an older name that carries the role. When their photo is replaced, deleted or collected they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand.
+**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo, the garbage collection and the clean-up jobs. `isEmailPictureKey` (`storage-keys.ts`) is the one test every deletion applies: a key under `media/email/`, a key at the first layout's address `email/{assetId}/…`, or an older name that carries the role. When their photo is replaced, deleted or collected they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand. The one exception was in no email: a picture that a stopped run wrote and no photo ever showed goes with the run's other files, unless Clean up lists its address.
 
 The address written into an email that was sent is kept as issued on purpose: nothing rewrites a sent email, and the file at that address stays.
 
@@ -263,6 +265,8 @@ A Replace keeps every page pointing at the same photo while its picture changes.
 7. **Cuts.** Each swatch cut of the photo is cut again at its own square. One that can't be made from the new photo keeps the pictures it has.
 
 A focal point, a new file name and bringing versions up to date run through the same steps with a reason (`focal`, `rename`, `refresh`) and the photo's own original, which is never deleted by them.
+
+**Of two new names the newer one wins.** While the worker makes a photo's files, a new name is refused with `rename_waits` and nothing is saved. In every other state the run reads the name when it takes the photo. A photo without versions takes the new name at once, and the `reprocess` job with reason `slug` (`giveNewName`) makes its files again: it does nothing when every file already wears the name (`wearsItsName`), goes on as a Replace when the photo got a version in between, and is tried again while another run has the photo.
 
 ## Swatch cuts
 

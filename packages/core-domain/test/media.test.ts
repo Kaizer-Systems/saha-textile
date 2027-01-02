@@ -253,6 +253,8 @@ class FakeAssets implements MediaAssetRepository {
 		return [];
 	}
 	async dropKept() {}
+	/** What it is for: `second-name.test.ts`. */
+	async aboutToWrite() {}
 	async findById(id: string) {
 		return this.rows.get(id) ?? null;
 	}

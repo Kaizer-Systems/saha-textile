@@ -262,6 +262,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	brandStripLogo: async () => null,
 	processMediaAsset: h.use.processMediaAsset,
 	processMainPhoto: vi.fn(async (_deps: unknown, { assetId }: { assetId: string }) => `${assetId} is a main photo`),
+	giveNewName: vi.fn(async (_deps: unknown, { assetId }: { assetId: string }) => `${assetId} has its new name`),
 	replaceMediaAsset: vi.fn(async () => ({ status: 'replaced' })),
 	cutSwatch: h.use.cutSwatch,
 	dropUnusedCut: vi.fn(async () => 'dropped'),
@@ -346,6 +347,7 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'reprocess', { assetId: 'med_1' })).toBeNull();
 		// A product's first photo is marked by the run that makes the sizes only such a photo has.
 		expect(await run(all, 'reprocess', { assetId: 'med_1', reason: 'primary' })).toBe('med_1 is a main photo');
+		expect(await run(all, 'reprocess', { assetId: 'med_1', reason: 'slug' })).toBe('med_1 has its new name');
 		await run(all, 'cut', { assetId: 'med_cut' });
 		expect(h.use.processMediaAsset).toHaveBeenLastCalledWith(expect.anything(), {
 			assetId: 'med_cut',

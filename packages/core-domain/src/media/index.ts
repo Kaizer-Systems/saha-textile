@@ -10,6 +10,7 @@ export * from './stored-photo';
 export * from './process-asset';
 export * from './kept-files';
 export * from './replace-photo';
+export * from './new-name';
 export * from './delete-files';
 export * from './resolve-image';
 export * from './garbage-collection';

@@ -165,8 +165,9 @@ const runsAfter = (job: MediaJob): boolean =>
 	// A deletion under way has already asked which photos are still there; one of them may have been put back and
 	// deleted anew.
 	job.type === 'delete-media' ||
-	// A first photo's run that finds the photo taken only marks it; the run that has the photo asks for this one.
-	(job.type === 'reprocess' && (job.reason === 'versions' || job.reason === 'primary'));
+	// A first photo's run that finds the photo taken only marks it; the run that has the photo asks for this one. A new
+	// web file name may be saved when the run for the one before it has just written its last file.
+	(job.type === 'reprocess' && ['versions', 'primary', 'slug'].includes(job.reason));
 
 const keyOf = (job: MediaJob): string => {
 	const jobId = jobIdFor(job);

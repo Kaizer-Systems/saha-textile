@@ -13,6 +13,7 @@ import { type OneStepDeps, inOneStep } from '../ports/one-step';
 import { type DeleteFilesDeps, FILES_WAIT_MS, deleteFiles } from './delete-files';
 import { TRASH_DAYS } from './library';
 import { emailPicturesLeaving } from './email-pictures';
+import { keysThatGo } from './kept-files';
 import { isEmailPictureKey } from './storage-keys';
 
 /** What deleting for good needs; the API and the nightly worker both compose it. */
@@ -46,15 +47,19 @@ export type DeleteForeverResult =
 /** Every stored object of one file: its original, its picture sizes and its video files. */
 export function storedKeys(asset: MediaAsset): string[] {
 	// Email pictures are kept for good (R6-1): only Clean up › Email pictures deletes them.
-	return [
-		asset.originalStorageKey,
-		...asset.derivatives.map((row) => row.storageKey),
-		...asset.renditions.map((row) => row.storageKey),
-		asset.hlsPlaylistKey,
-		// Files kept after a Replace (decision 11), and a replacement still on its way in (S7).
-		...(asset.keptFiles ?? []).flatMap((row) => row.keys),
-		asset.replacing?.key,
-	].filter((key): key is string => !!key && !isEmailPictureKey(key));
+	return (
+		[
+			asset.originalStorageKey,
+			...asset.derivatives.map((row) => row.storageKey),
+			...asset.renditions.map((row) => row.storageKey),
+			asset.hlsPlaylistKey,
+			// A replacement still on its way in (S7).
+			asset.replacing?.key,
+		]
+			.filter((key): key is string => !!key && !isEmailPictureKey(key))
+			// Files kept after a Replace (decision 11), and those of a run that stopped.
+			.concat((asset.keptFiles ?? []).flatMap(keysThatGo))
+	);
 }
 
 /**

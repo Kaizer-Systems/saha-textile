@@ -11,6 +11,7 @@ import {
 	type TransactionContext,
 	WARM_AFTER_MS,
 	type WaitingMessage,
+	wearsItsName,
 } from '@saha-textile/core-domain';
 
 import { MEDIA_ASSET_REPOSITORY, MEDIA_JOB_QUEUE } from './tokens';
@@ -95,8 +96,8 @@ const rowOf = (job: FollowingMediaJob): WaitingMessage => {
  *
  * - the main photo's sizes: the run that makes them has marked the photo, so they aren't asked for again; while the
  *   first job still waits, the queue keeps one of them;
- * - a new web file name: the run that gives it to the files of a photo without versions makes its versions as well, so a
- *   photo that has some isn't asked for again;
+ * - a new web file name: a photo whose files all carry the name its record has isn't asked for again, and the worker asks
+ *   the same before it makes any (`giveNewName`);
  * - a cut that goes, and files that go: they have gone;
  * - an address the CDN has forgotten: it forgets it once more, and the next visitor is told the file is private;
  * - a page asked for after a switch: the queue keeps one job for each page and moment, and asking changes nothing.
@@ -172,7 +173,7 @@ export class WaitingMediaJobs implements FilesThatGo {
 	private async runOf(assetId: string, reason: 'primary' | 'slug'): Promise<MediaJob | null> {
 		const photo = await this.assets.findById(assetId);
 		if (!photo) return null;
-		const made = reason === 'primary' ? photo.servesAsPrimary : !!photo.versions?.length;
+		const made = reason === 'primary' ? photo.servesAsPrimary : wearsItsName(photo);
 		return made ? null : { type: 'reprocess', assetId, reason };
 	}
 }

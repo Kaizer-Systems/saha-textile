@@ -2,15 +2,16 @@ import type { ImageDerivative, MediaAsset, MediaProfile, MediaVersion, MediaWarn
 
 import { PHOTO_FORMATS } from '../catalog/media-files';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
-import type { ImageCodecPort, ImageProbe } from '../ports/image-codec.port';
+import type { ImageCodecPort, ImageProbe, RenderedImage } from '../ports/image-codec.port';
 import { ImageDecodeError } from '../ports/image-codec.port';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
-import type { OneStepDeps } from '../ports/one-step';
+import { inOneStep, type OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
+import { emailPicturesLeaving } from './email-pictures';
 import { deleteKeptDue, keptNow } from './kept-files';
 import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
@@ -53,6 +54,28 @@ export const canBeMadeAgain = (
 		width: asset.width ?? 0,
 		height: asset.height ?? 0,
 	});
+
+/**
+ * Writes one picture file. It stands on the photo's list of files to delete first (`aboutToWrite`), until the photo shows
+ * it: a worker may stop after any of them, and by the next try the photo may have another web file name.
+ */
+const writePicture = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	storageKey: string,
+	rendered: RenderedImage,
+	contentType: ImageDerivative['format'],
+): Promise<void> => {
+	const { bytes } = rendered;
+	await deps.assets.aboutToWrite(asset.id, { key: storageKey, bytes: bytes.byteLength }, deps.now().toISOString());
+	await deps.storage.upload({
+		key: storageKey,
+		body: bytes,
+		contentType,
+		visibility: asset.visibility,
+		cacheControl: IMMUTABLE_CACHE_CONTROL,
+	});
+};
 
 export type ProcessOutcome =
 	| { status: 'ready'; rendered: number; skipped: number }
@@ -152,13 +175,7 @@ export const processMediaAsset = async (
 				sha256: rendered.sha256,
 				format: planned.spec.format,
 			});
-			await deps.storage.upload({
-				key: storageKey,
-				body: rendered.bytes,
-				contentType: planned.spec.format,
-				visibility: asset.visibility,
-				cacheControl: IMMUTABLE_CACHE_CONTROL,
-			});
+			await writePicture(deps, asset, storageKey, rendered, planned.spec.format);
 			derivatives.push({
 				role: planned.role,
 				storageKey,
@@ -255,13 +272,7 @@ export const renderPhoto = async (
 	const write = async (key: (sha256: string) => string, spec: Parameters<ImageCodecPort['render']>[1]) => {
 		const rendered = await deps.codec.render(bytes, spec);
 		const storageKey = key(rendered.sha256);
-		await deps.storage.upload({
-			key: storageKey,
-			body: rendered.bytes,
-			contentType: spec.format,
-			visibility: asset.visibility,
-			cacheControl: IMMUTABLE_CACHE_CONTROL,
-		});
+		await writePicture(deps, asset, storageKey, rendered, spec.format);
 		await options.onFile?.();
 		return { storageKey, rendered };
 	};
@@ -464,7 +475,11 @@ const deleteListed = (deps: ProcessMediaAssetDeps, asset: MediaAsset, now: Date)
 		),
 	);
 
-/** Records a successful run and retires every object the new derivative set dropped. */
+/**
+ * Records a successful run and retires every object the new derivative set dropped. The list of files to delete is written
+ * as it was when the run took the photo: what this run wrote is the photo's own now. An email picture under a name the
+ * photo no longer has stays for emails already sent, and Clean up lists it from here on.
+ */
 const settle = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
@@ -480,13 +495,19 @@ const settle = async (
 	const now = deps.now();
 	const gone = keptNow(dropped, discardOriginal ? asset.originalStorageKey : null, now);
 
-	const stored = await deps.assets.change(asset.id, {
-		...made,
-		...(discardOriginal ? { originalStorageKey: null } : {}),
-		...(gone ? { keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
-		processing: { state: 'ready', error: null, processedAt: now.toISOString() },
+	const leaving = emailPicturesLeaving(asset, kept, 'replaced', now, null);
+
+	const stored = await inOneStep(deps, async () => {
+		const photo = await deps.assets.change(asset.id, {
+			...made,
+			...(discardOriginal ? { originalStorageKey: null } : {}),
+			keptFiles: [...(asset.keptFiles ?? []), ...(gone ? [gone] : [])],
+			processing: { state: 'ready', error: null, processedAt: now.toISOString() },
+		});
+		if (photo && leaving.length) await deps.emailPictures?.keep(leaving);
+		return photo;
 	});
-	if (gone && stored) await deleteListed(deps, stored, now);
+	if (stored) await deleteListed(deps, stored, now);
 	await runAgain(deps, asset, stored);
 	return outcome;
 };

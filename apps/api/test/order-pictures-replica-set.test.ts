@@ -79,6 +79,24 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 	const photos = new MongoMediaAssetRepository();
 	const stored = async (id: string) => (await new MongoAdminOrderRepository().findById(id)) as Order;
 	const addresses = (order: Order) => order.lines.map((line) => line.imageUrl);
+	/** The saree's photo, with its files under these names. */
+	const photo = (name: string) =>
+		MediaAsset.parse({
+			id: PHOTO,
+			kind: 'image',
+			purpose: 'product',
+			originalStorageKey: `originals/${PHOTO}.jpg`,
+			originalFormat: 'image/jpeg',
+			originalByteSize: 5,
+			width: 3000,
+			height: 4000,
+			slug: 'red-tant',
+			visibility: 'public',
+			status: 'live',
+			derivatives: files(name),
+			processing: { state: 'ready' },
+			uploadedBy: { type: 'admin', id: OWNER_ID },
+		});
 	/** Somebody replaces the photo: the same record, its files under new names. */
 	const replaced = () => photos.change(PHOTO, { derivatives: files('new') });
 
@@ -144,24 +162,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 			(name) => `${CDN}${name}`,
 		);
 		await MediaAssetModel.deleteMany({}).exec();
-		await photos.create(
-			MediaAsset.parse({
-				id: PHOTO,
-				kind: 'image',
-				purpose: 'product',
-				originalStorageKey: `originals/${PHOTO}.jpg`,
-				originalFormat: 'image/jpeg',
-				originalByteSize: 5,
-				width: 3000,
-				height: 4000,
-				slug: 'red-tant',
-				visibility: 'public',
-				status: 'live',
-				derivatives: files('old'),
-				processing: { state: 'ready' },
-				uploadedBy: { type: 'admin', id: OWNER_ID },
-			}),
-		);
+		await photos.create(photo('old'));
 	});
 	afterAll(() => shutDown(app));
 
@@ -291,20 +292,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 		await MediaAssetModel.deleteMany({}).exec();
 		expect(addresses(await detail(id))).toEqual([OLD]);
 
-		await photos.create(
-			MediaAsset.parse({
-				id: PHOTO,
-				kind: 'image',
-				purpose: 'product',
-				originalStorageKey: `originals/${PHOTO}.jpg`,
-				originalFormat: 'image/jpeg',
-				originalByteSize: 5,
-				width: 3000,
-				height: 4000,
-				derivatives: files('new'),
-				uploadedBy: { type: 'admin', id: OWNER_ID },
-			}),
-		);
+		await photos.create(photo('new'));
 		await OrderModel.updateOne({ _id: id }, { $set: { 'lines.0.imageAssetId': null } }).exec();
 		expect(addresses(await detail(id))).toEqual([OLD]);
 	});

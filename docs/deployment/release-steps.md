@@ -3,7 +3,7 @@ title: Release steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - apps/api/src/infra/cluster/release-lease.ts
@@ -164,7 +164,7 @@ These two steps keep a gift card's issue and a coupon's use to once per order.
 
 **One gift card per order line.** The key `sold_card_order_line` on `giftCards` is unique on order and line for live sold cards (neither blocked nor refunded). It is a guarded index (`packages/adapters-db-mongo/src/models/guarded-indexes.ts`): no schema declares it, so neither an API start nor the database index step can fail on old rows, and the index step never drops it. The step first lists every order line that already holds more than one live sold card. When there are none, it builds the key. When there are some, it names each line in its output, with the card the order keeps and the extra ones, and writes a warning row per line in Governance › Audit (`giftCard.issued_twice`, on the order). The release then goes on without the key. To clear a line, block the extra card in Customers › Gift cards (reason: issued twice) and reverse its sale journal. The next release builds the key. A second card that the serving release makes while the key is being built is reported the same way.
 
-**Coupon use counts.** The step reads every coupon's stored count and its use rows (one per order that used it) in one transaction, then reads them again two seconds later. Only a difference that holds across both reads counts, because the release still serving may have counted a use a moment before writing its row. Each correction is a conditional write, so a coupon used meanwhile is left for the next release. Each one writes a warning row in Governance › Audit (`coupon.count_corrected`, with the count before and after). The check reports any difference left and never stops the release.
+**Coupon use counts.** The step reads every coupon's stored count and its use rows (one per order that used it) in one transaction, then reads them again two seconds later. Only a difference that holds across both reads counts, because the release still serving may have counted a use a moment before writing its row. Each correction is a conditional write, so a coupon used meanwhile is left for the next release. Each one writes a warning row in Governance › Audit (`coupon.count_corrected`, with the count before and after) in the same transaction. The check reports any difference left and never stops the release.
 
 ### Refunds, invoices and orders under way
 

@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -99,7 +99,7 @@ The engine returns one of these refusals, shown to the shopper or to staff as th
 | `POST /admin/coupons/bulk-delete` | `coupon.destroy` | Delete; a used coupon is switched off and listed as refused (`used_on_orders`).                                                                                                                           |
 | `POST /admin/coupons/try`         | `coupon.index`   | Try an unsaved coupon on a real cart.                                                                                                                                                                     |
 
-A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
+A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). One that names a category or a tag somebody has deleted meanwhile is refused with `picked_category_not_found` or `product_tag_missing`. Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
 
 Coupons live in `coupons` and each use in `couponUses` (`held` while its order waits for payment). The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
 

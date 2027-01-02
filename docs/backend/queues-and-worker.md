@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -59,7 +59,7 @@ The worker draws one document at a time, in one Chromium that opens on the first
 
 The page and its PDF never go into the job. The API puts the page and its pictures under `saha-textile-documents:page:<job>`, which lasts as long as the API waits, and the worker deletes it when it begins to draw. The PDF waits under `saha-textile-documents:pdf:<job>` for two minutes at most, and the API deletes it once it is read. The job says which paper it is and how many table rows and letters its page has, and answers with the name of the PDF's key. Its id is random, so the keys can't be guessed from one another. When a key has ended before it is read, the document ends as `document_too_slow`.
 
-Until 31 December 2026 both were in the job, and 112 invoices made at once filled Redis. At its start a worker lets go of what an older release left there (`clearOldDocuments`): events older than two minutes and finished jobs past their time. Several workers can do it at once.
+In the job both would stay in Redis long after they were read, and about a hundred invoices made at once would fill it. At its start a worker lets go of what an older release left there (`clearOldDocuments`): events older than two minutes and finished jobs past their time. Several workers can do it at once.
 
 A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
 

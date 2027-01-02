@@ -150,6 +150,7 @@ function setup(options: Options = {}) {
 					} as never);
 		},
 		save: async () => undefined,
+		nameHome: async () => undefined,
 	};
 	let order = OrderSettings.parse({});
 	const orderRepo: OrderSettingsRepository = {

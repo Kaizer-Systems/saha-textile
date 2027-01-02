@@ -153,7 +153,11 @@ function setup(
 		read: async () => ({ settings: orderSettings, unreadable: [], reason: '' }),
 		save: async (s) => (orderSettings = { ...s, revision: s.revision + 1 }),
 	};
-	const shop: ShopDetailsRepository = { get: async () => ({ gstin: GSTIN }) as never, save: async () => undefined };
+	const shop: ShopDetailsRepository = {
+		get: async () => ({ gstin: GSTIN }) as never,
+		save: async () => undefined,
+		nameHome: async () => undefined,
+	};
 	const gateway: EInvoiceGateway = {
 		test: async () => {
 			if (options.testFails) throw new EDocUnavailableError('edoc_network');

@@ -80,6 +80,7 @@ const savePlaces = async (
 const shopWith = (details: Record<string, unknown> | null): ShopDetailsRepository => ({
 	get: async () => details as never,
 	save: async () => undefined,
+	nameHome: async () => undefined,
 });
 const company = {
 	findRegistrationByGstin: async () => null,

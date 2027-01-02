@@ -85,6 +85,7 @@ const shop: ShopDetailsRepository = {
 			pin: '700124',
 		}) as never,
 	save: async () => undefined,
+	nameHome: async () => undefined,
 };
 const company = (regState: string | null): CompanyRepository =>
 	({

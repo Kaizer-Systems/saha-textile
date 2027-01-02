@@ -26,10 +26,10 @@ const NEXT = {
 	...{ by: 'Anita Sen', at: '2026-12-31T10:40:00.000Z' },
 };
 const EARLIER = {
-	...{ id: 'old', names: ['Saha Textile Traders Private Limited', 'Saha Traders'], from: '2024-04-02' },
+	...{ id: 'old', names: ['Saha Textile Traders Private Limited', 'Saha Textile'], from: '2024-04-02' },
 	...{ to: '2025-08-14', next: false, by: 'Anita Sen', at: '2025-08-15T05:50:00.000Z' },
 };
-const FIRST = { ...EARLIER, id: 'first', names: ['Saha'], from: null, to: '2024-04-01', by: null };
+const FIRST = { ...EARLIER, id: 'first', names: ['Saha Textile Traders'], from: null, to: '2024-04-01', by: null };
 const profile = (updatedAt = '2026-12-31T10:40:00.000Z') =>
 	CompanyProfile.parse({
 		...{ kind: 'proprietorship', legalName: 'Saha Textile Private Limited', tradeName: 'Saha Textile' },
@@ -100,10 +100,10 @@ describe('the company’s names over time', () => {
 		expect(rows()).toEqual([
 			['Saha Textile LimitedNext name', '1 Apr 2027', '', 'Anita Sen 31 Dec 2026, 4:10 pm', ''],
 			[
-				...['Saha Textile Traders Private Limited · Saha Traders', '2 Apr 2024', '14 Aug 2025'],
+				...['Saha Textile Traders Private Limited · Saha Textile', '2 Apr 2024', '14 Aug 2025'],
 				...['Anita Sen 15 Aug 2025, 11:20 am', ''],
 			],
-			['Saha', '', '1 Apr 2024', '15 Aug 2025, 11:20 am', ''],
+			['Saha Textile Traders', '', '1 Apr 2024', '15 Aug 2025, 11:20 am', ''],
 		]);
 		// Only the one that hasn't begun can be taken back.
 		expect(el.querySelectorAll('#co_names a[title="Undo"]')).toHaveLength(1);

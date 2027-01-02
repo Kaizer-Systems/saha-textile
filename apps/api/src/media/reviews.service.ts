@@ -33,7 +33,6 @@ import {
 	type StoragePort,
 	type TransactionContext,
 	type TransactionManagerPort,
-	type WaitingMessage,
 	checkReviewPhotos,
 	discardReviewPhotos,
 	openReviewPhotos,

@@ -1,4 +1,5 @@
 import type { DocumentBlock, DocumentIssuer } from '@saha-textile/contracts';
+import { ourBlocks } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import type { DocumentData } from '../src/documents/document-data';
@@ -66,6 +67,32 @@ describe('a document’s own location on the page (§9b)', () => {
 		expect(unnamed).toContain('<div class="dz-seller"><div>12 Hari Ganga Basak Road</div>');
 		expect(unnamed).not.toContain('<b>');
 	});
+
+	it.each(['taxInvoice', 'deliveryChallan', 'supplementaryInvoice', 'stockOutNote'] as const)(
+		'names the supplier as registered, then the trade name that differs from it: %s, standard format',
+		(doc) => {
+			const shop = {
+				...ISSUER,
+				nameOnDocuments: 'trade',
+				legalName: 'K.R. Marketing',
+				tradeName: 'Saha Textile',
+			};
+			const paper = (issuer: DocumentIssuer) =>
+				documentHtml(
+					{ name: 'Standard', paper: 'a4', blocks: ourBlocks(doc) },
+					{ ...data(issuer), doc },
+					brand,
+					{},
+				);
+			expect(paper(shop as DocumentIssuer)).toContain(
+				'<div class="dz-seller"><b>K.R. Marketing</b><div>Saha Textile</div><div>12 Hari Ganga Basak Road</div>',
+			);
+			// The same name twice is one line.
+			expect(paper({ ...shop, tradeName: 'K.R. Marketing' } as DocumentIssuer)).toContain(
+				'<div class="dz-seller"><b>K.R. Marketing</b><div>12 Hari Ganga Basak Road</div>',
+			);
+		},
+	);
 
 	it('names the location’s own signatory under the signature, else the format’s', () => {
 		const signed = page([

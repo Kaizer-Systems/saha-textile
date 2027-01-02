@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
@@ -36,8 +36,8 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 
 const SAVED = { id: 'biz_new', legalName: 'Nandini Boutique LLP', roles: { customer: {} } } as unknown as Business;
 
-function setup() {
-	const gateway = { create: vi.fn(() => of(SAVED)), addAddress: vi.fn() };
+function setup(permissions: string[] = []) {
+	const gateway = { create: vi.fn((_body: unknown) => of(SAVED)), addAddress: vi.fn() };
 	const router = { navigate: vi.fn() };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
@@ -61,7 +61,7 @@ function setup() {
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },
-			{ provide: AuthStore, useValue: { permissions: () => [] } },
+			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
 		],
 	});
@@ -106,6 +106,57 @@ describe('the business form in a pop-up', () => {
 		const page = TestBed.createComponent(BusinessForm);
 		page.detectChanges();
 		expect((page.nativeElement as HTMLElement).querySelector('app-page-wrapper')).not.toBeNull();
+	});
+
+	it('says what was refused under its box and on its address’s card, until something is changed', async () => {
+		const { gateway, notifier } = setup(['business.settle']);
+		const fixture = TestBed.createComponent(BusinessForm);
+		fixture.componentRef.setInput('inPopup', true);
+		fixture.detectChanges();
+		const c = fixture.componentInstance;
+		c.form.patchValue({
+			legalName: 'Nandini Boutique LLP',
+			line: '9 Park St',
+			pin: '700016',
+			kind: 'unregistered',
+		});
+		c.form.controls.sellsToUs.setValue(true);
+		const address = {
+			...{
+				label: 'Shop',
+				fullName: 'Nandini Pal',
+				line1: '12 Market Road',
+				city: 'Kolkata',
+				state: 'West Bengal',
+			},
+			...{ countryCode: 'IN', postalCode: '110001', isDefault: false },
+			mobile: { countryCallingCode: '91', number: '9830012345' },
+		};
+		c.draftAddresses.set([{ id: 'draft_1', body: address }] as never);
+		const words = () => {
+			fixture.detectChanges();
+			const shown = (fixture.nativeElement as HTMLElement).querySelectorAll('.invalid-feedback');
+			return [...shown].map((at) => at.textContent?.trim());
+		};
+		const refuse = (...boxes: string[]) => {
+			const issues = boxes.map((path) => ({ path: path.split('.'), code: 'x', message: `No: ${path}` }));
+			gateway.create.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+			return c.save();
+		};
+		expect(words()).toEqual([]);
+		await refuse('customer.zoneId', 'setOff.mode');
+		expect(words()).toEqual(['No: customer.zoneId', 'No: setOff.mode']);
+		c.form.controls.notes.setValue('Opens at noon');
+		expect(words()).toEqual([]);
+		await refuse('addresses.0.line1', 'addresses.0.postalCode', 'addresses.0.mobile.number');
+		expect(words()).toEqual([
+			'cust_address_not_saved: addr_line1',
+			'cust_address_not_saved: addr_postal_pin',
+			'cust_address_not_saved: addr_mobile',
+		]);
+		expect(notifier.showError).toHaveBeenLastCalledWith('cust_address_not_saved');
+		c.draftAddresses.set([]);
+		expect(words()).toEqual([]);
 	});
 });
 

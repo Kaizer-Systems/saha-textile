@@ -109,6 +109,8 @@ export interface EDocSettingsView {
 	gstin: string | null;
 	settings: EDocSettings | null;
 	/** False without EDOC_KEYS_KEY: only the by-hand path can be used. */
+	/** The turnover above which e-invoices are asked for today and the first year that counts (RS-LIMITS, RS-YEARS). */
+	eInvoiceLimit: { limitINR: number; since: string } | null;
 	keysAvailable: boolean;
 }
 
@@ -181,15 +183,19 @@ export class EDocsService {
 		return (await this.eInvoiceDuty(day)).applies && (from === null || from <= day);
 	}
 
-	/** The settings as the page reads them, with Rule 138's general limit today from RS-GST (shown, never a setting). */
+	/** The settings as the page reads them, with two limits of today's law beside them (shown, never a setting): Rule
+	 * 138's general limit from RS-GST, and the turnover above which e-invoices are asked for. */
 	async view(): Promise<EDocSettingsView> {
 		const gstin = await this.gstin();
 		const settings = gstin ? await this.settingsFor(gstin) : null;
+		const today = istDay(new Date());
+		const { limitINR, since } = await this.eInvoiceDuty(today);
 		return {
 			gstin,
 			settings: settings
-				? { ...settings, eWayBillThresholdINR: await this.eWayBillLimit(istDay(new Date()), null, null) }
+				? { ...settings, eWayBillThresholdINR: await this.eWayBillLimit(today, null, null) }
 				: null,
+			eInvoiceLimit: limitINR === null || since === null ? null : { limitINR, since },
 			keysAvailable: this.keys.available,
 		};
 	}

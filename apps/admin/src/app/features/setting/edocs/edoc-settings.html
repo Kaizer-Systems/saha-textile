@@ -395,7 +395,11 @@
 						<h5>{{ 'edoc_what_applies' | transloco }}</h5>
 					</div>
 					<ul class="small mb-0 ps-3">
-						<li>{{ 'edoc_applies_einvoice' | transloco }}</li>
+						@let above = turnoverLimit();
+						<li id="edoc_applies_einvoice">
+							{{ (above ? 'edoc_applies_einvoice' : 'edoc_applies_einvoice_no_limit') | transloco: above
+							?? {} }}
+						</li>
 						<li>{{ 'edoc_applies_ewaybill' | transloco }}</li>
 					</ul>
 				</div>

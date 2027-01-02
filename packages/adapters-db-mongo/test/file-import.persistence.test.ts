@@ -38,6 +38,8 @@ import { hasMongoEnv, runPrefix } from './mongo-test-env';
  *
  *   MONGODB_URI=... RUN_DB_IT=1 pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/file-import.persistence.test.ts
  */
+const GB = 1024 ** 3;
+
 describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout: 240_000 }, () => {
 	const run = runPrefix('imp');
 	const imports = new MongoFileImportRepository();
@@ -157,6 +159,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 		private last: FileImport | null = null;
 		private ids = 0;
 		truth = new Map<string, MadeFile>();
+		/** The disk it is told of: never this machine's own, which may be short. */
+		disk = { totalBytes: 100 * GB, usedBytes: 20 * GB };
 
 		async file(): Promise<FileImport> {
 			const docs = await FileImportModel.find({ place: `parcels:${this.place}` })
@@ -215,7 +219,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 								}
 							: target[name],
 				}),
-				database: new MongoDatabaseRoom(),
+				database: { room: async () => this.disk },
 				works: [kind],
 				read: readLetters,
 				rest: async () => undefined,
@@ -377,6 +381,41 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 		expect(await world.goOn(worker)).toMatchObject({ state: 'undone', tidied: true });
 		expect(await things().countDocuments({ importId: id })).toBe(0);
 		expect(world.broken).toEqual([]);
+	});
+
+	it('waits while the database’s disk is short, writes nothing meanwhile, and goes on by itself', async () => {
+		const file = madeFile(19, 11);
+		const world = new World();
+		const worker = world.worker();
+		world.disk = { totalBytes: 100 * GB, usedBytes: 84 * GB };
+		await world.brought(file, worker);
+		for (let turn = 1; turn <= 3; turn += 1) {
+			await worker.engine.round(() => false);
+			expect(await world.file()).toMatchObject({
+				state: 'reading',
+				at: { row: 1 },
+				waiting: { for: 'room', times: turn },
+			});
+			world.now = new Date(world.now.getTime() + 61_000);
+		}
+		world.disk = { totalBytes: 100 * GB, usedBytes: 20 * GB };
+		const placing = await world.goOn(worker, 'placing');
+		expect(placing.waiting).toBeNull();
+		// Short again once rows stand: what they have really taken is counted from now on.
+		world.disk = { totalBytes: 100 * GB, usedBytes: 84 * GB };
+		await world.goOn(worker, 'bringing');
+		await worker.engine.round(() => false);
+		expect(await world.file()).toMatchObject({
+			state: 'bringing',
+			at: { row: 1 },
+			waiting: { for: 'room', times: 1 },
+		});
+		expect(await things().countDocuments({ importId: placing.id })).toBe(0);
+		world.disk = { totalBytes: 100 * GB, usedBytes: 20 * GB };
+		await world.goOn(worker);
+		expect(await world.seen()).toEqual(shown(file));
+		expect(world.broken).toEqual([]);
+		expect(world.faults).toEqual([]);
 	});
 
 	describe('the record', () => {

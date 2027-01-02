@@ -4,7 +4,6 @@ import {
 	disconnectMongo,
 	FileImportModel,
 	getMongoose,
-	MongoDatabaseRoom,
 	MongoFileImportRepository,
 	MongoFileImportRowRepository,
 	MongoTransactionManager,
@@ -110,7 +109,8 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 			{
 				...parts,
 				files: files as never,
-				database: new MongoDatabaseRoom(),
+				// A roomy disk, whatever this machine's own is.
+				database: { room: async () => ({ totalBytes: 1e11, usedBytes: 2e10 }) },
 				works: [madeKind({ written })],
 				onFault: (error) => faults.push(error),
 			},

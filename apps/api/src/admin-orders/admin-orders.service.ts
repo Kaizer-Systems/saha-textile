@@ -244,6 +244,13 @@ const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'pla
 const stillToSend = (order: Order, parcels: Pick<ParcelProgress, 'canAddParcel'>): boolean =>
 	STILL_HERE.includes(order.status) || parcels.canAddParcel;
 
+/** What the pieces a stock-out note left out come to among the order's goods: they never travel, so need no e-way bill. */
+const goodsLeftOut = (lines: Order['lines']): number =>
+	lines.reduce(
+		(sum, line) => sum + line.lineTotalINR - (shrinkLine(line, line.quantity - leftOutOf(line))?.lineTotalINR ?? 0),
+		0,
+	);
+
 /** The status machine's view of an order. */
 export function machineOrder(
 	order: Order,
@@ -270,7 +277,7 @@ export function machineOrder(
 		placeable: isPlaceable(order.paymentStatus),
 		hasEInvoice: facts.irnMissing === undefined ? !!order.eInvoice : !facts.irnMissing,
 		hasEWayBill: !!order.eWayBill,
-		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
+		goodsINR: round2((order.balance?.goodsINR ?? order.subtotalINR) - goodsLeftOut(order.lines)),
 		packListIncomplete: packListIncomplete(order),
 		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
 		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,

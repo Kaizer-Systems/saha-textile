@@ -12,7 +12,7 @@ import {
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AdminOrdersService, refuseOutside } from '../src/admin-orders/admin-orders.service';
+import { AdminOrdersService, machineOrder, refuseOutside } from '../src/admin-orders/admin-orders.service';
 import { dateRulesOver } from './date-rules-memory';
 
 /**
@@ -490,6 +490,17 @@ describe('a parcel leaving', () => {
 		expect(made.shipments.map((each) => each.pieces)).toEqual([[{ lineId: 'a', quantity: 1 }]]);
 		// Nothing is sold as it leaves: the good piece was sold on its invoice, and the other one stays here.
 		expect(sell.mock.calls.map(([, lines]) => lines)).toEqual([[]]);
+	});
+
+	it('is measured against the e-way bill limit by the pieces that go, without those left out', () => {
+		const order = makeOrder({}, [
+			line('a', 3, { leftOut: LEFT_OUT }),
+			line('b', 1, { leftOut: LEFT_OUT }),
+			line('c'),
+		]);
+		expect(order.balance?.goodsINR).toBe(5_000);
+		expect(machineOrder(order).goodsINR).toBe(3_000);
+		expect(machineOrder({ ...order, balance: undefined }).goodsINR).toBe(3_000);
 	});
 
 	it('of a whole-rupee order asks an extra delivery charge in whole rupees', async () => {

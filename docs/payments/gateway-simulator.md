@@ -3,7 +3,7 @@ title: Gateway simulator
 description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on the local machine. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: gateway simulator CCAvenue PayPal Gmail mailbox Contact Us test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
 source_of_truth:
     - packages/gateway-simulator
@@ -83,14 +83,14 @@ node --import "file:///…/packages/gateway-simulator/src/preload.ts?to=http://1
 ```
 
 - The address after `to=` is the simulator's; without it the default `http://127.0.0.1:4734` is used. It must be plain http on the local machine.
-- The first line the API prints is `Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at …`.
+- The first line the API prints is `Gateway redirect (test only): PayPal, CCAvenue and Gmail hosts go to the simulator at …`.
 - It refuses to start on a deployment (`DEPLOY_ENV` other than `local`), as a second guard: no image holds the package, and the API's production start is `node dist/main.js` with no preload.
 - Other preloads (a test stack's clock and storage stand-ins, `--require`) load beside it.
 
 What it changes inside that process, and nothing else:
 
-- **Node's `http` and `https` agents** (PayPal's server SDK talks through axios on them): a connection to a PayPal or CCAvenue host is a plain TCP connection to the simulator. The request is unchanged, its `Host` header, headers, body and time-outs included; only the TLS layer is left out, and only here.
-- **`fetch`** (the adapters' own REST calls, CCAvenue's merchant API): a PayPal or CCAvenue URL is fetched from the simulator at the same path, with the same method, headers, body, time-out signal and redirect rule; the gateway's host travels in `x-forwarded-host`.
+- **Node's `http` and `https` agents** (PayPal's server SDK talks through axios on them): a connection to a PayPal, CCAvenue, Gmail or Google token host is a plain TCP connection to the simulator. The request is unchanged, its `Host` header, headers, body and time-outs included; only the TLS layer is left out, and only here.
+- **`fetch`** (the adapters' own REST calls, CCAvenue's merchant API, Gmail): a URL on one of those hosts is fetched from the simulator at the same path, with the same method, headers, body, time-out signal and redirect rule; the host asked for travels in `x-forwarded-host`.
 
 The simulator answers on the gateways' terms: links it hands out to a call that came through the redirect are on the gateways' own hosts (PayPal's payer page `https://www.sandbox.paypal.com/checkoutnow?token=…`, CCAvenue's payment-request link on `https://test.ccavenue.com`), as the gateways give them. A call made to the simulator's own address gets links on that address.
 
@@ -203,6 +203,6 @@ For the race between two API copies' Contact Us rounds (`e2e/two-copies/contact-
 
 ## In end-to-end tests and local stacks
 
-- **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 (`E2E_GATEWAY_SIMULATOR_PORT` names another port) and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts` and `e2e/pay-at-gateway.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs.
+- **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 (`E2E_GATEWAY_SIMULATOR_PORT` names another port) and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts` and `e2e/pay-at-gateway.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs. With `--two-copies`, the races between two API copies (`e2e/two-copies`) run with both copies on the simulator as well.
 - **A spec that pays**: route the shopper's browser context with `routeGatewaysToSimulator` before Pay (`shopperBrowser` in `e2e/test-gateway.ts` does it), then press the simulator's button or plan the ending first. `POST /simulator/reset` between specs keeps them apart.
 - **A stack started by hand**: start the simulator on a free port with `--api` naming the stack's API. When the stack runs under a clock preload and payment requests run over days, load the same preload into the simulator, so its days match the API's: `node --require <clock-preload> packages/gateway-simulator/src/cli.ts …`. Start the API with the printed settings and `--import` of the preload beside its other preloads, and route each browser context in Playwright, with `origins` when the API is plain http. Payout files come from the payout route.

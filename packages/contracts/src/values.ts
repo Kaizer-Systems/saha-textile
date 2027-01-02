@@ -65,6 +65,13 @@ export const BUNDLE_CATEGORY_MAX = 50;
 /** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
 export const NOTIFICATION_PLAN_PERIODS = ['day', 'week', 'month'] as const;
 
+/** When a message of Settings › Notifications was saved last: the newest of its channel rows; null when it has none. */
+export const messageSavedAt = (rows: readonly ({ updatedAt?: string } | null)[]): string | null =>
+	rows
+		.map((row) => row?.updatedAt ?? '')
+		.sort()
+		.at(-1) || null;
+
 /** A bank's own monthly invoice for its charges is kept under its account's ledger, in place of a payment method's row. */
 const BANK_INVOICE = 'bank:';
 export const bankInvoiceOf = (ledgerId: string): string => `${BANK_INVOICE}${ledgerId}`;

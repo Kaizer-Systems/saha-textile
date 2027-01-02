@@ -253,8 +253,14 @@ export type FileImportParts = z.infer<typeof FileImportParts>;
 export const FileImportColumns = z.object({ columns: z.record(z.string().max(40), z.number().int().nonnegative()) });
 export type FileImportColumns = z.infer<typeof FileImportColumns>;
 
-/** What a person says to one row; each kind says which answers fit. */
-export const FileImportAnswer = z.object({ says: FileImportAnswered.shape.says });
+/**
+ * What a person says to one row; each kind says which answers fit. `expectedUpdatedAt` is when the answer they saw there was
+ * given, null where they saw none: one that somebody else gave since is never written over.
+ */
+export const FileImportAnswer = z.object({
+	says: FileImportAnswered.shape.says,
+	expectedUpdatedAt: FileImportAnswered.shape.at.nullable(),
+});
 export type FileImportAnswer = z.infer<typeof FileImportAnswer>;
 
 /** "Bring in", for the choices the person looked at. */

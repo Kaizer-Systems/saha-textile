@@ -1,6 +1,6 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { localized } from './catalog-locale';
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
@@ -11,7 +11,8 @@ import {
 	toPublicQuestion,
 	type AdminQuestionListQuery,
 	type AdminQuestionListResponse,
-	type FaqEntry,
+	FaqEntry,
+	type FaqUpdate,
 } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
@@ -22,11 +23,13 @@ import {
 	type ProductRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
 import {
 	AUDIT_LOG_REPOSITORY,
 	FAQ_REPOSITORY,
@@ -36,6 +39,13 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
+
+const emailOf = ({ id }: Pick<ProductQuestion, 'id'>): WaitingMessage => ({
+	id: `question_answer:${id}`,
+	kind: 'question_answer',
+	recordId: id,
+	about: {},
+});
 
 @Injectable()
 export class ContentService {
@@ -53,7 +63,11 @@ export class ContentService {
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
-	) {}
+		/** The answer's email, written down with the answer. Not optional where the app wires it. */
+		@Inject(WaitingMessages) private readonly waiting: WaitingMessages | null = null,
+	) {
+		waiting?.onSend('question_answer', (message) => this.emailLate(message));
+	}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
 		if (!this.faqs) return [];
@@ -75,36 +89,56 @@ export class ContentService {
 		return { items, total: items.length, page: 1, pageSize: items.length };
 	}
 
-	/**
-	 * Adds an entry or changes one, with its line in the edit log. `held` is the signed-in person's permissions when a
-	 * person is saving (the route passes them): an entry that is not stored yet needs Add FAQs, a stored one needs Edit
-	 * FAQs. A caller that is not a person (a script) passes none and is not asked.
-	 */
-	async saveFaq(entry: FaqEntry, actorUserId: string | null, held?: readonly string[]) {
+	/** Adds an entry, once for one opening of its form. */
+	async addFaq(entry: FaqEntry, actorUserId: string | null): Promise<FaqEntry> {
+		const { faqs } = this;
+		if (!faqs) throw new NotFoundException('FAQ is unavailable');
+		return addingOnce(
+			this.transactions,
+			'faqEntry',
+			(context) => this.keepFaq(faqs, entry, [], actorUserId, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** Saves an entry over the copy it was made from: an older one is refused. */
+	async saveFaq(
+		id: string,
+		{ expectedUpdatedAt, ...write }: FaqUpdate,
+		actorUserId: string | null,
+	): Promise<FaqEntry> {
 		const { faqs } = this;
 		if (!faqs) throw new NotFoundException('FAQ is unavailable');
 		return this.transactions.withTransaction(async (context) => {
-			const stored = await faqs.findById(entry.id);
-			if (held) {
-				const needs = stored ? 'faq.edit' : 'faq.create';
-				if (!held.includes(needs)) throw new ForbiddenException('Insufficient permissions');
-			}
-			const { categoryIds } = entry;
-			const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
-			// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One
-			// the entry comes to name, or the only one it had, is asked for again.
-			const saved = await this.picked.holding(
-				faqCategories(entry),
-				(gone) =>
-					newlyNamed(stored?.categoryIds ?? [], gone).length || !left(gone).length
-						? pickedCategoryGone('categoryIds')
-						: null,
-				(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
-			);
-			const { scope, status } = saved;
-			await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope, status }, context);
-			return saved;
+			const stored = await faqs.findById(id);
+			if (!stored) throw new NotFoundException(codedRefusal('question_not_found', 'FAQ entry not found', 'id'));
+			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt ?? null);
+			const displayOrder = write.displayOrder ?? stored.displayOrder;
+			const next = FaqEntry.parse({ ...stored, ...write, displayOrder });
+			return this.keepFaq(faqs, next, stored.categoryIds, actorUserId, context);
 		});
+	}
+
+	/** Writes an entry with its line in the edit log, in the caller's step. `had` is the categories it named before. */
+	private async keepFaq(
+		faqs: FaqRepository,
+		entry: FaqEntry,
+		had: readonly string[],
+		actorUserId: string | null,
+		context: TransactionContext,
+	): Promise<FaqEntry> {
+		const { categoryIds } = entry;
+		const left = (gone: readonly string[]) => categoryIds.filter((id) => !gone.includes(id));
+		// A category deleted before categories were held falls out of the entry here: the form no longer shows it. One
+		// the entry comes to name, or the only one it had, is asked for again.
+		const saved = await this.picked.holding(
+			faqCategories(entry),
+			(gone) => (newlyNamed(had, gone).length || !left(gone).length ? pickedCategoryGone('categoryIds') : null),
+			(gone) => faqs.save(gone.length ? { ...entry, categoryIds: left(gone) } : entry),
+		);
+		const { scope, status } = saved;
+		await this.record(actorUserId, 'catalog.faq.save', saved.id, { scope, status }, context);
+		return saved;
 	}
 
 	async removeFaq(id: string, actorUserId: string | null): Promise<void> {
@@ -233,38 +267,59 @@ export class ContentService {
 				throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
 			const { id, productId } = answered;
 			await this.record(actorUserId, 'catalog.question.answer', id, { productId }, context);
-			return { saved: answered, firstAnswer: before?.status !== 'answered' };
+			const firstAnswer = before?.status !== 'answered';
+			if (firstAnswer) await this.waiting?.keep(emailOf(answered), context);
+			return { saved: answered, firstAnswer };
 		});
-		let emailStatus: 'sent' | 'not_sent' = 'not_sent';
-		if (this.notifications && firstAnswer) {
-			try {
-				// A product deleted since the question was asked has no page to read the answer on, so no email goes.
-				const product = await this.products.findById(saved.productId, 'admin');
-				if (product) {
-					await this.notifications.send({
-						channel: 'email',
-						category: 'transactional',
-						templateKey: 'product_question_answered',
-						destination: saved.askerEmail,
-						userId: saved.userId ?? undefined,
-						idempotencyKey: `question-answer:${saved.id}`,
-						// What the template reads. Copied values, kept as issued on purpose: the product's name (in
-						// English, as the email's own words are), the question as asked and the page's address at the
-						// answer; a later rename never changes an email already sent. The asker's language is not kept,
-						// so the page opens in English, where the shop's language switch is.
-						variables: {
-							product_name: product.title.en,
-							question: saved.question,
-							product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
-						},
-					});
-					emailStatus = 'sent';
-				}
-			} catch {
-				emailStatus = 'not_sent';
-			}
+		return {
+			id: saved.id,
+			status: saved.status,
+			emailStatus: firstAnswer ? await this.emailNow(saved) : ('not_sent' as const),
+		};
+	}
+
+	/** The email right after the answer. The answer stands whatever happens here; a fault of our own leaves it to the round. */
+	private async emailNow(question: ProductQuestion): Promise<'sent' | 'not_sent'> {
+		try {
+			const outcome = await this.email(question);
+			if (outcome !== 'held') await this.waiting?.done(emailOf(question).id);
+			return outcome === 'no_page' ? 'not_sent' : 'sent';
+		} catch {
+			return 'not_sent';
 		}
-		return { id: saved.id, status: saved.status, emailStatus };
+	}
+
+	/** An email a stopped server left behind. Nothing goes once the question was hidden or deleted. */
+	private async emailLate({ recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const question = await this.questions?.findById(recordId);
+		if (question?.status !== 'answered') return 'done';
+		return (await this.email(question)) === 'held' ? 'held' : 'done';
+	}
+
+	/** One email per question, whichever copy sends it. */
+	private async email(question: ProductQuestion): Promise<'sent' | 'held' | 'no_page'> {
+		const { notifications } = this;
+		// A product deleted since the question was asked has no page to read the answer on, so no email goes.
+		const product = notifications && (await this.products.findById(question.productId, 'admin'));
+		if (!product) return 'no_page';
+		const { status } = await notifications.send({
+			channel: 'email',
+			category: 'transactional',
+			templateKey: 'product_question_answered',
+			destination: question.askerEmail,
+			userId: question.userId ?? undefined,
+			idempotencyKey: `question-answer:${question.id}`,
+			// What the template reads. Copied values, kept as issued on purpose: the product's name (in English, as the
+			// email's own words are), the question as asked and the page's address at the answer; a later rename never
+			// changes an email already sent. The asker's language is not kept, so the page opens in English, where the
+			// shop's language switch is.
+			variables: {
+				product_name: product.title.en,
+				question: question.question,
+				product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
+			},
+		});
+		return status === 'queued' ? 'held' : 'sent';
 	}
 
 	private async record(

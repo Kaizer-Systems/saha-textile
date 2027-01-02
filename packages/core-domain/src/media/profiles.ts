@@ -191,6 +191,10 @@ export const versionIdOf = (profileKey: string, fill: MediaFill): MediaVersionId
 	`${profileKey}.${fill}` as MediaVersionId;
 
 /** The storage folder a version's new files go under: `hero-21x9-crop` (R4-1). */
+/** Every version of a photo as waiting for the worker again; the pictures it has stay shown until the new ones are there. */
+export const toBeMade = (asset: Pick<MediaAsset, 'versions'>): MediaVersion[] =>
+	(asset.versions ?? []).map((version) => ({ ...version, state: 'making', error: null }));
+
 export const versionFolder = (versionId: string): string => versionId.replace(/[._]/g, '-');
 
 /** True when a photo already has the profile's shape, within the 5% the rest of the pipeline uses. */

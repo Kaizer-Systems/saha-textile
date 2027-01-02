@@ -37,11 +37,13 @@ import type {
 	MailboxRight,
 	MailboxSettings,
 	MailboxSignature,
+	MailboxSignatureWrite,
 	MailboxVacation,
+	MailboxVacationWrite,
 	SavedReply,
 	SavedReplyCreate,
 	SavedReplyList,
-	SavedReplyWrite,
+	SavedReplyUpdate,
 } from '@saha-textile/contracts';
 
 /** What Settings › Mailboxes reads in one call. */
@@ -252,18 +254,16 @@ export class MailboxGateway {
 		});
 	}
 
-	saveVacation(mailboxId: string, body: MailboxVacation): Observable<MailboxVacation> {
+	saveVacation(mailboxId: string, body: MailboxVacationWrite): Observable<MailboxVacation> {
 		return this.http.put<MailboxVacation>(this.inbox(`/${this.id(mailboxId)}/settings/vacation`), body, {
 			context: quiet(),
 		});
 	}
 
-	saveSignature(mailboxId: string, html: string): Observable<MailboxSignature> {
-		return this.http.put<MailboxSignature>(
-			this.inbox(`/${this.id(mailboxId)}/settings/signature`),
-			{ html },
-			{ context: quiet() },
-		);
+	saveSignature(mailboxId: string, body: MailboxSignatureWrite): Observable<MailboxSignature> {
+		return this.http.put<MailboxSignature>(this.inbox(`/${this.id(mailboxId)}/settings/signature`), body, {
+			context: quiet(),
+		});
 	}
 
 	/** Saved replies (C3): this mailbox's shared ones, then the signed-in person's own. */
@@ -277,7 +277,7 @@ export class MailboxGateway {
 		});
 	}
 
-	updateSavedReply(mailboxId: string, replyId: string, body: SavedReplyWrite): Observable<SavedReply> {
+	updateSavedReply(mailboxId: string, replyId: string, body: SavedReplyUpdate): Observable<SavedReply> {
 		return this.http.patch<SavedReply>(
 			this.inbox(`/${this.id(mailboxId)}/saved-replies/${this.id(replyId)}`),
 			body,

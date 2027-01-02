@@ -99,10 +99,10 @@ export class FileImportsController {
 	answer(
 		@Param('id') id: string,
 		@Param('row', ParseIntPipe) row: number,
-		@Body(new ZodValidationPipe(FileImportAnswer)) { says }: FileImportAnswer,
+		@Body(new ZodValidationPipe(FileImportAnswer)) given: FileImportAnswer,
 		@Principal() principal: AuthenticatedPrincipal,
 	) {
-		return this.files.answer(id, row, says, principal);
+		return this.files.answer(id, row, given, principal);
 	}
 
 	@AtPlace('fileImport', 'act')

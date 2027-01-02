@@ -7,14 +7,16 @@ import {
 	checkIngest,
 	checkReviewPhotos,
 	derivativeStorageKey,
+	COLLECT_TOGETHER,
 	discardReviewPhotos,
 	originalStorageKey,
 	planDerivatives,
 	processMediaAsset,
-	publishReviewPhotos,
+	openReviewPhotos,
 	refreshYouTubeFeed,
 	resolveImage,
 	runMediaGarbageCollection,
+	showReviewPhotos,
 	staleRolesOf,
 	type ImageCodecPort,
 	type MediaAssetChange,
@@ -396,6 +398,48 @@ describe('runMediaGarbageCollection paging', () => {
 		expect(assets.rows.size).toBe(0);
 	});
 
+	it('saves each twenty with their line: a run that stops has one for all it did, and the next goes on', async () => {
+		const assets = new FakeAssets([
+			...many('a', 30, {}),
+			...many('o', 25, { deletedAt: '2026-09-01T00:00:00.000Z' }),
+		]);
+		const log = audit();
+		const was = { steps: 0, endsAt: 2 };
+		const transactions = {
+			withTransaction: async <T>(work: (context: never) => Promise<T>) => {
+				const [rows, lines] = [new Map(assets.rows), log.entries.length];
+				const done = await work({} as never);
+				was.steps += 1;
+				if (was.steps !== was.endsAt) return done;
+				// The process ends before this step is saved.
+				assets.rows.clear();
+				for (const [id, row] of rows) assets.rows.set(id, row);
+				log.entries.length = lines;
+				throw new Error('stopped');
+			},
+		};
+		const run = () =>
+			runMediaGarbageCollection({ ...deps(assets), audit: log.port, transactions }, { dryRun: false });
+		const counted = (what: 'softDeleted' | 'hardDeleted') =>
+			log.entries.reduce((sum, entry) => sum + Number(entry.metadata?.[what]), 0);
+		const gone = () => [...assets.rows.values()].filter((row) => row.deletedAt === now().toISOString()).length;
+		await expect(run()).rejects.toThrow('stopped');
+		expect([counted('softDeleted'), gone(), assets.rows.size]).toEqual([COLLECT_TOGETHER, COLLECT_TOGETHER, 55]);
+		const report = await run();
+		expect([report.softDeleted.length, report.hardDeleted.length]).toEqual([10, 25]);
+		expect([counted('softDeleted'), gone(), assets.rows.size]).toEqual([30, 30, 30]);
+		const named = log.entries.flatMap((entry) => entry.metadata?.['hardDeletedIds'] as string[]);
+		expect([named.length, new Set(named).size]).toEqual([25, 25]);
+	});
+
+	it('leaves one line also when it finds nothing', async () => {
+		const log = audit();
+		await runMediaGarbageCollection({ ...deps(new FakeAssets([])), audit: log.port }, { dryRun: false });
+		expect(log.entries.map((entry) => entry.metadata)).toEqual([
+			{ dryRun: false, softDeleted: 0, restored: 0, hardDeleted: 0, hardDeletedIds: [] },
+		]);
+	});
+
 	it('stops when a full page holds only what it already handled', async () => {
 		const assets = new FakeAssets(many('r', 200, { deletedAt: '2026-09-01T00:00:00.000Z' }));
 		for (const id of assets.rows.keys()) assets.references.set(id, 1);
@@ -437,7 +481,7 @@ describe('runMediaGarbageCollection paging', () => {
 		expect(jobs.jobs).toEqual([
 			{
 				type: 'delete-objects',
-				keys: ['media/med_1/old.webp', 'media/med_1/original.jpg'],
+				keys: ['media/med_1/original.jpg', 'media/med_1/old.webp'],
 				urls: ['https://cdn.test/media/med_1/old.webp'],
 			},
 			{ type: 'delete-objects', keys: ['media/private/a.webp'], urls: [] },
@@ -506,6 +550,33 @@ describe('processMediaAsset edges', () => {
 				urls: ['https://cdn.test/media/med_1/old.webp'],
 			},
 		]);
+	});
+
+	it('lists a file it drops on the photo until its deletion is asked for: with the queue away none is left behind', async () => {
+		const away = { jobs: [], port: { enqueue: async () => Promise.reject(new Error('Redis is away')) } };
+		const listed = { bytes: expect.any(Number), deleteAfter: now().toISOString(), reason: 'removed' };
+		const dropped = await run(asset({ derivatives: [derivative()] }), jpeg, away);
+		expect(await dropped.outcome).toMatchObject({ status: 'ready' });
+		expect(dropped.assets.rows.get('med_1')).toMatchObject({
+			processing: { state: 'ready' },
+			keptFiles: [{ ...listed, keys: ['media/med_1/old.webp'] }],
+		});
+
+		const assets = new FakeAssets([asset()]);
+		const warn = vi.fn();
+		const tooSmall = codec({ ...jpeg, width: 400, height: 500 });
+		await processMediaAsset(
+			{ assets, roles, storage: storage().port, codec: tooSmall, queue: away.port, now, warn },
+			{ assetId: 'med_1', reprocess: false },
+		);
+		expect(assets.rows.get('med_1')).toMatchObject({
+			originalStorageKey: null,
+			processing: { state: 'failed', error: 'below_minimum' },
+			keptFiles: [{ ...listed, keys: ['media/med_1/original.jpg'] }],
+		});
+		expect(warn).toHaveBeenCalledWith(
+			'Photo med_1: files it no longer needs wait for the daily sweep (Error: Redis is away)',
+		);
 	});
 
 	it('retires dropped files without URLs for a private asset', async () => {
@@ -590,14 +661,18 @@ describe('review photos', () => {
 		expect((await check([photo({ uploadedBy: null })], ['p1'])).refusal).toBe('not_owned');
 	});
 
-	it('publishes a private review photo and leaves others alone', async () => {
+	it('opens a private review photo’s files, then shows it, and leaves others alone', async () => {
 		const assets = new FakeAssets([
 			photo(),
 			photo({ id: 'p2', visibility: 'public' }),
 			photo({ id: 'p3', purpose: 'product' }),
 		]);
 		const port = { ...storage().port, setVisibility: vi.fn(async () => {}) };
-		await publishReviewPhotos({ assets, storage: port, queue: queue().port }, ['p1', 'p2', 'p3']);
+		const opened = await openReviewPhotos({ assets, storage: port }, ['p1', 'p2', 'p3']);
+		expect(opened).toEqual(['p1']);
+		// Its record follows in the step of the decision; until then no page names the files.
+		expect(assets.rows.get('p1')?.visibility).toBe('private');
+		await showReviewPhotos({ assets }, opened);
 		expect(port.setVisibility).toHaveBeenCalledTimes(1);
 		expect(port.setVisibility).toHaveBeenCalledWith('media/med_1/old.webp', 'public');
 		expect(assets.rows.get('p1')).toMatchObject({ visibility: 'public', status: 'live' });
@@ -691,7 +766,7 @@ describe('refreshYouTubeFeed', () => {
 	it('resolves the channel once and stores the 24 newest videos and 12 newest Shorts', async () => {
 		const { settings, youtube, set } = build(null, { channelId: 'UC1', uploadsPlaylistId: 'UU1' });
 		expect(await refreshYouTubeFeed({ settings, youtube, now })).toEqual({ videos: 24, shorts: 12 });
-		expect(set).toHaveBeenNthCalledWith(1, 'youtube', expect.objectContaining({ uploadsPlaylistId: 'UU1' }));
+		expect(set.mock.calls[0]).toMatchObject(['youtube', { uploadsPlaylistId: 'UU1' }, undefined]);
 		const feed = (set.mock.calls[1] as unknown as [string, Feed])[1];
 		expect(feed.videos).toHaveLength(24);
 		expect(feed.shorts).toHaveLength(12);
@@ -702,6 +777,37 @@ describe('refreshYouTubeFeed', () => {
 		expect(feed.videos[0]?.videoId).toBe(upload(47).videoId);
 		expect(feed.fetchedAt).toBe('2026-11-02T00:00:00.000Z');
 		expect(feed).toMatchObject({ lastAttemptAt: '2026-11-02T00:00:00.000Z', lastError: null, retiredPosters: [] });
+	});
+
+	it('keeps what somebody saved on the YouTube page while YouTube answered, another channel above all', async () => {
+		const channel = { channelId: 'UC1', uploadsPlaylistId: 'UU1' };
+		const first = {
+			channelHandle: '@a',
+			channelId: null,
+			uploadsPlaylistId: null,
+			displayCount: 8,
+			railPlacements: [],
+		};
+		for (const [saved, set] of [
+			[
+				{ ...first, displayCount: 4 },
+				{ ...first, displayCount: 4, ...channel },
+			],
+			[{ ...first, channelHandle: '@b' }, null],
+		]) {
+			const shop = build(first, null);
+			let now_ = first as unknown;
+			shop.settings.get = (async (key: string) => (key === 'youtube' ? now_ : null)) as never;
+			vi.mocked(shop.youtube.resolveChannel).mockImplementation(async () => {
+				now_ = saved;
+				return channel as never;
+			});
+			await refreshYouTubeFeed({ settings: shop.settings, youtube: shop.youtube, now });
+			const written = (shop.set.mock.calls as unknown as [string, unknown][]).filter(
+				([key]) => key === 'youtube',
+			);
+			expect(written.map(([, value]) => value)).toEqual(set ? [set] : []);
+		}
 	});
 
 	it('reuses a saved playlist and reads one page of uploads', async () => {

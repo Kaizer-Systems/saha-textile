@@ -62,6 +62,8 @@ export interface CreateCustomerInput {
 }
 
 export interface UpdateCustomerInput {
+	/** `updatedAt` of the customer the form was filled from: a save over somebody else's newer one is refused. */
+	expectedUpdatedAt: string | null;
 	displayName?: string;
 	email?: string;
 	phone?: string;

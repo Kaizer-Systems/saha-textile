@@ -73,6 +73,8 @@ Any difference stops the import, and nothing of it counts. There is no way round
 
 The record holds two sums. `sums` is the file's own, as it was read; a row that has to be answered, or has no amount, is nil in it. `answered` is what people's answers change: for each answered row what it comes in with (`comesIn`), less what was read from it. Both together are what comes in. `answered` is written in the same step as the answer, from the row as it stood before, so an answer that is changed or typed again as the file has it is never counted twice. Show both to the person before **Bring in**.
 
+An answer names the one it was made from: `expectedUpdatedAt` is when the answer that the person saw on that row was given, or null where they saw none. When another one stands there by then, the answer is refused with `import_changed` and nothing is written. The same answer sent again changes nothing, so a press that is repeated after its reply was lost does no harm.
+
 ## Nobody else waits for it
 
 - A batch is to take about a quarter of a second (`import-pace.ts`). It grows from 20 rows up to 1,000 while it is quicker, shrinks at once when it is slower, and never holds more than 2 MB of the file and one row.

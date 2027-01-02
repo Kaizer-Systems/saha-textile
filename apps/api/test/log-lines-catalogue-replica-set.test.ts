@@ -33,6 +33,7 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A product's save, its copy, its going live, off the shop and out of the catalogue, a set, a category, a tag, an old
@@ -218,7 +219,7 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 			updateProductsHsn: true,
 		});
 		const { line } = await oneWithItsLine('catalog.category.save', () =>
-			service(app, TaxonomyService).saveCategory('cat_acc_sarees', body, OWNER_ID),
+			saveCategoryForm(service(app, TaxonomyService), 'cat_acc_sarees', body),
 		);
 		expect((await product(tant.productId)).hsnCode).toBe('520851');
 		expect(line).toMatchObject({
@@ -298,13 +299,19 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 			statusCode: 301,
 			targetPath: '/product/acc-tant',
 			reason: 'manual',
+			expectedUpdatedAt: null,
 		});
 		const saved = await oneWithItsLine('catalog.redirect.save', () => catalog().saveRedirect(redirect, OWNER_ID));
 		expect(saved.line).toMatchObject({
 			entityId: saved.done.id,
 			metadata: { sourcePath: '/product/old-tant', statusCode: 301, targetPath: '/product/acc-tant' },
 		});
-		const blouse = AddonTemplateWrite.parse({ code: 'blouse_plain', label: { en: 'Blouse' }, priceINR: 500 });
+		const blouse = AddonTemplateWrite.parse({
+			code: 'blouse_plain',
+			label: { en: 'Blouse' },
+			priceINR: 500,
+			expectedUpdatedAt: null,
+		});
 		const priced = await oneWithItsLine('catalog.addon-template.save', () =>
 			catalog().saveAddonTemplate(blouse, OWNER_ID),
 		);

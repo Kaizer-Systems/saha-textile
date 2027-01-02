@@ -24,6 +24,7 @@ import type {
 	PageLayout,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	PageTypeKey,
 	RenameLayoutRequest,
 	SaveLayoutDraft,
@@ -69,12 +70,13 @@ import {
 	type ContentBlockRepository,
 	type SiteSettingsRepository,
 	type StoragePort,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { withCatalogLocale } from '../catalog/catalog-locale';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -164,6 +166,11 @@ export class PageBuilderService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
+	/** One step for what one press saves, its line in the edit log with it. What the step decides on is read in it. */
+	inOneStep<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
 	/** P1: every registered page type, with what shows now and the next switch. */
 	async pages(now = new Date()): Promise<AdminBuilderPageRow[]> {
 		return Promise.all(
@@ -209,6 +216,7 @@ export class PageBuilderService {
 			nextSwitchAt: next ? next.toISOString() : null,
 			layouts: await Promise.all(layouts.map((layout) => this.row(layout, schedule, now))),
 			settings,
+			settingsUpdatedAt: page?.settingsUpdatedAt ?? null,
 			settingsGaps: pageSettingsGaps(settings, this.languages.shop()),
 			shareImageUrl: await this.shareImageUrl(settings),
 			builderOn: drawsBuilder(switches?.[pageType], live, page?.safeMode ?? null),
@@ -238,7 +246,7 @@ export class PageBuilderService {
 	async saveSettings(
 		actor: string | null,
 		type: string,
-		write: PageSettings,
+		write: PageSettingsUpdate,
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
@@ -257,11 +265,21 @@ export class PageBuilderService {
 				})),
 			});
 		}
-		await this.layouts.saveSettings(pageType, WHOLE_PAGE, settings, now.toISOString());
-		await this.record(actor, 'page_builder.settings.save', `${pageType}:${WHOLE_PAGE}`, {
-			pageType,
-			headingShown: settings.headingShown,
-			shareImage: settings.shareImage?.assetId ?? null,
+		await this.inOneStep(async (context) => {
+			const stored = await this.layouts.page(pageType, WHOLE_PAGE);
+			refuseOlderCopy(write.expectedUpdatedAt, stored?.settingsUpdatedAt ?? null);
+			await this.layouts.saveSettings(pageType, WHOLE_PAGE, settings, now.toISOString());
+			await this.record(
+				actor,
+				'page_builder.settings.save',
+				`${pageType}:${WHOLE_PAGE}`,
+				{
+					pageType,
+					headingShown: settings.headingShown,
+					shareImage: settings.shareImage?.assetId ?? null,
+				},
+				context,
+			);
 		});
 		return this.page(pageType, now);
 	}
@@ -402,7 +420,7 @@ export class PageBuilderService {
 		return addingOnce(
 			this.transactions,
 			'pageLayout',
-			async () => {
+			async (context) => {
 				await this.layouts.createLayout(layout);
 				const draft = sections
 					? await this.layouts.saveDraft({
@@ -413,7 +431,8 @@ export class PageBuilderService {
 							at,
 						})
 					: null;
-				for (const [action, metadata] of logged(draft)) await this.record(actor, action, layout.id, metadata);
+				for (const [action, metadata] of logged(draft))
+					await this.record(actor, action, layout.id, metadata, context);
 				return layout.id;
 			},
 			(id) => ({ id, number: layout.name }),
@@ -594,18 +613,35 @@ export class PageBuilderService {
 
 	/**
 	 * Saves the draft over the revision the editor started from. A save over a newer one (another admin, another
-	 * tab) is refused with who saved it and when (FX-11); nothing is lost, the editor keeps its changes.
+	 * tab) is refused with who saved it and when (FX-11); nothing is lost, the editor keeps its changes. `also` are the
+	 * lines the edit log gets beside the draft's own.
 	 */
 	async saveDraft(
 		actor: string | null,
 		id: string,
 		request: SaveLayoutDraft,
 		now = new Date(),
+		also: readonly (readonly [string, Record<string, unknown>])[] = [],
 	): Promise<AdminLayoutView> {
-		const layout = await this.requireLayout(id);
-		// Another admin is editing (E4): this one may look and preview, not save over them.
-		const held = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
-		if (held && held.holder !== actor) {
+		const { held, older } = await this.inOneStep(async (context) => {
+			const layout = await this.requireLayout(id);
+			// Another admin is editing (E4): this one may look and preview, not save over them.
+			const lock = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
+			if (lock && lock.holder !== actor) return { held: lock };
+			const saved = await this.layouts.saveDraft({
+				layoutId: id,
+				sections: request.sections,
+				expectedDraftId: request.expectedDraftId,
+				by: actor,
+				at: now.toISOString(),
+			});
+			if (!saved) return { older: layout };
+			await this.record(actor, 'page_layout.save_draft', id, { revision: saved.number }, context);
+			for (const [action, metadata] of also) await this.record(actor, action, id, metadata, context);
+			return {};
+		});
+		// Nothing was saved: who holds it, or saved it last, is looked up for the words alone.
+		if (held) {
 			throw new HttpException(
 				codedRefusal('layout_locked', 'Someone else is editing this layout', 'layout', {
 					holderName: (await this.adminName(held.holder)) ?? '',
@@ -614,18 +650,7 @@ export class PageBuilderService {
 				HttpStatus.LOCKED,
 			);
 		}
-		const saved = await this.layouts.saveDraft({
-			layoutId: id,
-			sections: request.sections,
-			expectedDraftId: request.expectedDraftId,
-			by: actor,
-			at: now.toISOString(),
-		});
-		if (!saved) {
-			const current = await this.requireLayout(id);
-			throw await this.movedOn(current);
-		}
-		await this.record(actor, 'page_layout.save_draft', layout.id, { revision: saved.number });
+		if (older) throw await this.movedOn(older);
 		return this.layoutView(id, actor, now);
 	}
 
@@ -640,9 +665,11 @@ export class PageBuilderService {
 		request: RenameLayoutRequest,
 		now = new Date(),
 	): Promise<AdminLayoutView> {
-		const layout = await this.requireLayout(id);
-		await this.layouts.renameLayout(id, request.name, layout.template, actor, now.toISOString());
-		await this.record(actor, 'page_layout.rename', id, { from: layout.name, to: request.name });
+		await this.inOneStep(async (context) => {
+			const layout = await this.requireLayout(id);
+			await this.layouts.renameLayout(id, request.name, layout.template, actor, now.toISOString());
+			await this.record(actor, 'page_layout.rename', id, { from: layout.name, to: request.name }, context);
+		});
 		return this.layoutView(id);
 	}
 
@@ -819,6 +846,8 @@ export class PageBuilderService {
 		action: string,
 		entityId: string,
 		metadata: Record<string, unknown>,
+		/** The step's own transaction, so that what it saves and its line are saved together. */
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -838,6 +867,6 @@ export class PageBuilderService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

@@ -127,7 +127,7 @@ describe('the routes of a file that is brought in', () => {
 		const presses = {
 			fileFinished: () => controller.fileFinished('imp_1', MAY),
 			pickColumns: () => controller.columns('imp_1', { columns: { amount: 2 } }, MAY),
-			answer: () => controller.answer('imp_1', 5, { says: { amount: '12' } }, MAY),
+			answer: () => controller.answer('imp_1', 5, { says: { amount: '12' }, expectedUpdatedAt: null }, MAY),
 			bringIn: () => controller.bringIn('imp_1', { choices: 2 }, MAY),
 			chooseAgain: () => controller.chooseAgain('imp_1', MAY),
 			giveUp: () => controller.giveUp('imp_1', MAY),
@@ -136,7 +136,7 @@ describe('the routes of a file that is brought in', () => {
 		const given = {
 			fileFinished: ['imp_1'],
 			pickColumns: ['imp_1', { amount: 2 }],
-			answer: ['imp_1', 5, { amount: '12' }, 'adm_1'],
+			answer: ['imp_1', 5, { says: { amount: '12' }, expectedUpdatedAt: null }, 'adm_1'],
 			bringIn: ['imp_1', 2, 'adm_1'],
 			chooseAgain: ['imp_1'],
 			giveUp: ['imp_1'],

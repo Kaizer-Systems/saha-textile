@@ -28,6 +28,7 @@ import type { AuthenticatedPrincipal } from '../../src/auth/session.guard';
 import { AppModule } from '../../src/app.module';
 import { buildAdapter } from '../../src/bootstrap';
 import { loadConfig } from '../../src/config/app-config';
+import { LanguageStore } from '../../src/languages/language-store';
 import { LedgerService } from '../../src/ledger/ledger.service';
 
 /**
@@ -95,9 +96,12 @@ export async function bootOn(database: string): Promise<NestFastifyApplication> 
 	);
 	// The root module as production composes it; only the OpenAPI page is left out, as Vitest gives no type metadata.
 	const config = loadConfig();
-	return NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config), buildAdapter(config), {
+	const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config), buildAdapter(config), {
 		logger: ['error'],
 	});
+	// The languages are written by whoever asks for them first; not in the middle of a test that compares the database.
+	await service(app, LanguageStore).refresh();
+	return app;
 }
 
 export async function shutDown(app: NestFastifyApplication | undefined): Promise<void> {

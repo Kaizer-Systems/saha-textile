@@ -245,18 +245,19 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		await this.of(importId).bulkWrite(changes, { session: sessionFrom(context) });
 	}
 
+	async asked(importId: string, row: number, context: TransactionContext): Promise<FileImportRow | null> {
+		const shown = { _id: row, list: { $exists: true } };
+		const found = await this.of(importId).findOne(shown, { session: sessionFrom(context) });
+		return found ? toRow(found) : null;
+	}
+
 	async answer(
 		importId: string,
 		row: number,
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
-	): Promise<FileImportRow | null> {
-		const before = await this.of(importId).findOneAndUpdate(
-			{ _id: row, list: { $exists: true } },
-			{ $set: { answer } },
-			{ returnDocument: 'before', session: sessionFrom(context) },
-		);
-		return before ? toRow(before) : null;
+	): Promise<void> {
+		await this.of(importId).updateOne({ _id: row }, { $set: { answer } }, { session: sessionFrom(context) });
 	}
 
 	async listed(

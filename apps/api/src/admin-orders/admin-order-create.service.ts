@@ -1430,7 +1430,7 @@ export class AdminOrderCreateService {
 				sku: line.sku,
 				quantity: line.quantity,
 				...adminLineConfig(line),
-				imageAssetId: null,
+				imageAssetId: line.imageAssetId ?? null,
 				imageUrl: line.imageUrl,
 				unitPriceINR: line.unitPriceINR,
 				unitPricePaid: line.unitPrice,

@@ -20,7 +20,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { BullMqMediaJobQueue } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
-import { discardReviewPhotos, publishReviewPhotos } from '@saha-textile/core-domain';
+import { discardReviewPhotos, openReviewPhotos, showReviewPhotos } from '@saha-textile/core-domain';
 import sharp from 'sharp';
 
 import { loadConfig } from '../src/config/app-config';
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
 
 		if (process.argv.includes('--keep')) return void console.log('kept: pending review left for the admin screen');
 
-		await publishReviewPhotos(deps, [presigned.assetId]);
+		await showReviewPhotos(deps, await openReviewPhotos(deps, [presigned.assetId]));
 		const after = thumb ? (await fetch(`${storage.getUrl(thumb.storageKey)}?v=${Date.now()}`)).status : 0;
 		check(after === 200, `approved photo public (HTTP ${after})`);
 		await clean();

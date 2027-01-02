@@ -37,7 +37,9 @@ describe('admin customer routes', () => {
 	const lifecycle = {
 		softDelete: vi.fn(async () => 'deleted'),
 		restore: vi.fn(async () => 'restored'),
-		changeSignInAddress: vi.fn(async () => 'address'),
+		changeSignInAddress: vi.fn(
+			async (_id: string, _wanted: object, _actor: object, form: { save: () => Promise<unknown> }) => form.save(),
+		),
 	};
 	const book = { add: vi.fn(async () => 'added'), patch: vi.fn(async () => 'changed') };
 	const controller = new AdminCustomersController(customers as never, lifecycle as never, book as never);
@@ -49,7 +51,15 @@ describe('admin customer routes', () => {
 		expect(await controller.create({} as never)).toBe('created');
 		expect(await controller.get('c')).toBe('one');
 		expect(await controller.listOrders('c', {} as never)).toBe('orders');
-		expect(await controller.update('c', {} as never, principal, request())).toBe('updated');
+		const form = { email: 'a@example.test', displayName: 'Asha', expectedUpdatedAt: null };
+		expect(await controller.update('c', form, principal, request())).toBe('updated');
+		expect(lifecycle.changeSignInAddress).toHaveBeenCalledWith(
+			'c',
+			{ email: 'a@example.test', phone: undefined },
+			{ actorUserId: 'adm_1', requestId: 'req-1' },
+			{ expectedUpdatedAt: null, save: expect.any(Function) },
+		);
+		expect(customers.update).toHaveBeenCalledWith('c', { displayName: 'Asha' }, 'adm_1');
 		expect(await controller.resend('c', {} as never)).toBe('resent');
 		expect(await controller.addAddress('c', {} as never, principal, request())).toBe('added');
 		expect(await controller.updateAddress('c', 'a', {} as never, principal, request())).toBe('changed');

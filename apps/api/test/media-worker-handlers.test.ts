@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
 		set: vi.fn(async () => undefined),
 	},
-	audit: { append: vi.fn(async () => undefined) },
+	audit: { append: vi.fn(async (_line: unknown) => undefined) },
 	ledger: { release: vi.fn(async () => undefined) },
 	storage: {
 		getUrl: vi.fn((key: string) => `https://cdn.test/${key}`),
@@ -75,7 +75,15 @@ const h = vi.hoisted(() => ({
 				return { files: 0, folders: 0 };
 			},
 		),
-		finishDeletion: vi.fn(async () => ({ photos: 1, files: 40 })),
+		finishDeletion: vi.fn(
+			async (
+				deps: { record(action: string, metadata: object, by?: string | null): Promise<unknown> },
+				job: { action?: string; by?: string | null },
+			) => {
+				await deps.record(job.action ?? 'media.trash.purge', { files: 1 }, job.by);
+				return { photos: 1, files: 40 };
+			},
+		),
 		sweepUnfinishedUploads: vi.fn(
 			async (deps: {
 				release(id: string): Promise<unknown>;
@@ -486,6 +494,19 @@ describe('the media worker’s jobs', () => {
 		expect(h.use.finishDeletion).toHaveBeenCalledWith(
 			expect.objectContaining({ storage: expect.anything(), cdn: expect.anything() }),
 			expect.objectContaining(deletion),
+		);
+		// What the worker finishes for a person stands under their name, its own work under nobody's.
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({ actorUserId: null, audience: 'system', severity: 'info' }),
+		);
+		await run(all, 'delete-media', { ...deletion, action: 'media.delete_forever', by: 'adm_1' });
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				action: 'media.delete_forever',
+				actorUserId: 'adm_1',
+				audience: 'admin',
+				severity: 'warn',
+			}),
 		);
 		expect(await run(all, 'trash-purge')).toEqual({ files: 0, folders: 0 });
 		h.use.purgeMediaTrash.mockResolvedValueOnce({ files: 2, folders: 1 });

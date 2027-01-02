@@ -170,6 +170,47 @@ describe('a customer’s sign-in address changed by staff', () => {
 		expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
 	});
 
+	describe('with the rest of its form', () => {
+		const COPY = '2026-12-31T10:00:00.000Z';
+		const rest = (
+			expectedUpdatedAt: string | null,
+			save = vi.fn(async () => held({ displayName: 'Asha Roy' })),
+		) => ({
+			expectedUpdatedAt,
+			save: vi.fn(async () => {
+				steps.push('rest saved');
+				return save();
+			}),
+		});
+
+		it('saves it in the same step, before the address moves, and alone when no address changes', async () => {
+			customers.findById.mockResolvedValue(held({ updatedAt: COPY }));
+			const both = rest(COPY);
+			const after = await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR, both);
+			expect(after.email).toBe('new@example.test');
+			expect(steps.slice(0, 3)).toEqual(['step begun', 'rest saved', 'written']);
+			steps.length = 0;
+			const alone = await service().changeSignInAddress('cus_1', {}, ACTOR, rest(COPY));
+			expect(alone.displayName).toBe('Asha Roy');
+			expect(steps).toEqual(['step begun', 'rest saved', 'step saved']);
+			customers.findById.mockImplementation(async () => held());
+		});
+
+		it('is refused when somebody saved the customer since the form was filled, with nothing written', async () => {
+			const form = rest(COPY);
+			// As the step reads them: saved since, and gone.
+			for (const now of [held({ updatedAt: '2026-12-31T10:05:00.000Z' }), null]) {
+				customers.findById.mockResolvedValueOnce(held({ updatedAt: COPY })).mockResolvedValueOnce(now);
+				const change = service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR, form);
+				expect(await codeOf(change)).toBe('stale_revision');
+			}
+			expect([form.save.mock.calls, customers.changeSignInAddress.mock.calls]).toEqual([[], []]);
+			expect(notifications.send).not.toHaveBeenCalled();
+			// One that was never saved since its import has no time of its own, and the form says so too.
+			expect((await service().changeSignInAddress('cus_1', {}, ACTOR, rest(null))).displayName).toBe('Asha Roy');
+		});
+	});
+
 	it('is refused for no account, a closed one, an address somebody else holds, and where nobody can be warned', async () => {
 		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
 		customers.findById.mockResolvedValueOnce(null);

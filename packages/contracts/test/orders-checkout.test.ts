@@ -19,6 +19,7 @@ import {
 	PURCHASED_STORED_ORDER_STATUSES,
 	PostalAddressInput,
 	PriceZoneWrite,
+	CustomerAddressReplace,
 	SavedAddressWrite,
 	SetOffWrite,
 	StatusChangeWrite,
@@ -118,6 +119,13 @@ describe('addresses (DEC-ADDRESS)', () => {
 	it('needs a name for a saved address', () => {
 		expect(() => SavedAddressWrite.parse(indian)).toThrow();
 		expect(SavedAddressWrite.parse({ ...indian, label: ' Home ' }).label).toBe('Home');
+	});
+
+	it('writes over a customer’s saved address only with the copy it was opened from', () => {
+		const home = { ...indian, label: 'Home' };
+		expect(CustomerAddressReplace.safeParse(home).success).toBe(false);
+		for (const expectedUpdatedAt of ['2026-12-31T10:00:00.000Z', null])
+			expect(CustomerAddressReplace.parse({ ...home, expectedUpdatedAt })).toMatchObject({ expectedUpdatedAt });
 	});
 
 	it('refuses letters other than English in the delivery details', () => {

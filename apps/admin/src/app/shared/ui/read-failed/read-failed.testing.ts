@@ -11,7 +11,7 @@ import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-
 const EVERYTHING = Object.assign(['everything'], { includes: () => true });
 const everyRight = {
 	provide: AuthStore,
-	useValue: { permissions: () => EVERYTHING, principal: () => null, administrator: () => true },
+	useValue: { permissions: () => EVERYTHING, principal: () => null, user: () => null, administrator: () => true },
 };
 const popup = { provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } };
 

@@ -64,6 +64,8 @@ export class FormRole {
 	public form: FormGroup;
 	public permissions: string[] = [];
 	public id: string | null = null;
+	/** `updatedAt` of the role the form was filled from. */
+	private copy = '';
 
 	readonly baseRoleOptions = [
 		{ label: 'Staff', value: 'staff' },
@@ -85,12 +87,19 @@ export class FormRole {
 	}));
 
 	private readonly updateMutation = injectMutation(() => ({
-		mutationFn: (vars: { roleId: string; label: string; permissions: string[]; description?: string | null }) =>
+		mutationFn: (vars: {
+			roleId: string;
+			label: string;
+			permissions: string[];
+			description?: string | null;
+			expectedUpdatedAt: string;
+		}) =>
 			lastValueFrom(
 				this.gateway.update(vars.roleId, {
 					label: vars.label,
 					permissions: vars.permissions,
 					description: vars.description,
+					expectedUpdatedAt: vars.expectedUpdatedAt,
 				}),
 			),
 		onSuccess: () => {
@@ -126,6 +135,7 @@ export class FormRole {
 			}
 
 			this.id = String(role.id);
+			this.copy = role.updated_at ?? '';
 			const codes = asPermissionCodes(role.permissions);
 			this.permissions = codes;
 			this.form.patchValue({
@@ -179,6 +189,7 @@ export class FormRole {
 				label: raw.name,
 				permissions,
 				description: raw.description || null,
+				expectedUpdatedAt: this.copy,
 			});
 			return;
 		}

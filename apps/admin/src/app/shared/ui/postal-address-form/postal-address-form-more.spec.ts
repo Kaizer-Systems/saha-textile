@@ -336,8 +336,20 @@ describe('the customer address popup and card words (ad04, bz02)', () => {
 		saved.c.address.set(address);
 		saved.c.label.set('Office');
 		await saved.c.save();
-		expect(saved.gateway.save).toHaveBeenCalledWith('cus_1', 'adr_1', expect.objectContaining({ label: 'Office' }));
-		expect(saved.close).toHaveBeenCalled();
+		// A customer with no time of its own yet says so; one that has it names the copy the popup was opened from.
+		const over = (expectedUpdatedAt: string | null) => [
+			'cus_1',
+			{ id: 'adr_1', expectedUpdatedAt },
+			expect.objectContaining({ label: 'Office' }),
+		];
+		expect(saved.gateway.save).toHaveBeenLastCalledWith(...over(null));
+		const customerUpdatedAt = '2026-12-31T10:00:00.000Z';
+		saved.c.start({ customerId: 'cus_1', customerName: 'Asha', customerUpdatedAt, row: row() });
+		saved.c.address.set(address);
+		saved.c.label.set('Office');
+		await saved.c.save();
+		expect(saved.gateway.save).toHaveBeenLastCalledWith(...over(customerUpdatedAt));
+		expect(saved.close).toHaveBeenCalledTimes(2);
 		const refused = popup(throwError(() => new Error('down')));
 		refused.c.start({ customerId: 'cus_1', customerName: 'Asha' });
 		refused.c.address.set(address);

@@ -23,6 +23,7 @@ import {
 	AdminCategoryWrite,
 	BundleDetailsWrite,
 	FaqEntry,
+	FaqUpdate,
 	type Product,
 	ProductBulkWrite,
 	ProductBundleWrite,
@@ -52,6 +53,7 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
+import { saveCategoryForm } from './category-form';
 
 /**
  * What one press saves or deletes in the catalogue, on the whole API and the replica set: a server that stops half way
@@ -317,17 +319,25 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 	it('an FAQ entry saved and removed, with their lines', async () => {
 		const entry = FaqEntry.parse({
 			id: 'faq_shop',
+			displayOrder: 3,
 			question: both('Do you ship abroad?'),
 			answer: both('Yes.'),
 			scope: 'category',
 			categoryIds: ['cat_acc_sarees'],
 			status: 'live',
 		});
-		const saved = await oneWithItsLine('catalog.faq.save', () => at(ContentService).saveFaq(entry, OWNER_ID));
-		expect(saved.line).toMatchObject({ entityId: 'faq_shop', metadata: { scope: 'category', status: 'live' } });
-		const removed = await oneWithItsLine('catalog.faq.remove', () =>
-			at(ContentService).removeFaq('faq_shop', OWNER_ID),
-		);
+		const faqs = at(ContentService);
+		const added = await oneWithItsLine('catalog.faq.save', () => faqs.addFaq(entry, OWNER_ID));
+		expect(added.line).toMatchObject({ entityId: 'faq_shop', metadata: { scope: 'category', status: 'live' } });
+		const hidden = FaqUpdate.parse({
+			...{ ...entry, displayOrder: undefined, status: 'draft' },
+			expectedUpdatedAt: added.done.updatedAt,
+		});
+		const saved = await oneWithItsLine('catalog.faq.save', () => faqs.saveFaq('faq_shop', hidden, OWNER_ID));
+		expect(saved.line).toMatchObject({ entityId: 'faq_shop', metadata: { scope: 'category', status: 'draft' } });
+		// The form says nothing of its place among the others, which stays.
+		expect(saved.done).toMatchObject({ displayOrder: 3, status: 'draft' });
+		const removed = await oneWithItsLine('catalog.faq.remove', () => faqs.removeFaq('faq_shop', OWNER_ID));
 		expect(removed.line).toMatchObject({ entityId: 'faq_shop', actorUserId: OWNER_ID });
 		expect(await FaqEntryModel.countDocuments({ _id: 'faq_shop' })).toBe(0);
 	});
@@ -378,7 +388,8 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 
 	describe('a collection that is renamed or deleted', () => {
 		const category = (id: string | null, slug: string) =>
-			at(TaxonomyService).saveCategory(
+			saveCategoryForm(
+				at(TaxonomyService),
 				id,
 				AdminCategoryWrite.parse({
 					name: { en: slug },
@@ -389,7 +400,6 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 					parentId: null,
 					alsoUnder: [],
 				}),
-				OWNER_ID,
 			);
 		const leads = async (sourcePath: string) => {
 			const row = await SeoRedirectModel.findOne({ sourcePath }).lean().exec();
@@ -417,6 +427,7 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 					statusCode: 301,
 					targetPath: '/collections/summer',
 					reason: 'manual',
+					expectedUpdatedAt: null,
 				}),
 				OWNER_ID,
 			);

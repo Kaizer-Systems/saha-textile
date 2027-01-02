@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import { BundleDetailsWrite, Product, ProductBundle, ProductVariant } from '@saha-textile/contracts';
 import { SEEDED_PRICE_METHODS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,7 +6,6 @@ import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service'
 import { BundleReader } from '../src/catalog/bundles/bundle-reader';
 import { CatalogPublicService } from '../src/catalog/catalog-public.service';
 import { stockFor } from '../src/catalog/catalog-read-model';
-import { ContentService } from '../src/catalog/content.service';
 import { tagsAfter } from '../src/catalog/product-content';
 import { priceNotAllowed, productRightsOf, publishNotAllowed } from '../src/catalog/product-rights';
 import { returnableNow } from '../src/catalog/returnable-now';
@@ -38,24 +36,6 @@ const variant = (id: string, over: Record<string, unknown> = {}) =>
 		stock: { quantity: 5 },
 		...over,
 	});
-
-describe('who may save a question and answer', () => {
-	const entry = { id: 'faq_1', scope: 'global', categoryIds: [], status: 'live' } as never;
-	const content = (stored: boolean) => {
-		const faqs = { findById: vi.fn(async () => (stored ? entry : null)), save: vi.fn(async (row: unknown) => row) };
-		return { faqs, service: new ContentService({} as never, faqs as never) };
-	};
-
-	it('a new one needs Add, a stored one needs Edit, whichever of the two the route let through', async () => {
-		const added = content(false);
-		await expect(added.service.saveFaq(entry, 'adm', ['faq.edit'])).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(added.service.saveFaq(entry, 'adm', ['faq.create'])).resolves.toBe(entry);
-		const changed = content(true);
-		await expect(changed.service.saveFaq(entry, 'adm', ['faq.create'])).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(changed.service.saveFaq(entry, 'adm', ['faq.edit'])).resolves.toBe(entry);
-		expect([added.faqs.save, changed.faqs.save].map((save) => save.mock.calls.length)).toEqual([1, 1]);
-	});
-});
 
 describe('the two rights a product save is judged on', () => {
 	it('come from the person’s permissions; nobody signed in has neither', () => {

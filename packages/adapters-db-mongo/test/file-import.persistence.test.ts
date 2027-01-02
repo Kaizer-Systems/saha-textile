@@ -260,7 +260,10 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 					await desk.answer(
 						file.id,
 						row?.row ?? 0,
-						unreadable ? { leaveOut: true } : { name: 'Gopal' },
+						{
+							says: unreadable ? { leaveOut: true } : { name: 'Gopal' },
+							expectedUpdatedAt: null,
+						},
 						null,
 					);
 				} else if (file.state === 'placing') await desk.bringIn(file.id, file.choices, null);
@@ -650,13 +653,18 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(await byKind()).toEqual({ open: [2], answered: [], marked: [1], count: 1 });
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
 			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
-			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
+			const asked = (number: number) => step((context) => rows.asked(id, number, context));
 			// Nothing is marked in the third, there is no ninth, and the first is only marked.
-			expect([await answer(3), await answer(9)]).toEqual([null, null]);
-			// Each time the row as it stood before, so that whoever counts knows what this answer changes.
-			expect(await answer(1)).toMatchObject({ row: 1, needs: false, answer: null });
-			expect(await answer(2)).toMatchObject({ row: 2, values: { name: 'Row 2' }, needs: true, answer: null });
-			expect(await answer(2)).toMatchObject({ row: 2, needs: true, answer: given });
+			expect([await asked(3), await asked(9)]).toEqual([null, null]);
+			expect(await asked(1)).toMatchObject({ row: 1, needs: false, answer: null });
+			expect(await asked(2)).toMatchObject({ row: 2, values: { name: 'Row 2' }, needs: true, answer: null });
+			await step(async (context) => {
+				await rows.answer(id, 2, given, context);
+				expect(await rows.asked(id, 2, context)).toMatchObject({ row: 2, needs: true, answer: given });
+				// Nobody outside the step sees it yet.
+				expect((await rows.range(id, 2, 2))[0]?.answer).toBeNull();
+			});
+			expect(await asked(2)).toMatchObject({ row: 2, needs: true, answer: given });
 			const answered = { open: [], answered: [2], marked: [1], count: 1 };
 			expect(await byKind()).toEqual(answered);
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });

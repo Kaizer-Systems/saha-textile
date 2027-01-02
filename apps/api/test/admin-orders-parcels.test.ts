@@ -1146,6 +1146,15 @@ describe('what the history says was sent for a split (OD11 Q4)', () => {
 			NOW,
 		);
 		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false);
+		// Each parcel's message is written down in its own step, under the place it is sent by.
+		const [, , third] = made.shipments;
+		expect(made.notices.wait).toHaveBeenLastCalledWith(
+			expect.anything(),
+			['order_shipped'],
+			{ shipmentId: third?.id },
+			expect.anything(),
+			'parcel:3',
+		);
 		const [first] = made.shipments;
 		await move(made.service, (first as Shipment).id, 'delivered', made.stored().revision);
 		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_delivered'], true);

@@ -58,6 +58,9 @@ export interface MediaDetails {
 	};
 }
 
+/** What the Edit details window shows and saves: the Title has no box there. */
+export type EditedDetails = Omit<MediaDetails['text'], 'title'> & { slug: string };
+
 interface MediaLibraryResponse {
 	items: MediaLibraryItem[];
 	total: number;
@@ -157,8 +160,11 @@ export class MediaGateway {
 		);
 	}
 
-	/** Saves the details. A new file name renames every size of the image in the background. */
-	saveDetails(assetId: string, body: Omit<MediaDetails['text'], 'title'> & { slug: string }): Observable<void> {
+	/**
+	 * Saves the details; `asRead` is what they were when the window opened. A new file name renames every size of the image
+	 * in the background.
+	 */
+	saveDetails(assetId: string, body: EditedDetails & { asRead: EditedDetails }): Observable<void> {
 		return this.http.patch(this.url(`/${encodeURIComponent(assetId)}`), body).pipe(map(() => undefined));
 	}
 

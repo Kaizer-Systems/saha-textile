@@ -1,6 +1,6 @@
 import { Body, Controller, Inject, NotFoundException, Param, Post, Put, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { SavedAddressWrite, type Customer } from '@saha-textile/contracts';
+import { CustomerAddressReplace, SavedAddressWrite, type Customer } from '@saha-textile/contracts';
 import type { CustomerRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -104,11 +104,12 @@ export class AdminCustomerAddressBookController {
 	async replace(
 		@Param('customerId') customerId: string,
 		@Param('addressId') addressId: string,
-		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
+		@Body(new ZodValidationPipe(CustomerAddressReplace)) body: CustomerAddressReplace,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
 		const staff = this.staffId(principal);
 		await this.existing(customerId);
-		return this.book.replace(customerId, addressId, body, staff);
+		const { expectedUpdatedAt, ...address } = body;
+		return this.book.replace(customerId, addressId, address, { id: staff, expectedUpdatedAt });
 	}
 }

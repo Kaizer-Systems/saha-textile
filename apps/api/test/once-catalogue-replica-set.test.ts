@@ -144,6 +144,25 @@ describe.skipIf(!canRun())('saves of the catalogue, blog, media, insight and inb
 				changed: (save) => ({ ...save, body: { ...body(save), toFix: 2 } }),
 			},
 			{
+				route: 'POST /admin/catalog/faq',
+				make: () => ({
+					url: '/admin/catalog/faq',
+					body: { question: { en: `Do you ship abroad ${next()}?` }, answer: { en: 'Yes.' } },
+				}),
+				changed: (save) => ({ ...save, body: { ...body(save), answer: { en: 'No.' } } }),
+				// A live entry, as only that shows on its categories' pages: a draft may name any.
+				refused: (save) => ({
+					...save,
+					body: {
+						...{
+							question: { en: 'Do you ship?', bn: 'আপনারা কি পাঠান?' },
+							answer: { en: 'Yes.', bn: 'হ্যাঁ।' },
+						},
+						...{ status: 'live', scope: 'category', categoryIds: ['cat_unknown'] },
+					},
+				}),
+			},
+			{
 				route: 'POST /admin/blog/posts',
 				make: () => ({ url: '/admin/blog/posts', body: { title: { en: `How a jamdani is woven ${next()}` } } }),
 				changed: (save) => ({ ...save, body: { ...body(save), featured: true } }),

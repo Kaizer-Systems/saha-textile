@@ -165,8 +165,9 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		for (const row of rows.filter(({ needs }) => needs)) {
 			const says = row.values.amount === null ? { leaveOut: true } : { name: 'Gopal' };
-			// Of those who answer one row at one moment, somebody may be told that it changed; the answer counts once.
-			expect(done(await both((service) => service.answer(id, row.row, says, MAY))).length).toBeGreaterThan(0);
+			// Pressed four times at one moment it is one answer, and every press is told so.
+			const given = { says, expectedUpdatedAt: null };
+			expect(done(await both((service) => service.answer(id, row.row, given, MAY)))).toHaveLength(4);
 		}
 		const answered = (await imports.find(id)) as FileImport;
 		expect(answered.open).toBe(0);
@@ -233,12 +234,25 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		};
 		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		expect(rows.length).toBeGreaterThan(3);
-		for (const [place, { row }] of rows.entries()) {
-			const ends = await raceAtOnce(4, (at) =>
-				(at % 2 ? one : other).service.answer(id, row, { amount: String(place * 1_000 + at) }, MAY),
+		const press = (at: number, row: number, amount: number, expectedUpdatedAt: string | null) =>
+			(at % 2 ? one : other).service.answer(
+				id,
+				row,
+				{ says: { amount: String(amount) }, expectedUpdatedAt },
+				MAY,
 			);
-			expect(done(ends).length).toBeGreaterThan(0);
-			await rightNow();
+		const changed = { response: { issues: [{ code: 'import_changed' }] } };
+		for (const [place, { row, answer }] of rows.entries()) {
+			const looked = answer?.at ?? null;
+			const ends = await raceAtOnce(4, (at) => press(at, row, place * 1_000 + at, looked));
+			// Four looked at the same answer and say something else: the first counts, the others are told and write nothing.
+			expect(done(ends)).toHaveLength(1);
+			for (const end of ends) if (!end.ok) expect(end.error).toMatchObject(changed);
+			const first = ends.findIndex((end) => end.ok);
+			const stood = await rightNow();
+			// Sent again by the one who was first, it changes nothing.
+			expect((await press(0, row, place * 1_000 + first, looked)).choices).toBe(stood.choices);
+			expect(await rightNow()).toEqual(stood);
 		}
 		const before = await rightNow();
 		const ending = copy({
@@ -248,7 +262,9 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 					throw new Error('the server went away');
 				}, options),
 		});
-		await expect(ending.service.answer(id, rows[0]?.row ?? 0, { amount: '77' }, MAY)).rejects.toThrow('went away');
+		const [now] = (await one.service.listed(id, 1, MAY)).rows;
+		const given = { says: { amount: '77' }, expectedUpdatedAt: now?.answer?.at ?? null };
+		await expect(ending.service.answer(id, now?.row ?? 0, given, MAY)).rejects.toThrow('went away');
 		expect(await rightNow()).toEqual(before);
 
 		await one.service.bringIn(id, before.choices, MAY);

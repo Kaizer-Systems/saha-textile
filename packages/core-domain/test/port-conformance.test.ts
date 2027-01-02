@@ -109,6 +109,7 @@ const fakeAuthSessions = {
 	revoke: notImplemented,
 	revokeFamily: notImplemented,
 	revokeAllForUser: notImplemented,
+	revokeOthers: notImplemented,
 	touch: notImplemented,
 	markActive: notImplemented,
 	setLock: notImplemented,

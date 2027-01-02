@@ -19,7 +19,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
@@ -41,6 +41,12 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
 		message: 'Validation failed',
 		issues: problems.map((row) => ({ path: row.field, message: row.problem, code: row.problem })),
 	});
+}
+
+/** The form staff replace an address with: who they are, and the customer's `updatedAt` as the form was filled. */
+interface StaffForm {
+	id: string;
+	expectedUpdatedAt: string | null;
 }
 
 /**
@@ -142,12 +148,14 @@ export class AddressBookService {
 	private saved(
 		customerId: string,
 		action: string,
-		staff: string | null,
+		staff: string | StaffForm | null,
 		save: () => Promise<Customer>,
 	): Promise<Customer> {
 		if (!staff) return save();
-		return this.log.step(customerLine(action, customerId, staff), async () => {
+		const { id, expectedUpdatedAt } = typeof staff === 'string' ? { id: staff } : staff;
+		return this.log.step(customerLine(action, customerId, id), async () => {
 			const before = await this.customers.findById(customerId);
+			if (expectedUpdatedAt !== undefined) refuseOlderCopy(expectedUpdatedAt, before?.updatedAt ?? null);
 			const result = await save();
 			return { result, entityId: customerId, diffs: customerChanges(before, result) };
 		});
@@ -157,13 +165,23 @@ export class AddressBookService {
 	 * Changes some fields of one saved address: the fields sent are laid over the saved row and the WHOLE result is
 	 * checked as a new address is, then written as `replace` writes. A row saved before the country rules (no country
 	 * code, no mobile, no name) is refused with the fields it lacks, so it is corrected through the address form and
-	 * never carried forward unchecked.
+	 * never carried forward unchecked. The row is read in the step that writes it: a street saved at the same moment
+	 * stays when this one only makes the address the default.
 	 */
-	async patch(
+	patch(
 		customerId: string,
 		addressId: string,
 		patch: SavedAddressPatch,
 		staff: string | null = null,
+	): Promise<Customer> {
+		return this.transactions.withTransaction(() => this.laidOver(customerId, addressId, patch, staff));
+	}
+
+	private async laidOver(
+		customerId: string,
+		addressId: string,
+		patch: SavedAddressPatch,
+		staff: string | null,
 	): Promise<Customer> {
 		const customer = await this.customers.findById(customerId);
 		const row =
@@ -180,12 +198,15 @@ export class AddressBookService {
 		return this.replace(customerId, addressId, whole.data, staff);
 	}
 
-	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
+	/**
+	 * Replaces every field of one saved address (an emptied field is cleared, not kept). Staff's form names the customer
+	 * it was made from, and an older one is refused in the same step.
+	 */
 	async replace(
 		customerId: string,
 		addressId: string,
 		input: SavedAddressWrite,
-		staff: string | null = null,
+		staff: string | StaffForm | null = null,
 	): Promise<Customer> {
 		const checked = await this.check(input);
 		return this.saved(customerId, 'customer.address.update', staff, async () => {

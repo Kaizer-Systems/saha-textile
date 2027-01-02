@@ -435,16 +435,16 @@
 							@if (figures().length) {
 							<span class="form-label-title d-block">{{ 'report_sum_up' | transloco }}</span>
 							@for (c of figures(); track c) {
-							<div class="d-flex align-items-center mb-2 gap-2">
+							<div class="mb-2">
 								<label
-									class="mb-0 flex-grow-1"
+									class="d-block mb-1"
 									[for]="'report_agg_' + c"
 									[id]="'report_agg_' + c + '_label'"
 								>
 									{{ label(c) }}
 								</label>
 								<select2
-									class="custom-select keep-case w-50"
+									class="custom-select keep-case d-block"
 									[id]="'report_agg_' + c"
 									[ariaLabelledby]="'report_agg_' + c + '_label'"
 									[value]="shownAggregate(c)"
@@ -483,7 +483,7 @@
 							</div>
 							}
 							<span class="form-label-title d-block mt-2">{{ 'report_sort' | transloco }}</span>
-							<div class="d-flex gap-2">
+							<div class="d-flex flex-wrap gap-2">
 								<select2
 									class="custom-select keep-case w-100"
 									[title]="'report_sort' | transloco"

@@ -243,13 +243,15 @@ case (`paymentDisputes`). The record's fields, routes and permissions are in
 - **Opening (stage 1).** Staff record the case, the amount in the buyer's currency, the rupees PayPal took (its own
   figures) and any fee (`POST /admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
   `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) and the hourly check of PayPal's list make a draft
-  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`). The books: Dr Held by payment
+  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`), or discard with a reason when
+  it is no dispute of the shop's (`POST /admin/disputes/:id/discard`,
+  [Discarding a draft](/business-flows/wallet-and-disputes#discarding-a-draft)). The books: Dr Held by payment
   gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
   fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. The disputed payment's money that
   refunds put in the customer's wallet, before the case or while it is open, is held meanwhile and can't be spent
   ([Money held in the wallet](/business-flows/wallet-and-disputes#money-held-in-the-wallet)).
 - **The order waits.** While the case is a draft or open, nothing of its order is checked on a stock-out note, invoiced, packed
-  or sent, whichever gateway took the payment. Won ends that; lost keeps it until the order is paid again, or the amount is
+  or sent, whichever gateway took the payment. Won or discarded ends that; lost keeps it until the order is paid again, or the amount is
   paid back or written off. Staff can let the order go on with a reason (`POST /admin/disputes/:id/let-go`,
   `accounts.post`).
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.

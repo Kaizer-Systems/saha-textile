@@ -121,11 +121,21 @@ A buyer can dispute a payment with PayPal, or their bank can reverse it. The gat
 | `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.                                                               |
 | `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again.                                                        |
 
-A draft belongs to the order whose payment the case names. A later notice of the same case changes nothing on it, also when it names another amount. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
+A draft belongs to the order whose payment the case names. A later notice of the same case changes nothing on it, also when it names another amount; only a discarded case can come back ([Discarding a draft](#discarding-a-draft)). A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
+
+### Discarding a draft
+
+A draft that is no dispute of the shop's, for example a case PayPal closed before it took any money, is discarded on the order page with **Discard the draft**, beside **Confirm PayPal’s figures** (`POST /admin/disputes/:id/discard`, `accounts.post`, with the record's `version` and a reason of 3 to 500 characters).
+
+- One step sets it to `discarded` and lets go of everything it held: the order, the customer's wallet money and its line in the worklist. Nothing was posted for a draft, so nothing is reversed in the books. The order's History and the edit log keep who discarded it and why.
+- Only a draft can be discarded. A case that is open or decided is refused (`payment_dispute_discard_not_draft`), and a draft that changed since it was read as well (`payment_dispute_changed`). Discarding it a second time changes nothing.
+- The same chargeback under another number is discarded with it, and the pop-up names that number. A case about another part of the payment that waited on the draft becomes the payment's next draft in the same step.
+- The record stays, and `discards` keeps each number with what the gateway said of it: the kind, currency, amount and reason. The same said again, by a notice or by the hourly check, changes nothing. A case of which the gateway says something else comes back as a draft on its own record, with the earlier discards kept on it; while another case of the payment stands, it waits on that one like any other (`caseAnswered`).
+- Staff who find that it was a dispute after all record it by hand with its number: it opens on the same record.
 
 ### Money held in the wallet
 
-From the draft until the case closes, a case holds the money of the disputed payment that is still in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. The figure is worked out from the wallet's entries each time, never carried on (`disputeWalletHolds`):
+From the draft until the case closes or is discarded, a case holds the money of the disputed payment that is still in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. The figure is worked out from the wallet's entries each time, never carried on (`disputeWalletHolds`):
 
 - Only what refunds of that payment put in the wallet counts, less what left again and what was spent. A refund of another payment on the same order (UPI, a card, the wallet's own share) stays free.
 - It is never more than the disputed amount in rupees, nor than the balance. Two cases on one payment hold its money once, the older case first.
@@ -135,7 +145,7 @@ From the draft until the case closes, a case holds the money of the disputed pay
 
 **Days.** A dispute is opened on or after the day of the payment it is about; it is closed, paid back and written off on or after the day it was opened. None of these days is after today in India. In the pop-ups each day is picked from a calendar that offers only these days, and starts on today by the server's clock; approving a write-off asks no day and saves that same today. The API refuses any other day, whoever sends it (`date_before_event`, `date_after_today`). A draft takes the day PayPal gives, and today when PayPal's clock runs ahead.
 
-**Statuses.** `draft`, `open`, `won`, `lost`.
+**Statuses.** `draft`, `open`, `won`, `lost`, and `discarded` for a draft staff discarded.
 
 **Postings.** Opening moves the rupees PayPal took into the ledger **Held by payment gateways in disputes**, out of the gateway's money (or the bank, with `moneyFrom: bank` and its ledger). The fee is an expense (**Gateway charges**), with input IGST only when the gateway's invoice shows GST charged to the shop. The gateway making up its balance is not booked.
 

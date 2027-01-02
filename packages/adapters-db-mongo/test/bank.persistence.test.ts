@@ -74,6 +74,9 @@ describe.skipIf(!hasMongoEnv())('bank accounts (integration, rs0)', () => {
 		});
 		expect(saved.version).toBe(1);
 		await expect(repo.save({ ...saved, shortName: 'Stale' }, 0)).rejects.toThrow('bank_account_changed');
+		// Changed to the IFSC and number of another one; anything else that stops a change is passed on too.
+		await expect(repo.save({ ...saved, number: '1111222233' }, 1)).rejects.toThrow('bank_account_exists');
+		await expect(repo.save({ ...saved, ledgerId: {} as never }, 1)).rejects.toThrow('ledgerId');
 		expect((await repo.list()).map((a) => a.shortName)).toEqual(['HDFC a2', 'HDFC c', 'HDFC main']);
 		expect(await repo.get('none')).toBeNull();
 	});

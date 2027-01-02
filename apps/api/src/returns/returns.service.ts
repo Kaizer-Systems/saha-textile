@@ -2422,17 +2422,24 @@ export class ReturnsService {
 				}
 				if (made.walletINR > 0) {
 					const order = await this.order(note.orderId);
-					await (this.wallet as Pick<WalletService, 'move'>).move(
-						{
-							...this.walletUndo(note, made.walletINR),
-							customerId: walletOwner(order.buyer) as string,
-							kind: 'refund_undone',
-							note: write.reason,
-							by: actorId,
-						},
-						now,
-						context,
-					);
+					await (this.wallet as Pick<WalletService, 'move'>)
+						.move(
+							{
+								...this.walletUndo(note, made.walletINR),
+								customerId: walletOwner(order.buyer) as string,
+								kind: 'refund_undone',
+								note: write.reason,
+								by: actorId,
+							},
+							now,
+							context,
+						)
+						.catch((error: Error) => {
+							// The customer spent it since the checks above.
+							throw error.message === 'wallet_balance_short'
+								? new ConflictException(accountsRefusal('credit_note_refund_undo_refused:wallet_short'))
+								: error;
+						});
 				}
 				// The approved rule: a gift card share comes back off its cards while its new lots are whole.
 				if (refund.giftCard) {

@@ -585,6 +585,31 @@ describe('packing and dispatch (N5)', () => {
 		expect(s.audit.slice(-2)).toEqual(['transfer.pack', 'transfer.pack']);
 	});
 
+	it('refuses a step from a page opened before somebody else saved the transfer, in words', async () => {
+		const s = setup();
+		const changed = { status: 409, response: { message: 'transfer_changed' } };
+		const asked = await s.service.request(ask(), s.principal, NOW);
+		for (const approve of [true, false])
+			await expect(
+				s.service.decide(asked.id, { approve, reason: 'Needed here', version: 9 }, s.principal, NOW),
+			).rejects.toMatchObject(changed);
+		const older = await packing(s);
+		const kept = await s.service.pack(older.id, pack(older, { dispatch: false }), s.principal, NOW);
+		for (const dispatch of [true, false])
+			await expect(s.service.pack(older.id, pack(older, { dispatch }), s.principal, NOW)).rejects.toMatchObject(
+				changed,
+			);
+		const { version } = older;
+		await expect(
+			s.service.cancel(older.id, { reason: 'Not needed', version }, s.principal, NOW),
+		).rejects.toMatchObject(changed);
+		await s.service.pack(older.id, pack(kept), s.principal, NOW);
+		const lines = older.lines.map(({ lineId, quantity }) => ({ lineId, arrived: quantity, damaged: 0, note: '' }));
+		await expect(
+			s.service.receive(older.id, { lines, short: 'carrier_claim', version }, s.principal, NOW),
+		).rejects.toMatchObject(changed);
+	});
+
 	it('dispatches within one GSTIN: layers leave oldest first at the sender, a delivery challan, transit in the books', async () => {
 		const s = setup();
 		const t = await packing(s);

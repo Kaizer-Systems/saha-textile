@@ -72,7 +72,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments } from '../cash/cash-payments';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { orderMoved, refuseIfMoved } from '../admin-orders/order-moved';
@@ -686,9 +686,7 @@ export class RefundVouchersService {
 		return this.tx.withTransaction(async (context) => {
 			const gone = next.status === 'refunded' || next.status === 'kept';
 			const done = gone ? await this.settle(next, actorId, context, now) : next;
-			await this.vouchers.save(done, before.updatedAt, context).catch((error: Error) => {
-				throw new ConflictException(accountsRefusal(error.message));
-			});
+			await this.vouchers.save(done, before.updatedAt, context).catch(refusedAs('refund_voucher_changed'));
 			if (gone) await this.adminOrders.moneyMoved(done.orderId, context, now);
 			await this.log.append(
 				actorId,

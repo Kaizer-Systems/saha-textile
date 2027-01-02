@@ -89,6 +89,8 @@ interface Options {
 	business?: boolean;
 	customerId?: string | null;
 	available?: number;
+	/** What the wallet answers when the money is taken back out of it. */
+	walletFails?: Error;
 	noWallet?: boolean;
 	/** The gift card service: whether the refund's new lots are still whole (none wired when left out). */
 	gift?: { whole: boolean };
@@ -202,7 +204,11 @@ function setup(o: Options = {}) {
 		o.noWallet
 			? null
 			: ({
-					move: async (input: Record<string, unknown>) => (walletMoves.push(input), input),
+					move: async (input: Record<string, unknown>) => {
+						if (o.walletFails) throw o.walletFails;
+						walletMoves.push(input);
+						return input;
+					},
 					availableToUndo: async (...args: unknown[]) => (undoAsked.push(args), o.available ?? 0),
 				} as never),
 		null,
@@ -475,6 +481,20 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 			}),
 		]);
 		expect(next.refund?.undone?.length).toBe(2);
+		// The customer spends it between the checks and the undo: refused as the checks would have; a fault is no refusal.
+		const undone = (walletFails: Error) =>
+			setup({ note: noteOf({ refund: wallet }), available: 900, walletFails }).service.undoRefund(
+				'cn_2',
+				write(),
+				'adm_owner',
+				NOW,
+			);
+		await expect(undone(new Error('wallet_balance_short'))).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'credit_note_refund_undo_refused:wallet_short' },
+		});
+		const fault = new Error('the disk is full');
+		await expect(undone(fault)).rejects.toBe(fault);
 		// All of it to the wallet: its amount and mark-up come back, and nothing else to check.
 		const all = setup({
 			note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, voucherId: 'jv_70' }) }),

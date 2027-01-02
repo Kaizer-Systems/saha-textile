@@ -55,7 +55,7 @@ import {
 	MONEY_LANDING_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { seenRows } from '../locations/location-reach.guard';
@@ -290,7 +290,7 @@ export class BanksService {
 				updatedAt: at,
 				updatedBy: by,
 			};
-			await this.repo.insert(account, context);
+			await this.repo.insert(account, context).catch(refusedAs('bank_account_exists'));
 			return account;
 		};
 		return addingOnce(this.tx, 'bankAccount', adding, ({ id }) => ({ id }));
@@ -326,11 +326,10 @@ export class BanksService {
 		const { id: groupId } = await this.groupFor(write.kind);
 		return this.tx.withTransaction(async (context) => {
 			const { version, ...details } = write;
-			const saved = await this.repo.save(
-				{ ...current, ...details, updatedAt: now.toISOString(), updatedBy: by },
-				version,
-				context,
-			);
+			const saved = await this.repo
+				.save({ ...current, ...details, updatedAt: now.toISOString(), updatedBy: by }, version, context)
+				.catch(refusedAs('bank_account_changed'))
+				.catch(refusedAs('bank_account_exists'));
 			// Copied value: the ledger's name, group and whether it is active follow the account in the account's own step.
 			await this.ledger.saveLedger(
 				current.ledgerId,

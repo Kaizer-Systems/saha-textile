@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-	BadRequestException,
-	ConflictException,
-	Inject,
-	Injectable,
-	NotFoundException,
-	Optional,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
 	GST_FIGURES_NEEDED,
 	type GstRegistration,
@@ -87,7 +80,7 @@ import {
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { AssetSales } from './asset-sales';
 import { gstLaw, gstReturnRules, hsnRates } from './gst-law-entries';
 import { cashOnly, GstSchemesService, quarterCredit, type SchemeWork } from './gst-schemes.service';
@@ -875,14 +868,8 @@ export class GstReturnsService {
 		return documents.sort((a, b) => a.at.localeCompare(b.at));
 	}
 
-	private async save(draft: GstReturnDraft, expectedVersion: number | null, context?: TransactionContext) {
-		try {
-			return await this.drafts.save(draft, expectedVersion, context);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'gst_draft_changed')
-				throw new ConflictException(accountsRefusal('gst_draft_changed'));
-			throw error;
-		}
+	private save(draft: GstReturnDraft, expectedVersion: number | null, context?: TransactionContext) {
+		return this.drafts.save(draft, expectedVersion, context).catch(refusedAs('gst_draft_changed'));
 	}
 
 	/** The GST rates a bill line can carry (RS-GST): those in force on a day, or every rate the set lists. */

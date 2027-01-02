@@ -7,6 +7,7 @@ import { NgbDate, type NgbDropdown } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setDateLanguage } from '@core/i18n/date-language';
+import { dayValue } from '@shared/ui/date-box/date-box-i18n';
 
 import { PeriodPicker } from './period-picker';
 import english from '../../../../../public/assets/i18n/en.json';
@@ -305,6 +306,97 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 		fixture.componentRef.setInput('range', null);
 		fixture.detectChanges();
 		expect([picker.fromDate(), picker.toDate()]).toEqual([null, null]);
+	});
+
+	describe('while the page’s own days are on their way', () => {
+		const opened = (inputs: Record<string, unknown> = {}) => {
+			vi.useFakeTimers({ now: new Date(2026, 10, 20, 12), toFake: ['Date'] });
+			const page = setup({ start: 'custom', choices: ['custom'], range: null, ...inputs });
+			const press = (at: HTMLElement) => {
+				at.click();
+				page.fixture.detectChanges();
+			};
+			const turn = () => press(page.root.querySelector('a') as HTMLElement);
+			turn();
+			return {
+				...page,
+				shut: turn,
+				click: (n: number) => press(dayIn(page.root, n)),
+				arrives: (from: string, to: string) => {
+					page.fixture.componentRef.setInput('range', { from, to });
+					page.fixture.detectChanges();
+				},
+				days: () => [page.picker.fromDate(), page.picker.toDate()].map((day) => day && dayValue(day)),
+			};
+		};
+
+		it('keeps the first day somebody has clicked, and the next click is its last', () => {
+			const { root, picked, click, arrives } = opened();
+			click(9);
+			// The limits have been read: the page fills in the days it opens on.
+			arrives('2026-11-01', '2026-11-20');
+			expect(root.querySelector<HTMLInputElement>('.custom-dt-picker input')?.value).toBe('9 Nov 2026 → …');
+			click(12);
+			expect(picked).toEqual([{ period: 'custom', from: '2026-11-09', to: '2026-11-12' }]);
+		});
+
+		it('shows the page’s days once the menu shuts without a last one', () => {
+			const { click, arrives, shut, days } = opened();
+			click(9);
+			arrives('2026-11-01', '2026-11-20');
+			// Another first day, before that one.
+			click(5);
+			expect(days()).toEqual(['2026-11-05', null]);
+			shut();
+			expect(days()).toEqual(['2026-11-01', '2026-11-20']);
+		});
+
+		it('keeps no first day that the limits which came with them shut', () => {
+			const { fixture, click, arrives, days } = opened();
+			const before = (on: string) =>
+				fixture.componentRef.setInput('limits', {
+					meaning: 'view',
+					grain: 'day',
+					first: { on, why: 'before_books' },
+					last: { on: '2026-11-20', why: 'after_today' },
+					shut: [],
+					today: '2026-11-20',
+				});
+			click(9);
+			before('2026-11-09');
+			arrives('2026-11-09', '2026-11-20');
+			expect(days()).toEqual(['2026-11-09', null]);
+			before('2026-11-10');
+			arrives('2026-11-10', '2026-11-20');
+			expect(days()).toEqual(['2026-11-10', '2026-11-20']);
+		});
+
+		it('leaves them out once a period is chosen in place of days', () => {
+			const { root, click, arrives, days } = opened({ choices: ['last_month', 'custom'] });
+			click(9);
+			arrives('2026-11-01', '2026-11-20');
+			(root.querySelector('button.dropdown-item') as HTMLElement).click();
+			expect(days()).toEqual([null, null]);
+		});
+
+		it('shows them at once where the menu is shut, though a first day was left in it', () => {
+			const { click, arrives, shut, days } = opened();
+			click(9);
+			shut();
+			expect(days()).toEqual(['2026-11-09', null]);
+			arrives('2026-11-01', '2026-11-20');
+			expect(days()).toEqual(['2026-11-01', '2026-11-20']);
+		});
+
+		it('follows the page where nobody has clicked, and again after a whole pick', () => {
+			const { click, arrives, days } = opened();
+			arrives('2026-11-01', '2026-11-20');
+			expect(days()).toEqual(['2026-11-01', '2026-11-20']);
+			click(9);
+			click(12);
+			arrives('2026-11-02', '2026-11-03');
+			expect(days()).toEqual(['2026-11-02', '2026-11-03']);
+		});
 	});
 
 	describe('with no end', () => {

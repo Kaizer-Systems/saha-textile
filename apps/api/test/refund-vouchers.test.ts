@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -42,6 +42,8 @@ interface Options {
 	noBuyer?: boolean;
 	noOrder?: boolean;
 	staleSave?: boolean;
+	/** What the store throws when a voucher is saved. */
+	saveFails?: Error;
 	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
 	paidAheadINR?: number | null;
 	noCreditNotes?: boolean;
@@ -98,6 +100,7 @@ function setup(options: Options = {}) {
 	);
 	memory.aheadINR = options.paidAheadINR;
 	memory.staleSave = options.staleSave ?? false;
+	memory.saveFails = options.saveFails ?? null;
 	const gateway = refundGateway({ answer: options.answer, listed: options.listed });
 	const service = new RefundVouchersService(
 		memory.adminOrders as never,
@@ -597,7 +600,15 @@ describe('a refund voucher afterwards (C2)', () => {
 		expect(noReference.gateway.read).toEqual([]);
 		const raced = setup({ staleSave: true });
 		raced.vouchers.push({ ...failed! });
-		await expect(raced.service.retry(failed!.id, null, NOW)).rejects.toBeInstanceOf(ConflictException);
+		await expect(raced.service.retry(failed!.id, null, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'refund_voucher_changed' },
+		});
+		// A fault of the store is no refusal: MongoDB runs its step again by it.
+		const fault = new Error('the disk is full');
+		const down = setup({ saveFails: fault });
+		down.vouchers.push({ ...failed! });
+		await expect(down.service.retry(failed!.id, null, NOW)).rejects.toBe(fault);
 		await made.service.printed(failed!.id, 'adm_1');
 		expect(made.logged.at(-1)?.action).toBe('refundVoucher.print');
 	});

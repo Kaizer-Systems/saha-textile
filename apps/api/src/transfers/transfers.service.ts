@@ -95,7 +95,7 @@ import {
 	TRANSACTION_MANAGER,
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { seeListOr, seesPlace } from '../locations/location-reach.guard';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -175,7 +175,7 @@ export class TransfersService implements OnModuleInit {
 		await this.tx.withTransaction(async (context) => {
 			const transfer = await this.repo.get(transferId, context);
 			if (!transfer) return;
-			const saved = await this.repo.save(
+			const saved = await this.save(
 				{
 					...transfer,
 					ewayBillNumber: change.action === 'cancel' ? null : change.ewbNumber,
@@ -187,6 +187,11 @@ export class TransfersService implements OnModuleInit {
 			);
 			await this.log(change.by, `transfer.eway_bill_${change.action}`, saved, context);
 		});
+	}
+
+	/** Saved over the version its page read, or refused when somebody else saved the transfer since. */
+	private save(transfer: StockTransfer, version: number, context: TransactionContext): Promise<StockTransfer> {
+		return this.repo.save(transfer, version, context).catch(refusedAs('transfer_changed'));
 	}
 
 	private async scope(principal: AuthenticatedPrincipal | undefined): Promise<Scope> {
@@ -392,7 +397,7 @@ export class TransfersService implements OnModuleInit {
 			await this.repo.insert(sent, context);
 			await this.log(scope.userId, 'transfer.send', sent, context);
 			if (backOf) {
-				const linked = await this.repo.save(
+				const linked = await this.save(
 					{
 						...backOf,
 						sentBackBy: [...backOf.sentBackBy, { id: sent.id, number: sent.number }],
@@ -494,16 +499,12 @@ export class TransfersService implements OnModuleInit {
 			if (!write.approve) {
 				if (write.reason.length < 3) throw refuse('transfer_reason_needed');
 				const rejected = { ...this.step(transfer, 'rejected', scope.userId, at), rejectReason: write.reason };
-				const saved = await this.repo.save(rejected, write.version, context);
+				const saved = await this.save(rejected, write.version, context);
 				await this.log(scope.userId, 'transfer.reject', saved, context);
 				return saved;
 			}
 			await this.keep(transfer, scope.userId, at, context);
-			const saved = await this.repo.save(
-				this.step(transfer, 'packing', scope.userId, at),
-				write.version,
-				context,
-			);
+			const saved = await this.save(this.step(transfer, 'packing', scope.userId, at), write.version, context);
 			await this.log(scope.userId, 'transfer.approve', saved, context);
 			return saved;
 		});
@@ -551,7 +552,7 @@ export class TransfersService implements OnModuleInit {
 				throw conflict('transfer_already_left');
 			if (transfer.status === 'packing') await this.release(transfer, scope.userId, at, context);
 			const cancelled = { ...this.step(transfer, 'cancelled', scope.userId, at), rejectReason: write.reason };
-			const saved = await this.repo.save(cancelled, write.version, context);
+			const saved = await this.save(cancelled, write.version, context);
 			await this.log(scope.userId, 'transfer.cancel', saved, context);
 			return saved;
 		});
@@ -699,7 +700,7 @@ export class TransfersService implements OnModuleInit {
 				},
 				voucherIds: reversal ? [...transfer.voucherIds, reversal.id] : transfer.voucherIds,
 			};
-			const saved = await this.repo.save(next, write.version, context);
+			const saved = await this.save(next, write.version, context);
 			await this.log(scope.userId, `transfer.undo_${write.how}`, saved, context);
 			return saved;
 		});
@@ -872,12 +873,12 @@ export class TransfersService implements OnModuleInit {
 				updatedAt: at,
 			};
 			if (!write.dispatch) {
-				const saved = await this.repo.save(next, write.version, context);
+				const saved = await this.save(next, write.version, context);
 				await this.log(scope.userId, 'transfer.pack', saved, context);
 				return saved;
 			}
 			const dispatched = await this.dispatch(next, scope.userId, now, context);
-			const saved = await this.repo.save(dispatched, write.version, context);
+			const saved = await this.save(dispatched, write.version, context);
 			await this.log(scope.userId, 'transfer.dispatch', saved, context);
 			if (saved.ewayBillNumber) await this.recordEWayBill(saved, scope.userId, now);
 			return saved;
@@ -920,7 +921,7 @@ export class TransfersService implements OnModuleInit {
 				vehicle: write.vehicle || transfer.vehicle,
 				updatedAt: at,
 			};
-			const result = await this.repo.save(next, write.version, context);
+			const result = await this.save(next, write.version, context);
 			await this.log(scope.userId, 'transfer.eway_bill_entered', result, context);
 			await this.recordEWayBill(result, scope.userId, now);
 			return result;
@@ -1341,7 +1342,7 @@ export class TransfersService implements OnModuleInit {
 				lostInputTax: inputTaxHalves(lostTax.taxINR),
 				voucherIds: [...transfer.voucherIds, voucher.id],
 			};
-			const saved = await this.repo.save(received, write.version, context);
+			const saved = await this.save(received, write.version, context);
 			await this.log(scope.userId, 'transfer.receive', saved, context);
 			return saved;
 		});

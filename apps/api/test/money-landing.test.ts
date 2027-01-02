@@ -77,9 +77,19 @@ describe('where money lands', () => {
 		const first = await routes.save(write({ paidInCash: 'led_cash' }), { userId: 'adm_owner' } as never);
 		expect(first.paidInCash).toBe('led_cash');
 		// A card that was filled before that save.
-		await expect(routes.save(write(), undefined)).rejects.toThrow('money_landing_changed');
+		await expect(routes.save(write(), undefined)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'money_landing_changed' },
+		});
 		expect(await routes.get()).toEqual(first);
 		expect((await routes.save(write({ expectedUpdatedAt: first.updatedAt }), undefined)).updatedBy).toBeNull();
 		expect((await routes.get()).paidInCash).toBeNull();
+	});
+
+	it('passes a fault of the store on, which is no refusal', async () => {
+		const { service, store } = setup();
+		const fault = new Error('the disk is full');
+		store.save = () => Promise.reject(fault);
+		await expect(service.save(write(), null)).rejects.toBe(fault);
 	});
 });

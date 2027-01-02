@@ -468,8 +468,13 @@ describe('changing a correction', () => {
 		const row = await service.record(write() as never, owner, NOW);
 		register.save.mockRejectedValueOnce(new Error('gov_correction_changed'));
 		await expect(service.edit(row.id, write({ version: 0 }) as never, owner, NOW)).rejects.toMatchObject({
+			status: 409,
 			response: refusal('gov_correction_changed'),
 		});
+		// A fault of the store is no refusal: MongoDB runs its step again by it.
+		const fault = new Error('the disk is full');
+		register.save.mockRejectedValueOnce(fault);
+		await expect(service.edit(row.id, write({ version: 0 }) as never, owner, NOW)).rejects.toBe(fault);
 	});
 });
 

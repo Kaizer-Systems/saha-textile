@@ -34,6 +34,8 @@ export class RefundMemory {
 	aheadINR: number | null | undefined;
 	/** The voucher's save finds a copy someone else saved. */
 	staleSave = false;
+	/** A fault of the store when a voucher is saved. */
+	saveFails: Error | null = null;
 
 	constructor(
 		order: Row,
@@ -202,6 +204,7 @@ export class RefundMemory {
 		list: async () => ({ items: this.vouchers, total: this.vouchers.length }),
 		save: async (voucher: RefundVoucher, expected: string) => {
 			const at = this.vouchers.findIndex((v) => v.id === voucher.id);
+			if (this.saveFails) throw this.saveFails;
 			if (this.staleSave || this.vouchers[at]?.updatedAt !== expected) throw new Error('refund_voucher_changed');
 			this.vouchers[at] = voucher;
 		},

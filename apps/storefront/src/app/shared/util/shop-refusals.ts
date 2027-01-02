@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { lengthText } from '@core/catalog/metre-length';
 
 import { apiIssue } from './api-issue';
@@ -87,13 +89,16 @@ export interface SaidRefusal {
 
 /**
  * What a refusal is called in the shop's words, by the code of its first issue: the one place that turns a code into its
- * sentence. The figures (the most pieces, the shortest cut) and the names come with the refusal. Null for a code without
- * words and for any other failure: the page then says its own general sentence, never the code.
+ * sentence. The figures (the most pieces, the shortest cut) and the names come with the refusal. A call that got no answer
+ * has its words here too (`LostAnswerInterceptor`). Null for a code without words and for any other failure: the page
+ * then says its own general sentence, never the code.
  */
 export function saidRefusal(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): SaidRefusal | null {
+	const lost = lostCodeOf(error);
+	if (lost) return { key: lost, params: {} };
 	const { code, params } = apiIssue(error);
 	const key = SAID_NAMED[code] ?? (SAID_REFUSALS.has(code) ? `refused_${code}` : null);
 	const figure = FIGURES[code];

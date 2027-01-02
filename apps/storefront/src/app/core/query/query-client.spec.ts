@@ -5,6 +5,8 @@ import { TestBed } from '@angular/core/testing';
 import { dehydrate, QueryClient, QueryObserver } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { noAnswer } from '@shared/util/lost-calls.testing';
+
 import { QUERY_CLIENT, QUERY_STATE, isPublicQuery, isPublicRequest } from './query-client';
 import { provideQueryTransfer, provideServerQueryWait } from './query-transfer.server';
 
@@ -57,7 +59,7 @@ describe('QUERY_CLIENT', () => {
 		expect(answer(3, new Error('x'))).toBe(false);
 		expect(answer(0, new HttpErrorResponse({ status: 404 }))).toBe(false);
 		expect(answer(0, new HttpErrorResponse({ status: 500 }))).toBe(true);
-		expect(answer(0, new HttpErrorResponse({ status: 0 }))).toBe(true);
+		expect(answer(0, noAnswer())).toBe(true);
 	});
 
 	it('picks up what the server shipped, once', () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { LOST_SENTENCES, noAnswer } from '@shared/util/lost-calls.testing';
+
 import { apiIssueCode } from './api-issue';
 import { PRODUCT_REFUSALS, SAID_NAMED, SAID_REFUSALS, saidRefusal } from './shop-refusals';
 import { refusedCall as refused, spoken } from './shop-refusals.testing';
@@ -49,6 +51,14 @@ describe('refusals said the same way on every page', () => {
 		});
 		for (const code of ['too_many_pieces', 'below_shortest_cut', 'country_not_offered'])
 			expect(saidRefusal(refused(code), spoken()), code).toBeNull();
+	});
+
+	it.each(['en', 'bn'] as const)('says first that no answer came, in %s', (lang) => {
+		for (const [code, sentence] of Object.entries(LOST_SENTENCES)) {
+			const said = saidRefusal(noAnswer(code as keyof typeof LOST_SENTENCES), spoken(lang));
+			expect(said).toEqual({ key: code, params: {} });
+			expect(spoken(lang).translate(code)).toBe(sentence[lang]);
+		}
 	});
 
 	it('reads no code where there is none', () => {

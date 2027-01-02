@@ -6,6 +6,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ApiErrorCode } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { noAnswer } from '@shared/util/lost-calls.testing';
+
 import { refusalCode } from './refusal-code';
 
 /**
@@ -64,6 +66,14 @@ describe('refusalCode', () => {
 		expect(refusalCode(new Error('network down'), 'registration_failed')).toBe('registration_failed');
 		expect(refusalCode(null, 'social_failed')).toBe('social_failed');
 		expect(refusalCode({ error: {} }, 'social_failed')).toBe('social_failed');
+	});
+
+	it('says that no answer came where there is no reason to read, and keeps a reason that is there', () => {
+		expect(refusalCode(noAnswer('no_answer_save'), 'registration_failed')).toBe('no_answer_save');
+		const again = Object.assign(httpError({ code: 'conflict', issues: [{ code: 'stale_revision' }] }), {
+			lostCode: 'changed_after_no_answer',
+		});
+		expect(refusalCode(again)).toBe('stale_revision');
 	});
 
 	/** An issue without a code must not shadow a usable envelope code. */

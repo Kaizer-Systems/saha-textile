@@ -5,6 +5,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { AccountStore } from './account.store';
 import { AuthStore } from './auth.store';
@@ -106,6 +107,30 @@ describe('AuthStore sign-in methods', () => {
 		await expect(store.verifyLoginOtp({ identifier: 'a', code: '1' })).resolves.toBe(false);
 		expect(store.error()).toBe('invalid_or_expired_code');
 		expect(store.status()).toBe('anonymous');
+	});
+
+	it('says that no answer came, never that the password, the code or the link is wrong', async () => {
+		const { store, gateway } = setup();
+		const cut = () => throwError(() => noAnswer()) as never;
+		const presses = [
+			['loginWithPassword', { identifier: 'a@b.co', password: 'x' }],
+			['verifyLoginOtp', { identifier: 'a@b.co', code: '123456' }],
+			['requestLoginOtp', 'a@b.co'],
+			['requestPasswordReset', 'a@b.co'],
+			['resetPassword', { token: 't', newPassword: 'p' }],
+			['finaliseSignup', { termsAccepted: true, offers: false }],
+			['signInFromSignup', 'email'],
+			['activateAccount', { token: 't', termsAccepted: true, offers: false }],
+		] as const;
+		for (const [method, input] of presses) {
+			gateway[method].mockReturnValue(cut());
+			const press = store[method] as (value: unknown) => Promise<boolean>;
+			await expect(press(input), method).resolves.toBe(false);
+			expect([store.error(), store.pending()], method).toEqual(['no_answer_again', false]);
+			store.clearError();
+		}
+		gateway.verifyEmail.mockReturnValue(cut());
+		await expect(store.verifyEmail('t')).resolves.toEqual({ refusal: 'no_answer_again' });
 	});
 
 	it('keeps the stable refusal code from signup, or the generic key', async () => {

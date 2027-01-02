@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { phoneCodesFor, splitPhone as readPhone, type CountryLists } from '@saha-textile/core-domain/countries';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -310,7 +311,10 @@ export class Register {
 		confirmation?.updateValueAndValidity({ emitEvent: false });
 	}
 
-	/** Asks what the activation link shows. Opening it changes nothing; a bad link goes home with the toast. */
+	/**
+	 * Asks what the activation link shows. Opening it changes nothing; a bad link goes home with the toast. When no answer
+	 * came, nothing is known about the link: the page stays and says so, and opens it again when it is loaded again.
+	 */
 	async readActivationLink(): Promise<void> {
 		const token = this.activationToken();
 		if (!token) return this.leaveActivation('link_invalid');
@@ -320,7 +324,9 @@ export class Register {
 			this.form.patchValue({ name: view.displayName ?? '', email: view.email ?? '' });
 			if (view.phone) this.showPhone(view.phone);
 		} catch (error) {
-			await this.leaveActivation(refusalCode(error, 'link_invalid'));
+			const lost = lostCodeOf(error);
+			if (lost) this.refusal.set(lost);
+			else await this.leaveActivation(refusalCode(error, 'link_invalid'));
 		}
 	}
 

@@ -44,6 +44,7 @@ import { CatalogLocaleInterceptor } from './core/interceptors/catalog-locale.int
 import { ClientBuildInterceptor } from './core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from './core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from './core/interceptors/loader.interceptor';
+import { LostAnswerInterceptor } from './core/interceptors/lost-answer.interceptor';
 import { OnceKeyInterceptor } from './core/interceptors/once-key.interceptor';
 import { provideAppUpdate } from './core/pwa/app-update';
 import { QUERY_CLIENT, isPublicRequest } from './core/query/query-client';
@@ -106,6 +107,13 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Last, so nearest the API (a server render's time limit alone is nearer): everyone above finds beside the failure
+		// that no answer came.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: LostAnswerInterceptor,
 			multi: true,
 		},
 		importProvidersFrom(BrowserModule, BrowserAnimationsModule),

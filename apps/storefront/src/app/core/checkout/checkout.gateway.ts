@@ -58,8 +58,11 @@ export class CheckoutGateway {
 		});
 	}
 
+	/** Why Pay was refused, or got no answer, stands on the page where it belongs, so it gets no notice of its own. */
 	place(body: CheckoutPlace): Observable<CheckoutHandoff> {
-		return this.http.post<CheckoutHandoff>(this.api('/storefront/checkout/place'), body);
+		return this.http.post<CheckoutHandoff>(this.api('/storefront/checkout/place'), body, {
+			context: backgroundRequest(),
+		});
 	}
 
 	attempt(attemptId: string): Observable<CheckoutPaymentOutcome> {

@@ -633,6 +633,8 @@ test.describe('One box for a from and an until', () => {
 		box: string;
 		path: string;
 		ask?: string;
+		/** It opens without days; every other list fills in days of its own once the API has said which it takes. */
+		opensEmpty?: true;
 		early: string;
 		order: string;
 	}[] = [
@@ -666,6 +668,7 @@ test.describe('One box for a from and an until', () => {
 			page: 'stock/movements',
 			box: '#moves_days',
 			path: '/admin/stock-reports/movements',
+			opensEmpty: true,
 			early: 'report_day_in_future',
 			order: 'date_before_start',
 		},
@@ -677,7 +680,9 @@ test.describe('One box for a from and an until', () => {
 		}) => {
 			await page.goto(`${ADMIN}/${list.page}`);
 			const box = page.locator(list.box);
-			await expect(box).toBeVisible();
+			// The box stands there before the page has filled in its days: what is typed must not be judged against that.
+			if (list.opensEmpty) await expect(box).toBeVisible();
+			else await expect(box).toContainText('–');
 			await typesNothing(page, box);
 			await menuFits(page, box);
 			// A day to come is grey, or on a page that can't be turned to.

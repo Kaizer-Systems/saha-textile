@@ -525,6 +525,13 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await invoices.linkShipment('ti_5', 'shp_5');
 		expect((await invoices.findByShipment('shp_5'))?.id).toBe('ti_5');
 		await expect(invoices.linkShipment('ti_5', 'shp_6')).rejects.toThrow('invoice_already_linked');
+		// Those of several parcels at once, for the rows of a courier's bill; the ones without a parcel are never among them.
+		const ofParcels = await invoices.findByShipments(['shp_1', 'shp_5', 'shp_none']);
+		expect(ofParcels.map((i) => [i.id, i.shipmentId]).sort()).toEqual([
+			['ti_1', 'shp_1'],
+			['ti_5', 'shp_5'],
+		]);
+		expect(await invoices.findByShipments([])).toEqual([]);
 	});
 
 	it('adds groups and new ledgers, and says why a write failed', async () => {

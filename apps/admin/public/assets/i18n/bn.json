@@ -78,6 +78,8 @@
 	"mailbox_contact_goes_to": "যোগাযোগের বার্তা যায়",
 	"mailbox_contact_help": "শুধু চালু মেলবক্স বেছে নেওয়া যায়। এটি বন্ধ হয়ে গেলে বার্তাগুলি নিরাপদে অপেক্ষা করে এবং আবার যুক্ত হলে পৌঁছে যায়।",
 	"mailbox_contact_none": "এখনও কোথাও নয় (বার্তা অপেক্ষা করবে)",
+	"mailbox_contact_own_address": "{{address}} (দোকানের নিজের ঠিকানা)",
+	"mailbox_contact_always_help": "মেলবক্সটি এখানে যুক্ত না থাকলেও বার্তা সবসময় Gmail-এ এই ঠিকানায় পৌঁছায়। নতুন করে শুধু চালু মেলবক্স বেছে নেওয়া যায়।",
 	"mailbox_access_title": "কে {{address}} ব্যবহার করতে পারবেন",
 	"mailbox_admin_user": "অ্যাডমিন ব্যবহারকারী",
 	"mailbox_can_read": "পড়া",

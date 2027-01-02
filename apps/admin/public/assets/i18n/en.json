@@ -78,6 +78,8 @@
 	"mailbox_contact_goes_to": "Contact Us messages go to",
 	"mailbox_contact_help": "Only working mailboxes can be chosen. If it stops working, messages wait safely and are delivered once it is reconnected.",
 	"mailbox_contact_none": "Nowhere yet (messages wait)",
+	"mailbox_contact_own_address": "{{address}} (the shop's own address)",
+	"mailbox_contact_always_help": "Messages always arrive at this address in Gmail, also while the mailbox isn't connected here. Only a working mailbox can be newly chosen.",
 	"mailbox_access_title": "Who can use {{address}}",
 	"mailbox_admin_user": "Admin user",
 	"mailbox_can_read": "Read",

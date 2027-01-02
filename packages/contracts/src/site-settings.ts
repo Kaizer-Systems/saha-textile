@@ -354,7 +354,7 @@ export const StorefrontBrand = ResolvedBrandLogos.extend({
 });
 export type StorefrontBrand = z.infer<typeof StorefrontBrand>;
 
-/** Where Contact Us messages go: one connected mailbox, or nowhere (messages wait). */
+/** Where Contact Us messages go: one mailbox; null for the add-only key's own address, or nowhere without it (messages wait). */
 export const ContactMailboxSettings = z.object({ mailboxId: z.string().min(1).nullable() });
 export type ContactMailboxSettings = z.infer<typeof ContactMailboxSettings>;
 

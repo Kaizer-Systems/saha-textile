@@ -62,7 +62,9 @@ describe.skipIf(!canRun())('a save of the mailboxes is whole, and there once', {
 		getDraft: vi.fn(async () => null),
 		importMessage: vi.fn(async () => ({ id: 'gm_9' })),
 	};
-	const config = { mail: { tokenKey: KEY.toString('base64'), adminUrl: 'https://admin.test' } } as never;
+	const config = {
+		mail: { tokenKey: KEY.toString('base64'), adminUrl: 'https://admin.test', domain: 'saha-textile.test' },
+	} as never;
 
 	const books = new MailboxBookkeeping(mailboxes, audit, new MongoAdminUserRepository(), transactions);
 	/** One server's own copy of the Inbox. */

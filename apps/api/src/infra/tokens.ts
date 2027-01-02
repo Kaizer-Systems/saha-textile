@@ -133,6 +133,8 @@ export const MEDIA_CUT_REPOSITORY = Symbol('MediaCutRepository');
 export const LANGUAGE_COVERAGE_REPOSITORY = Symbol('LanguageCoverageRepository');
 /** Gmail mailboxes in the admin and Contact Us delivery (owner log § stores, Contact Us and Gmail mailboxes). */
 export const MAILBOX_PORT = Symbol('MailboxPort');
+/** The add-only way into Gmail for Contact Us messages; null on a server without its key. */
+export const MAIL_DROP = Symbol('MailDropPort');
 export const MAILBOX_REPOSITORY = Symbol('MailboxRepository');
 export const MAILBOX_ACCESS_REPOSITORY = Symbol('MailboxAccessRepository');
 export const MAILBOX_TOKEN_STORE = Symbol('MailboxTokenStore');

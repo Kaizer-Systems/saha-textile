@@ -6,6 +6,7 @@ import {
 	withNeededRights,
 	type ClaimedContactMessage,
 	type ContactMessageRepository,
+	type LeavingContactMessage,
 	type MailboxAccessRepository,
 	type MailboxNews,
 	type MailboxOutboxRepository,
@@ -19,6 +20,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import {
+	CONTACT_MESSAGE_RETENTION_SECONDS,
 	ContactMessageModel,
 	MailboxAccessModel,
 	MailboxModel,
@@ -275,7 +277,8 @@ const toContactMessage = (doc: ContactMessageDoc): ContactMessage =>
 		gmailMessageId: doc.gmailMessageId,
 		attempts: doc.attempts,
 		lastError: doc.lastError,
-		refusedSince: iso(doc.refusedSince),
+		triedAt: iso(doc.triedAt),
+		leavingSaidAt: iso(doc.leavingSaidAt),
 		claimedBy: doc.claimedBy ?? null,
 		claimUntil: iso(doc.claimUntil),
 		createdAt: iso(doc.createdAt),
@@ -287,8 +290,11 @@ const CONTACT_DUE = {
 	$or: [{ status: { $in: ['queued', 'failed'] } }, { status: 'sending', $expr: { $lt: ['$claimUntil', '$$NOW'] } }],
 };
 
+/** Still on its way, whoever holds it. */
+const NOT_ARRIVED = { status: { $in: ['queued', 'failed', 'sending'] } };
+
 const contactFields = (message: ContactMessage) => {
-	const { id, createdAt, deliveredAt, claimUntil, refusedSince, ...rest } = ContactMessage.parse(message);
+	const { id, createdAt, deliveredAt, claimUntil, triedAt, leavingSaidAt, ...rest } = ContactMessage.parse(message);
 	return {
 		id,
 		fields: {
@@ -296,7 +302,8 @@ const contactFields = (message: ContactMessage) => {
 			createdAt: new Date(createdAt),
 			deliveredAt: date(deliveredAt),
 			claimUntil: date(claimUntil),
-			refusedSince: date(refusedSince),
+			triedAt: date(triedAt),
+			leavingSaidAt: date(leavingSaidAt),
 		},
 	};
 };
@@ -315,7 +322,16 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 	async claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null> {
 		const before = await ContactMessageModel.findOneAndUpdate(
 			{ _id: id, ...CONTACT_DUE },
-			[{ $set: { status: 'sending', claimedBy: holder, claimUntil: { $add: ['$$NOW', forMs] } } }],
+			[
+				{
+					$set: {
+						status: 'sending',
+						claimedBy: holder,
+						claimUntil: { $add: ['$$NOW', forMs] },
+						triedAt: '$$NOW',
+					},
+				},
+			],
 			{ returnDocument: 'before', updatePipeline: true },
 		)
 			.lean<ContactMessageDoc>()
@@ -353,14 +369,44 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		return doc ? toContactMessage(doc) : null;
 	}
 
-	async listPending(refusedSince: string, limit: number): Promise<ContactMessage[]> {
-		const stillTried = { $or: [{ refusedSince: null }, { refusedSince: { $gte: new Date(refusedSince) } }] };
-		const docs = await ContactMessageModel.find({ $and: [CONTACT_DUE, stillTried] })
-			.sort({ createdAt: 1 })
+	async listPending(since: string, limit: number): Promise<ContactMessage[]> {
+		const notTried = { $or: [{ triedAt: null }, { triedAt: { $lt: new Date(since) } }] };
+		const docs = await ContactMessageModel.find({ $and: [CONTACT_DUE, notTried] })
+			.sort({ triedAt: 1, createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()
 			.exec();
 		return docs.map(toContactMessage);
+	}
+
+	async waiting(): Promise<{ count: number; lastError: string | null }> {
+		const [count, newest] = await Promise.all([
+			ContactMessageModel.countDocuments(NOT_ARRIVED).exec(),
+			ContactMessageModel.findOne(NOT_ARRIVED).sort({ triedAt: -1 }).lean<ContactMessageDoc>().exec(),
+		]);
+		return { count, lastError: newest?.lastError ?? null };
+	}
+
+	async listLeaving(withinMs: number, limit: number): Promise<LeavingContactMessage[]> {
+		const keptMs = CONTACT_MESSAGE_RETENTION_SECONDS * 1000;
+		const docs = await ContactMessageModel.find({
+			...NOT_ARRIVED,
+			createdAt: { $lt: new Date(Date.now() + withinMs - keptMs) },
+			leavingSaidAt: null,
+		})
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<ContactMessageDoc[]>()
+			.exec();
+		return docs.map(({ _id, createdAt }) => ({
+			id: _id,
+			createdAt: createdAt.toISOString(),
+			leavesAt: new Date(createdAt.getTime() + keptMs).toISOString(),
+		}));
+	}
+
+	async saidLeaving(ids: readonly string[]): Promise<void> {
+		await ContactMessageModel.updateMany({ _id: { $in: ids } }, { $set: { leavingSaidAt: new Date() } }).exec();
 	}
 }
 

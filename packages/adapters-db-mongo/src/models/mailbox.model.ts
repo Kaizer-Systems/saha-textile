@@ -186,7 +186,8 @@ export interface ContactMessageDoc {
 	gmailMessageId: string | null;
 	attempts: number;
 	lastError: string | null;
-	refusedSince?: Date | null;
+	triedAt?: Date | null;
+	leavingSaidAt?: Date | null;
 	claimedBy?: string | null;
 	claimUntil?: Date | null;
 	createdAt: Date;
@@ -209,7 +210,8 @@ const ContactMessageSchema = new Schema<ContactMessageDoc>(
 		gmailMessageId: { type: String, default: null },
 		attempts: { type: Number, default: 0 },
 		lastError: { type: String, default: null },
-		refusedSince: { type: Date, default: null },
+		triedAt: { type: Date, default: null },
+		leavingSaidAt: { type: Date, default: null },
 		claimedBy: { type: String, default: null },
 		claimUntil: { type: Date, default: null },
 		createdAt: { type: Date, required: true },

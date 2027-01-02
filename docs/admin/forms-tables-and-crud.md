@@ -291,8 +291,9 @@ opens the browser's developer tools and takes `disabled` out of the page's HTML:
 No form does anything for it: `[disabled]` or `control.disable()` is enough, and a field the admin opens works at once.
 
 **This is a convenience, not a protection.** Anybody can send a request without the page. So for every field that can be
-disabled the API decides by itself: it refuses a changed value in plain words, or works the value out again and ignores
-the one that was sent (the PAN and State from a GSTIN). A new disabled field comes with an API test that sends the
+disabled the API decides by itself: it refuses a changed value in plain words (the State that a GSTIN doesn't have), or
+works the value out again and ignores the one that was sent (the PAN from a GSTIN), or keeps the saved one (a credit
+limit without the permission for it). A new disabled field comes with an API test that sends the
 changed value, as `apps/api/test/disabled-fields-replica-set.test.ts` does.
 
 ## CRUD state model

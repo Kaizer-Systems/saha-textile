@@ -172,20 +172,29 @@ describe.skipIf(!canRun())('a value changed in a field that is disabled, sent ov
 		expect([kept?.['entityType'], kept?.['entityId']]).toEqual([undefined, undefined]);
 	});
 
-	it('works out a business’s PAN and State from its GSTIN again', async () => {
+	it('works out a business’s PAN from its GSTIN again, and takes no State but the one in it', async () => {
 		const pan = 'AABFW1001K';
-		const made = saved(
-			await sent('/admin/businesses', {
-				legalName: 'Nandini Boutique',
-				businessType: 'other',
-				kind: 'regular',
-				gstin: gstin('19', pan),
-				pan: 'ZZZPZ9999Z',
-				stateCode: '27',
-				registeredAddress: { line: '41 Gariahat Road', city: 'Kolkata', pin: '700029' },
-				customer: { zoneId: 'zone_retail', creditLimitINR: 0, creditDays: 0 },
-			}),
+		const zone = saved(
+			await sent('/admin/zones', { code: 'PARK', name: 'Park Street', description: '', rules: [] }),
 		);
+		const form = {
+			legalName: 'Nandini Boutique',
+			businessType: 'other',
+			kind: 'regular',
+			gstin: gstin('19', pan),
+			pan: 'ZZZPZ9999Z',
+			stateCode: '19',
+			registeredAddress: { line: '41 Gariahat Road', city: 'Kolkata', pin: '700029' },
+			sellsToUs: false,
+			customer: { zoneId: zone['id'], creditLimitINR: 0, creditDays: 0 },
+		};
+		const elsewhere = await sent('/admin/businesses', { ...form, stateCode: '27' });
+		expect(elsewhere.status).toBe(400);
+		expect(JSON.stringify(elsewhere.body)).toContain('state_differs_from_gstin');
+		const made = saved(await sent('/admin/businesses', form));
 		expect(made).toMatchObject({ pan, stateCode: '19' });
+		const change = { ...form, revision: made['revision'] };
+		saved(await sent(`/admin/businesses/${made['id']}`, change, 'PUT'));
+		expect(await read(`/admin/businesses/${made['id']}`)).toMatchObject({ pan, stateCode: '19' });
 	});
 });

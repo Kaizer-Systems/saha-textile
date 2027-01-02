@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { MongoSeoRouteRepository, ProductVariantModel } from '@saha-textile/adapters-db-mongo';
-import type { CatalogSitemap, LanguageSettingsResponse, SeoRoute } from '@saha-textile/contracts';
+import type { AdminCategoryRow, CatalogSitemap, LanguageSettingsResponse, SeoRoute } from '@saha-textile/contracts';
 import { resolveLegacyAddress, type SeoRedirectRow } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -94,10 +94,12 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			...over,
 		});
 	};
-	/** A new category, or one that is there saved again from the copy the form was filled from. */
-	const saveCategory = (copyOf: { id: string; updatedAt: string } | null, slug: string) =>
-		save<{ id: string; updatedAt: string }>(`/admin/catalog/categories${copyOf ? `/${copyOf.id}` : ''}`, {
-			...(copyOf ? { expectedUpdatedAt: copyOf.updatedAt } : {}),
+	/** A new category, or one that is there, saved from the copy the admin's list shows. */
+	const saveCategory = async (id: string | null, slug: string) => {
+		const { body } = await ask(copy, person, { method: 'GET', url: '/admin/catalog/categories' });
+		const shown = (body as AdminCategoryRow[]).find((row) => row.id === id);
+		return save<{ id: string }>(`/admin/catalog/categories${id ? `/${id}` : ''}`, {
+			...(shown ? { expectedUpdatedAt: shown.updatedAt } : {}),
 			name: { en: 'Jamdani', bn: 'জামদানি' },
 			description: {},
 			seoTitle: {},
@@ -107,6 +109,7 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			alsoUnder: [],
 			hsnCode: null,
 		});
+	};
 
 	beforeAll(async () => {
 		[copy] = (await copiesOn(DATABASE, 1)) as [NestFastifyApplication];
@@ -160,7 +163,7 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			entityId: tant,
 		});
 		await saveForm(tant, 'SM-1', { slug: 'phulia-tant' });
-		await saveCategory(category, 'jamdani-sarees');
+		await saveCategory(category.id, 'jamdani-sarees');
 		const renamed = [
 			'/bn/',
 			'/bn/collections/jamdani-sarees',

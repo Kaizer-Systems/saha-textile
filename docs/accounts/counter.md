@@ -49,7 +49,7 @@ Create order shows the **Sold at the counter** switch on top only to a person wh
 
 ## The buyer's phone
 
-The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`). Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
+The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`), with or without the 0 dialled at home. Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
 
 | Case                                | What the bill keeps                                                                                                                                                                                                                           |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +58,7 @@ The bill keeps the phone as a number with its country's calling code, as every o
 | An exchange                         | The first bill's phone and account                                                                                                                                                                                                            |
 | A bill saved with the phone as text | Read as a number wherever the order is read (`toOrderBuyer`); release step `0140-counter-phones-as-numbers` puts the bill and its search words right. One that can't be read stays as typed ([Release steps](../deployment/release-steps.md)) |
 
-The sale is linked to a customer's account when the phone sent is exactly the one on the account (`+919830012345`), as a past buyer found in the box sends it. The same number typed without +91 is not linked.
+The sale is linked to the customer's account that has the phone, found as at sign-in: by the number read from what was typed ([One phone, one number](../backend/security-and-identity.md#one-phone-one-number)). `98300 12345` finds the account of `+919830012345`.
 
 ## The salesman
 

@@ -234,6 +234,18 @@ The finalise request carries no email, phone or provider id. The server uses the
 
 One browser has one sign-up open, however many tabs it has. `signup/start` goes on with the open record (`PendingSignupRepository.open`): only an email or phone that differs is written, and only that one is verified again, while the same one keeps its proof, its counted sends and its wait. A field that is proved is sent no further code. A Google or Facebook round trip begins a record of its own, and so does a form that names another email than the provider gave.
 
+### One phone, one number
+
+An account's phone is the number read from what somebody typed beside the country they picked, never the text itself. `PhoneReadingPort.numberOf` (`packages/core-domain/src/ports/countries-not-offered.port.ts`) is the one place that reads it, with each country's own rules from libphonenumber: `+44 07700 900123` is `+447700900123`, while a 0 that belongs to the number stays (`+225 07 12 34 56 78`). A number read again stays the same.
+
+| Who asks                                                      | What they do with the number                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign-up, a changed phone, staff adding or changing a customer | Save it. A text that can't be read as a number is refused at its box with `phone_number_is_invalid` (`apps/api/src/auth/account-phone.ts`) |
+| Sign-in by password or code, forgotten password, the counter  | Look for the account by it and, in the same query, by the text as typed                                                                    |
+| Every limit and every code (`AuthService.countedName`)        | Count and keep them under it, so a second spelling gives no more tries, codes or links                                                     |
+
+An account saved before numbers were read may hold the text (`+4407700900123`). It is found when its number is typed the same way, and is left as it is; the account that holds the number itself is opened first. The unique index compares texts, so it can't tell that two spellings are one phone: new saves keep them apart by saving the number alone.
+
 ### Provider tokens
 
 An identity is the provider plus its stable subject, never the email. Each round trip uses single-use state, stored as a hash.
@@ -412,7 +424,7 @@ Every identifier-scoped count is one atomic step in that store (`AuthRateLimitRe
 | Action                                                       | Counted against                                | When                                                                                                                                                      |
 | ------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `storefront_login`                                           | The account, whichever of its names was typed  | Reserved before the password is checked; a spent budget answers as a wrong password, after the same hash; a right password clears the account's budget    |
-| `otp_verify`                                                 | The email or number typed                      | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
+| `otp_verify`                                                 | The email, or the number read from the text    | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
 | `share_password`                                             | The share link                                 | Reserved before the password is checked; a right password gives back the one it took (`giveBack`), never the whole budget, because the password is shared |
 | `admin_login`                                                | The operator account, whichever name was typed | Reserved before the password is checked; a right password clears the budget                                                                               |
 | `admin_known_device`, `admin_known_device_pin`               | The operator account and this browser          | Reserved before the password or PIN is checked, in a browser that has signed in as the person; a right one clears it                                      |

@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -288,17 +288,19 @@ Operators delete and restore customers from the CRM (`CustomerLifecycleService`,
 | `GET /admin/customers/deleted`              | `customer.restore` | Lists deleted customers; the live list refuses `status=deleted` |
 | `POST /admin/customers/:customerId/restore` | `customer.restore` | Restores the customer to the status they had before the delete  |
 
-A soft delete commits three writes in one transaction:
+A delete is refused with `customer_wallet_has_money` while the customer's wallet holds money, and with `customer_orders_open` and the order numbers while an order of theirs isn't finished or has money held or still to go back. A business account's orders don't count: they are not the person's.
+
+A soft delete is one transaction. It makes three changes:
 
 1. The row is set to `deleted`. Its previous status goes into `statusBeforeDelete`, the time into `deletedAt`, and `tokenVersion` increases, so every access token already issued fails on its next request.
 2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so removing the row lets the same provider account sign up again. Password identities are not affected.
 3. A `customer.delete` audit record is written with a `status` diff, an `identities` diff, and `metadata.releasedIdentities` listing each removed link's provider, subject and link time. The provider email is not copied into the record.
 
-After the commit, the service revokes what could still reach the account. Each step is idempotent, and the status and token version already block the account if one fails:
+It closes the customer's marketing consent, and in the same transaction it ends what could still reach the account:
 
 - All sessions, with reason `admin_action`.
 - Unused activation, password-reset and email-verification links.
-- Open one-time codes for the customer's id, email and phone, plus the new value of a contact change in flight. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
+- Open one-time codes sent for the customer's id, whichever address they went to, the new address of a contact change in flight included. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
 - The pending contact change itself.
 
 A restore puts back the status recorded at delete time. A deleted customer with no recorded status comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.

@@ -3,7 +3,7 @@ title: Set up a new shop
 description: Take a fresh system to its first sale in order - the company and its books, GST registrations, shop details, locations, bank accounts, payment methods, document numbering, opening balances, opening stock and the people - and finish the software's own setup list.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: set up new shop first steps company kind of business proprietorship partnership LLP private limited save and set up the books GST registration GSTIN returns monthly quarterly shop details location warehouse store office short code bank account opening balance cash box payment method pays into needs a bank document numbering opening number every series starts at 1 bring your books in opening trial balance opening stock template features setup to finish worklist going live
 source_of_truth:
     - apps/admin/src/app/features/setting/company
@@ -33,18 +33,18 @@ This guide is for the Administrator. It starts once the system is installed and 
 
 The Administrator holds every permission and takes every step here. To hand a step to someone else, give them the permission in the table ([Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)).
 
-| Step                                          | Permission on the Roles screen                             | Code                     |
-| --------------------------------------------- | ---------------------------------------------------------- | ------------------------ |
-| Company, GST registrations, Features          | Settings › Change company, registrations and features      | `company.edit`           |
-| Setting up the books (the first Company save) | Accounts › Accounts templates                              | `accounts_template.edit` |
-| Shop details                                  | Settings › Change shop details                             | `shop_details.edit`      |
-| Locations                                     | Settings › Add locations and set where people work         | `location.edit`          |
-| Bank accounts                                 | Accounts › Change entries, banks and assets                | `accounts.edit`          |
-| Cash boxes                                    | Cash › Cash boxes settings                                 | `cash.settings`          |
-| Payment methods                               | Settings › Change Settings                                 | `setting.edit`           |
-| Document numbering                            | Settings › Change Settings, and the Administrator role     | `setting.edit`           |
-| Opening balances                              | Accounts › Post vouchers, with **Works at every location** | `accounts.post`          |
-| Opening stock                                 | Purchases › Opening stock                                  | `stock.opening`          |
+| Step                                          | Permission on the Roles screen                                  | Code                     |
+| --------------------------------------------- | --------------------------------------------------------------- | ------------------------ |
+| Company, GST registrations, Features          | Settings › Change company, registrations and features           | `company.edit`           |
+| Setting up the books (the first Company save) | Accounts › Accounts templates, with **Works at every location** | `accounts_template.edit` |
+| Shop details                                  | Settings › Change shop details                                  | `shop_details.edit`      |
+| Locations                                     | Settings › Add locations and set where people work              | `location.edit`          |
+| Bank accounts                                 | Accounts › Change entries, banks and assets                     | `accounts.edit`          |
+| Cash boxes                                    | Cash › Cash boxes settings                                      | `cash.settings`          |
+| Payment methods                               | Settings › Change Settings                                      | `setting.edit`           |
+| Document numbering                            | Settings › Change Settings, and the Administrator role          | `setting.edit`           |
+| Opening balances                              | Accounts › Post vouchers, with **Works at every location**      | `accounts.post`          |
+| Opening stock                                 | Purchases › Opening stock                                       | `stock.opening`          |
 
 Have these papers at hand: the GST registration certificate, the PAN and TAN, each place's address, the bank details, the closing trial balance of the earlier books, and a stock list with what each item cost.
 
@@ -170,7 +170,9 @@ The opening balances carry the earlier books into these.
 5. Read the checks: **Opening trial balance balances**, with its debit and credit totals, and **Every ledger with a balance has a place**.
 6. Press **Bring in**. The software makes any new ledgers, then posts one opening journal dated the day before the books start.
 
-The Administrator can undo the import until the first entry after it is posted. Bring the balances in before the first year of these books is closed: from then on they are final.
+One file holds up to 10,000 rows. A larger business splits its trial balance into parts that each balance, and brings them in one by one for the same day and location.
+
+The Administrator can undo an import until the first entry after it is posted; of two parts, the later one is undone first. Bring the balances in before the first year of these books is closed: from then on they are final.
 
 Stock, open bills and fixed assets are not read from the file. Stock comes in through step 9. An asset bought before the books start is added on **Accounts › Fixed assets** with its original cost, the depreciation already charged (0 when none was) and the ledger that holds its cost. Party balances come in on the control ledgers, with each party named.
 

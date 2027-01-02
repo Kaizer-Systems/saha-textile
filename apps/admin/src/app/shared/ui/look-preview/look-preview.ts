@@ -3,12 +3,16 @@ import { Component, computed, input } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
+
 /** One value as the preview draws it. */
 export interface LookPreviewValue {
 	label: string;
 	/** The second line (`size_v2`). */
 	subLabel?: string | null;
 	hex?: string | null;
+	/** The other colours of a value of several, drawn in the same circle. */
+	moreHex?: readonly string[];
 	/** The swatch file the shop draws; null draws the grey placeholder. */
 	picture?: string | null;
 	/** Rupees the value adds, shown by the looks that show a price. */
@@ -48,7 +52,7 @@ const SHOWN = 6;
 	selector: 'app-look-preview',
 	templateUrl: './look-preview.html',
 	styleUrls: ['./look-preview.scss'],
-	imports: [TranslocoModule, DecimalPipe],
+	imports: [TranslocoModule, DecimalPipe, SwatchFillPipe],
 })
 export class LookPreview {
 	readonly look = input.required<string>();

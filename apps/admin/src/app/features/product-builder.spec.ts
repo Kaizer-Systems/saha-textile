@@ -81,7 +81,12 @@ vi.mock('@core/shipping/shipping.gateway', async () => {
 	};
 });
 
-const translate = { translate: (key: string) => key, selectTranslation: () => of({}) };
+const translate = {
+	translate: (key: string) => key,
+	selectTranslation: () => of({}),
+	getTranslation: () => ({}),
+	load: () => of({}),
+};
 const both = { en: 'Red', bn: 'লাল' };
 
 const mount = <T>(type: Type<T>, providers: unknown[], inputs: Record<string, unknown> = {}) => {
@@ -297,6 +302,14 @@ describe('OptionGroups', () => {
 		expect(swatches.need).toHaveBeenCalledWith(['p1', 'lib']);
 	});
 
+	it('takes every colour of a value of several from the attribute, and previews them in one circle', () => {
+		const two = { ...definition().terms[0], code: 'red-white', hex: '#ff0000', moreHex: ['#ffffff'] };
+		const page = render([], [definition({ terms: [two] })]);
+		page.add({ value: 'color' } as never);
+		expect(page.groups()[0]?.terms[0]).toMatchObject({ hex: '#ff0000', moreHex: ['#ffffff'] });
+		expect(page.previews()[0]?.[0]).toMatchObject({ hex: '#ff0000', moreHex: ['#ffffff'] });
+	});
+
 	it('falls back to the photo’s thumbnail when its versions cannot be read', () => {
 		const page = mount(
 			OptionGroups,
@@ -416,6 +429,7 @@ describe('OptionGroups', () => {
 		page.add({ value: 'color' } as never);
 		expect(page.groups()[0]).toMatchObject({ semanticRole: 'variation_axis', displayStyle: 'color_swatch' });
 		expect(page.groups()[0]?.terms[0]).toMatchObject({ hex: '#ff0000', swatchAssetId: 'a1' });
+		expect(page.groups()[0]?.terms[0]).not.toHaveProperty('moreHex');
 		const plain = render([], [definition({ defaultRole: 'descriptive', terms: [definition().terms[1]] })]);
 		plain.add({ value: 'color' } as never);
 		expect(plain.groups()[0]?.semanticRole).toBe('filter_only');
@@ -1384,7 +1398,7 @@ describe('FormAttribute', () => {
 		page.form.patchValue({ style: 'colour_chip' });
 		expect(page.look()).toBe('colour_chip');
 		page.setName(0, page.terms()[0]!, 'Ivory');
-		page.setHex(0, '#f2ead8');
+		page.setColour(0, page.terms()[0]!, 0, { value: '#f2ead8' });
 		page.setNote(0, page.terms()[0]!, 'Off white');
 		expect(page.previewValues()).toEqual([
 			{ label: 'Ivory', subLabel: 'Off white', hex: '#f2ead8', picture: null },
@@ -1465,7 +1479,7 @@ describe('FormAttribute', () => {
 		page.setName(0, page.terms()[0] as never, 'Royal Blue');
 		expect(page.terms()[0]).toMatchObject({ label: { en: 'Royal Blue' }, slug: 'royal-blue' });
 		page.setSlug(0, 'Blue One');
-		page.setHex(0, '#112233');
+		page.setColour(0, page.terms()[0]!, 0, { value: '#112233' });
 		page.setAliases(0, 'neel, , blue');
 		expect(page.terms()[0]).toMatchObject({ slug: 'blue-one', hex: '#112233', aliases: ['neel', 'blue'] });
 		page.switchLanguage('bn');

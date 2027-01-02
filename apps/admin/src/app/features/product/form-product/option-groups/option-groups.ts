@@ -33,7 +33,10 @@ function termFrom(term: AttributeDefinition['terms'][number], position: number):
 		// group's base value starts. Kept as picked on purpose: from then on the product's Base value list decides it
 		// (`withBase`), and a later change to the attribute's mark does not reach the product.
 		isBase: term.isBase,
+		// Copied values: the colours, the picture and its cut. A save of the attribute puts its correction to them in the
+		// queue of attribute changes, and a product that still has them as picked follows (`valueCorrections`).
 		...(term.hex ? { hex: term.hex } : {}),
+		...(term.moreHex ? { moreHex: term.moreHex } : {}),
 		...(term.swatchAssetId ? { swatchAssetId: term.swatchAssetId } : {}),
 		...(term.swatchAssetId && term.swatchVersionId ? { swatchVersionId: term.swatchVersionId } : {}),
 		addonTemplateIds: [],
@@ -112,6 +115,7 @@ export class OptionGroups {
 				label: this.termLabel(term),
 				subLabel: term.subLabel?.[this.locale()] || term.subLabel?.['en'] || null,
 				hex: term.hex ?? null,
+				moreHex: term.moreHex,
 				picture: term.swatchAssetId
 					? (this.swatches.url(
 							term.swatchAssetId,

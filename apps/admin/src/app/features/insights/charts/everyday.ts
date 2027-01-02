@@ -18,6 +18,8 @@ import {
 	NAME_GAP,
 	nameIn,
 	type Option,
+	type Paint,
+	paintOf,
 	palette,
 	percent,
 	shorten,
@@ -803,7 +805,7 @@ export function colours(t: ChartTokens, w: Words, rows: readonly InsightBreakdow
 		grid: { left: 4, right: 50, top: 4, bottom: 4, containLabel: true },
 		tooltip: tip(t, {
 			trigger: 'item',
-			formatter: (p: { color: string; name: string; value: number }) => tipRow(p.color, p.name, inr(p.value)),
+			formatter: (p: { color: Paint; name: string; value: number }) => tipRow(p.color, p.name, inr(p.value)),
 		}),
 		xAxis: { type: 'value', show: false },
 		yAxis: categoryAxis(t, {
@@ -819,7 +821,7 @@ export function colours(t: ChartTokens, w: Words, rows: readonly InsightBreakdow
 					name: nameIn(row.label, lang) || row.key,
 					value: row.value,
 					itemStyle: {
-						color: row.swatch ?? fallback.get(row.key),
+						color: paintOf(row) ?? fallback.get(row.key),
 						borderColor: t.axis,
 						borderWidth: row.swatch ? 1 : 0,
 						borderRadius: [0, 4, 4, 0],

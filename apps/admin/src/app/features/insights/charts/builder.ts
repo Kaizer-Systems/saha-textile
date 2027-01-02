@@ -12,6 +12,8 @@ import {
 	legend,
 	nameIn,
 	type Option,
+	type Paint,
+	paintOf,
 	palette,
 	tip,
 	tipRow,
@@ -120,21 +122,21 @@ export function recommendedType(choice: Omit<BuilderChoice, 'type'>): InsightCha
 
 /** The answer as a grid: groups across, splits down, one figure in each cell. */
 export interface Cube {
-	dims: Array<{ key: string; name: string; swatch: string | null }>;
+	dims: Array<{ key: string; name: string; swatch: Paint | null }>;
 	splits: Array<{ key: string | null; name: string }>;
 	/** `values[split][group]`. */
 	values: number[][];
 }
 
 export function toCube(w: Words, data: InsightBreakdownResponse, lang: string): Cube {
-	const dims = new Map<string, { key: string; name: string; swatch: string | null }>();
+	const dims = new Map<string, { key: string; name: string; swatch: Paint | null }>();
 	const splits = new Map<string | null, string>();
 	for (const row of data.rows) {
 		if (!dims.has(row.key))
 			dims.set(row.key, {
 				key: row.key,
 				name: valueLabel(data.dim, row.key, row.label, w, lang),
-				swatch: row.swatch ?? null,
+				swatch: paintOf(row),
 			});
 		if (!splits.has(row.splitKey)) {
 			const name =
@@ -227,8 +229,7 @@ export function builderOption(
 		return base(t, {
 			tooltip: tip(t, {
 				trigger: 'item',
-				formatter: (p: { color: string; name: string; value: number }) =>
-					tipRow(p.color, p.name, show(p.value)),
+				formatter: (p: { color: Paint; name: string; value: number }) => tipRow(p.color, p.name, show(p.value)),
 			}),
 			series: [series],
 		});
@@ -450,7 +451,7 @@ interface IndexedParams {
 
 interface Params {
 	name: string;
-	color: string;
+	color: Paint;
 	seriesName: string;
 	value: number;
 }

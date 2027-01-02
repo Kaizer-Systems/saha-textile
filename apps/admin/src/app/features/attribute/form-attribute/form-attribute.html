@@ -98,14 +98,55 @@
 	>
 		<div class="row g-2 align-items-center">
 			@if (isColour) {
-			<div class="col-1">
-				<input
-					class="form-control form-control-color w-100"
-					type="color"
-					[disabled]="!onSourceLanguage"
-					[value]="term.hex ?? '#000000'"
-					(change)="setHex(index, $any($event.target).value)"
-				/>
+			<!-- One to four colours in one circle: each has the picker, "+" adds one and the cross takes one off again. -->
+			<div
+				class="col-12"
+				[class.col-md-auto]="!term.moreHex"
+			>
+				<div class="d-flex align-items-center flex-wrap gap-2">
+					@for (hex of coloursOf(term); track $index; let at = $index; let several = $count > 1) {
+					<div class="d-flex align-items-center gap-1">
+						<input
+							class="form-control form-control-color"
+							type="color"
+							[id]="'colour_' + index + '_' + at"
+							[attr.aria-label]="'colour_number' | transloco: { n: at + 1 }"
+							[disabled]="!onSourceLanguage"
+							[value]="hex"
+							(change)="setColour(index, term, at, $any($event.target))"
+						/>
+						@if (several && onSourceLanguage) {
+						<button
+							type="button"
+							class="btn btn-link btn-sm text-reset lh-1 p-0"
+							[title]="'take_off_colour' | transloco"
+							(click)="takeOffColour(index, term, at)"
+						>
+							<i class="ri-close-line"></i>
+						</button>
+						}
+					</div>
+					} @if (onSourceLanguage && coloursOf(term).length < coloursMax) {
+					<button
+						type="button"
+						class="btn btn-outline btn-sm"
+						[id]="'add_colour_' + index"
+						[title]="'add_colour' | transloco"
+						(click)="addColour(index, term)"
+					>
+						<i class="ri-add-line"></i>
+					</button>
+					} @if (term.moreHex) {
+					<app-look-preview
+						[look]="'color_swatch'"
+						[values]="[{ label: term.label[fields.locale()] ?? '', hex: term.hex, moreHex: term.moreHex }]"
+						[compact]="true"
+					/>
+					}
+				</div>
+				@if (coloursOf(term).length === coloursMax) {
+				<p class="help-text mb-0">{{ 'colours_at_most' | transloco: { count: coloursMax } }}</p>
+				}
 			</div>
 			}
 			<div class="col">

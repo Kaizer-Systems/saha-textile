@@ -83,6 +83,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		await counting().insertOne({ _id: 'none' });
 	});
 	beforeEach(async () => {
+		faults.length = 0;
 		await Promise.all([FileImportModel.deleteMany({}), things().deleteMany({})]);
 	});
 	afterAll(async () => {

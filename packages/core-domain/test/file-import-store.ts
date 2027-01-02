@@ -97,12 +97,17 @@ export class MadeDatabase {
 		} else this.apply(new Map([[key, value]]));
 	}
 
+	/** Somebody else changed a document that the step writes: MongoDB says so at that write or at its end, whichever is first. */
+	isBehind(step: Step): boolean {
+		return [...step.seen].some(([key, version]) => (this.versions.get(key) ?? 0) !== version);
+	}
+
 	/**
 	 * False when somebody else changed a document of the step meanwhile, or began an import for the same place: then it
 	 * begins again, and finds what the other one wrote.
 	 */
 	end(step: Step): boolean {
-		if ([...step.seen].some(([key, version]) => (this.versions.get(key) ?? 0) !== version)) return false;
+		if (this.isBehind(step)) return false;
 		const places = this.all<FileImport>('import|', step)
 			.filter(([, { state }]) => isUnderWay(state))
 			.map(([, { kind, placeId }]) => `${kind} ${placeId}`);
@@ -292,11 +297,16 @@ export class Hands implements TransactionManagerPort {
 			this.alive();
 			const step: Step = { writes: new Map(), seen: new Map() };
 			let done = false;
-			const answer = await asStep(true, () => work(step as unknown as TransactionContext));
-			await this.write(() => {
-				done = this.database.end(step);
-			});
-			if (done) return answer;
+			try {
+				const answer = await asStep(true, () => work(step as unknown as TransactionContext));
+				await this.write(() => {
+					done = this.database.end(step);
+				});
+				if (done) return answer;
+			} catch (error) {
+				// What it met there is somebody else's work of meanwhile: it begins again.
+				if (this.ended || !this.database.isBehind(step)) throw error;
+			}
 		}
 	}
 

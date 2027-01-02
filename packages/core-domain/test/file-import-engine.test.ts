@@ -258,12 +258,45 @@ describe('bringing in a file', () => {
 			});
 			await world.goOn(id, other);
 			const place = `write ${write}`;
+			// It finds out before it writes a row, not by rows that stand there already.
+			expect(world.faults, place).toEqual([]);
+			expect(world.database.all('place|'), place).toEqual([]);
 			expect(world.database.broken, place).toEqual([]);
 			expect(world.find(id).state, place).toBe('brought_in');
 			expect(seen(world.database), place).toEqual(shown(file));
 			expect(world.storage.open, place).toBe(0);
 		}
 	}, 60_000);
+
+	it('leaves no place for its rows behind when it was overtaken in the first batch, whatever became of the import', async () => {
+		const meanwhile: Record<string, (world: ReturnType<typeof made>, id: string) => Promise<unknown>> = {
+			'given up, and not taken away yet': (world, id) => world.worker().desk.giveUp(id),
+			'not known any more': async (world, id) => world.database.tamper(`import|${id}`, undefined),
+			'brought in, and then the storage is away': async (world, id) => {
+				await world.goOn(id, world.worker());
+				world.storage.away = () => true;
+			},
+			'at its second batch': (world, id) => world.worker().engine.round(() => world.find(id).at.row > 1),
+		};
+		for (const [what, happens] of Object.entries(meanwhile)) {
+			const world = made();
+			let slept = false;
+			const sleeping = world.worker(async (_write, when) => {
+				const [file] = world.database.imports();
+				// Right before it makes the place for the rows.
+				if (slept || when !== 'before' || file?.state !== 'reading' || !file.head) return;
+				slept = true;
+				await happens(world, file.id);
+			});
+			const id = await world.brought(good(22, 12), sleeping);
+			await sleeping.engine.round(() => slept);
+			expect([slept, world.faults], what).toEqual([true, []]);
+			const open = world.find(id)?.state === 'reading';
+			expect(world.database.all('place|'), what).toHaveLength(open ? 1 : 0);
+			expect(open, what).toBe(what === 'at its second batch');
+			expect(world.database.broken, what).toEqual([]);
+		}
+	});
 
 	it('leaves nothing but its record when it is given up, at whatever moment', async () => {
 		const file = good(31, 12);

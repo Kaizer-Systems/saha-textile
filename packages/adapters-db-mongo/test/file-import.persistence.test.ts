@@ -48,6 +48,9 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 	const things = () => mongoose.connection.collection<WrittenThing & { _id: string }>(`${run}things`);
 	const counting = () => mongoose.connection.collection<{ _id: string }>(`${run}counting`);
 	const rowsPlace = (id: string) => mongoose.connection.collection(`${IMPORT_ROWS_PREFIX}${id}`);
+	/** The place for an import's waiting rows, while there is one. */
+	const placesOf = async (id: string) =>
+		mongoose.connection.db?.listCollections({ name: rowsPlace(id).collectionName }).toArray();
 
 	beforeAll(async () => {
 		await connectMongo({ autoIndex: false });
@@ -250,7 +253,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 				const file = await this.file();
 				if (file.state === until) return file;
 				if (file.waiting) this.now = new Date(this.now.getTime() + 61_000);
-				if (hasWork(file)) await engine.round(() => false);
+				if (hasWork(file)) await engine.round(() => this.last?.state === until);
 				else if (file.state === 'placing' && file.open) {
 					const [row] = (await rows.listed(file.id, { page: 1, pageSize: 50 })).filter(
 						({ needs, answer }) => needs && !answer,
@@ -298,10 +301,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(end).toMatchObject({ state: 'brought_in', tidied: true });
 			expect(await world.seen()).toEqual(shown(file));
 			// Its waiting rows are gone with their place.
-			const left = await mongoose.connection.db
-				?.listCollections({ name: rowsPlace(end.id).collectionName })
-				.toArray();
-			expect(left).toEqual([]);
+			expect(await placesOf(end.id)).toEqual([]);
 		}
 	});
 
@@ -354,7 +354,11 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			});
 			await world.goOn(other);
 			expect(world.broken, `step ${step}`).toEqual([]);
-			expect((await world.file()).state, `step ${step}`).toBe('brought_in');
+			// It finds out before it writes a row, not by rows that stand there already, and leaves no place behind.
+			expect(world.faults, `step ${step}`).toEqual([]);
+			const end = await world.file();
+			expect(end.state, `step ${step}`).toBe('brought_in');
+			expect(await placesOf(end.id), `step ${step}`).toEqual([]);
 			expect(await world.seen(), `step ${step}`).toEqual(shown(file));
 		}
 	});
@@ -369,6 +373,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await Promise.all([worker.desk.giveUp(id), worker.desk.giveUp(id)]);
 			expect(await world.goOn(worker), until).toMatchObject({ state: 'given_up', tidied: true });
 			expect(await things().countDocuments({ importId: id }), until).toBe(0);
+			expect(await placesOf(id), until).toEqual([]);
 			expect(world.storage.files.size + world.storage.uploads.size, until).toBe(0);
 			expect(world.broken, until).toEqual([]);
 		}

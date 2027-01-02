@@ -41,7 +41,7 @@ What may follow from what stands in one table, `IMPORT_TABLE` (`import-table.ts`
 
 ## Why it can stop anywhere
 
-- **One batch is one step.** A batch writes its rows and moves the import's record past them in one transaction. The move holds only while the record still says the same state, the same run of it and the same row. A worker that was overtaken writes nothing, also when it wakes up much later.
+- **One batch is one step.** A batch moves the import's record past its rows and then writes them, in one transaction. The move comes first and holds only while the record still says the same state, the same run of it and the same row, so two workers at one moment meet there and not at a row. A worker that was overtaken writes nothing, also when it wakes up much later.
 - **Everything is in the record.** The next worker goes on from the byte and the row that stand there. Nothing is kept in a worker's memory or on a server's disk.
 - **The storage is never asked inside a step.** The worker reads first and writes after. Each answer's own mark and range are checked, so a file that changed in the storage is refused.
 - **It waits by itself.** When the storage doesn't answer, when the database's disk has too little room, or when a batch fails for an unknown reason, the record says so and the import is tried again after 5 seconds, then at longer intervals up to a minute, without end.

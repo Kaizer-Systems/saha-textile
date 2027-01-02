@@ -8,6 +8,7 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { CreditNotesController } from '../src/returns/returns.controller';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('cn_undo_problem_', 'ret_problem_');
@@ -179,9 +180,11 @@ function setup(o: Options = {}) {
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'g_bank' },
 					{ id: 'led_rent', groupId: 'g_exp' },
+					{ id: 'led_cash', groupId: 'g_cash' },
 				],
 				groups: [
 					{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+					{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
 					{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null },
 				],
 			}),
@@ -217,8 +220,9 @@ function setup(o: Options = {}) {
 				}
 			: null) as never,
 	);
-	// The real check of the day, on books open from 1 April 2025 (the constructor's last part).
-	Object.assign(service, { dates });
+	// The real check of the day, on books open from 1 April 2025, and Baranagar's cash box (the constructor's last parts).
+	const cash = cashPaymentsOver(async () => [{ ledgerId: 'led_cash', locationId: 'loc_bar' }]);
+	Object.assign(service, { dates, cash });
 	const saveReturn = vi
 		.spyOn(service as unknown as { saveReturn: () => Promise<unknown> }, 'saveReturn')
 		.mockImplementation(async () => ({}));
@@ -714,18 +718,43 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		expect(again.refund?.undone).toHaveLength(1);
 	});
 
+	it('money the buyer returned in cash goes into a cash box only by somebody who works there (R4-18)', async () => {
+		const came = write({ how: 'came_back', on: TODAY, ledgerId: 'led_cash' });
+		const into = (made: ReturnType<typeof setup>, rights?: ReturnType<typeof person>) =>
+			made.service.undoRefund('cn_2', came, rights?.userId ?? 'adm_gar', NOW, null, rights);
+		const box = { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] };
+		for (const rights of [person('adm_gar'), undefined]) {
+			const made = setup({ noReturn: true });
+			await expect(into(made, rights)).rejects.toMatchObject({ status: 403, response: box });
+			expect([made.posted, made.audit, made.notes.get('cn_2')?.refund?.status]).toEqual([[], [], 'paid']);
+		}
+		for (const rights of [person('adm_bar'), person('adm_owner', true)]) {
+			const made = setup({ noReturn: true });
+			expect((await into(made, rights)).refund?.undone).toMatchObject([{ ledgerId: 'led_cash' }]);
+			expect(made.posted).toHaveLength(1);
+		}
+	});
+
 	it('is behind refund.action, wired into the credit notes routes', async () => {
 		const returns = { refundUndoChecks: vi.fn(async () => 'checks'), undoRefund: vi.fn(async () => 'undo') };
 		const c = new CreditNotesController(returns as never, {} as never, {} as never);
 		expect(await c.refundUndoChecks('cn_2', { on: TODAY })).toBe('checks');
 		// Nobody known by the right that posts into a closed day: the undo is dated by the open days only.
 		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY, expect.any(Date), false);
-		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner', permissions: [] } as never)).toBe('undo');
+		const rights = { accountant: false, mayPostWhenClosed: false };
+		const by = { userId: 'adm_owner', permissions: [] } as never;
+		expect(await c.undoRefund('cn_2', write(), by)).toBe('undo');
+		// The person goes along, whose locations say which cash boxes are theirs (R4-18).
+		expect(returns.undoRefund).toHaveBeenLastCalledWith(
+			'cn_2',
+			write(),
+			'adm_owner',
+			expect.any(Date),
+			expect.objectContaining(rights),
+			by,
+		);
 		expect(await c.undoRefund('cn_2', write(), undefined)).toBe('undo');
-		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), {
-			accountant: false,
-			mayPostWhenClosed: false,
-		});
+		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), rights, undefined);
 		const perm = (m: keyof CreditNotesController) =>
 			new Reflector().get(PERMISSIONS_KEY, CreditNotesController.prototype[m]);
 		expect([perm('refundUndoChecks'), perm('undoRefund')]).toEqual([['refund.action'], ['refund.action']]);

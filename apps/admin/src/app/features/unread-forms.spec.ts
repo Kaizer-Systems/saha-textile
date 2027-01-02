@@ -128,6 +128,8 @@ const entry = {
 	supplierName: 'Silk House',
 	taxType: 'none',
 	locationId: 'loc_1',
+	lines: [{ lineId: 'l1', quantity: 5, taxableINR: 4_700, taxINR: 0, freightShareINR: 0 }],
+	totals: { cgstINR: 0, sgstINR: 0, igstINR: 0 },
 };
 const pieces = {
 	entryLineId: 'l1',
@@ -381,6 +383,7 @@ savesOnlyWhatWasRead([
 			'purchases/places': [PLACE],
 			'purchases/entries/pe_1': entry,
 			'purchase-returns/returnable': [pieces],
+			'purchase-returns/for-entry/pe_1': [],
 			'purchase-returns/one': {
 				id: 'one',
 				status: 'draft',

@@ -14,6 +14,7 @@ import {
 	claimedBesides,
 	formatRupees,
 	keptOutWriteOffPosting,
+	returnByItsBill,
 	statusBeforeWriteOff,
 } from '@saha-textile/core-domain';
 
@@ -69,6 +70,15 @@ export class PurchaseReturnWriteOffService {
 		return { doc, entry };
 	}
 
+	/**
+	 * A draft's figures by what the other returns have left of its bill. Read after the entry, which every one of them
+	 * saves: a write-off saves it over the version read here, so one sent or cancelled meanwhile stops it. A return that
+	 * was sent and then cancelled keeps the figures of its paper.
+	 */
+	private async figured(doc: PurchaseReturn, entry: PurchaseEntry): Promise<PurchaseReturn> {
+		return doc.status === 'draft' ? returnByItsBill(doc, entry, await this.returns.forEntry(entry.id)) : doc;
+	}
+
 	/** Whether the books take the entries that day: the stock part, and the purchases part when input tax moves. */
 	private async booksOpen(doc: PurchaseReturn, on: string, inputTaxINR: number, mayPost: boolean): Promise<boolean> {
 		const place = doc.locationId ?? (await this.places.defaultId());
@@ -81,7 +91,8 @@ export class PurchaseReturnWriteOffService {
 	async checks(id: string, mayPost = false): Promise<PurchaseReturnWriteOffChecks> {
 		const { doc, entry } = await this.load(id);
 		const on = this.support.today();
-		const { valueINR, inputTaxINR } = doc.writeOff ?? keptOutWriteOffPosting(doc, entry.itcClaimable, doc.reason);
+		const { valueINR, inputTaxINR } =
+			doc.writeOff ?? keptOutWriteOffPosting(await this.figured(doc, entry), entry.itcClaimable, doc.reason);
 		const open = await this.booksOpen(doc, on, inputTaxINR, mayPost);
 		const held = doc.writeOff ? await this.ledger.undoHold(keptOutWriteOffKeys(doc.id, doc.writeOff.id), on) : null;
 		const booksOpen = open && !held;
@@ -102,7 +113,8 @@ export class PurchaseReturnWriteOffService {
 	): Promise<PurchaseReturn> {
 		const actor = principal?.userId ?? null;
 		const mayPost = mayPostWhenClosed(principal);
-		const { doc, entry } = await this.load(id);
+		const { doc: drafted, entry } = await this.load(id);
+		const doc = await this.figured(drafted, entry);
 		if (!canWriteOffKeptOut(doc))
 			throw refuse(
 				doc.writeOff ? 'return_already_written_off' : 'return_write_off_not_allowed',

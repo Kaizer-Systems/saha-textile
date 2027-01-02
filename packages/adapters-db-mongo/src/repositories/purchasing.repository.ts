@@ -951,8 +951,11 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
-	async forEntry(entryId: string): Promise<PurchaseReturn[]> {
-		const docs = await PurchaseReturnModel.find({ purchaseEntryId: entryId }).lean<AggregateDoc[]>().exec();
+	async forEntry(entryId: string, context?: TransactionContext): Promise<PurchaseReturn[]> {
+		const docs = await PurchaseReturnModel.find({ purchaseEntryId: entryId })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => fromDoc<PurchaseReturn>(doc) as PurchaseReturn);
 	}
 

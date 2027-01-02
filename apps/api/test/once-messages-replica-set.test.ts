@@ -66,7 +66,10 @@ describe.skipIf(!canRun())('messages sent again with a button', { timeout: 90_00
 			displayName: 'Rina Das',
 			status: 'pending',
 		} as never);
-		return { url: `/admin/customers/${id}/activation/resend`, body: { activationChannels: ['email'] } };
+		return {
+			url: `/admin/customers/${id}/activation/resend`,
+			body: { activationChannels: ['email'], expectedUpdatedAt: null },
+		};
 	};
 
 	/** An order that is still owed, and the payment request that asks for it. */
@@ -167,9 +170,9 @@ describe.skipIf(!canRun())('messages sent again with a button', { timeout: 90_00
 			{
 				route: 'POST /admin/customers/:customerId/activation/resend',
 				make: pending,
-				changed: withBody({ activationChannels: ['email', 'sms'] }),
+				changed: withBody({ activationChannels: ['email', 'sms'], expectedUpdatedAt: null }),
 				// The customer has no mobile.
-				refused: withBody({ activationChannels: ['sms'] }),
+				refused: withBody({ activationChannels: ['sms'], expectedUpdatedAt: null }),
 			},
 			{
 				route: 'POST /admin/orders/:id/requests/:requestId/send',

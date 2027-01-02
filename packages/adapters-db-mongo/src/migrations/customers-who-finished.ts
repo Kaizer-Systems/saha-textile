@@ -67,7 +67,10 @@ async function proofsOf(customers: readonly Waiting[]): Promise<Proved[]> {
 	const ids = customers.map(({ _id }) => _id);
 	const ofCustomers = { subjectType: 'customer' as const, subjectId: { $in: ids } };
 	const terms = await TermsAcceptanceModel.find({ customerId: { $in: ids } }, { customerId: 1, at: 1 }).lean();
-	const passwords = await PasswordCredentialModel.find(ofCustomers, { subjectId: 1, createdAt: 1 }).lean();
+	// The database writes the day of every password with it (`timestamps`).
+	const passwords = await PasswordCredentialModel.find(ofCustomers, { subjectId: 1, createdAt: 1 }).lean<
+		{ subjectId: string; createdAt: Date }[]
+	>();
 	const providers = await AuthIdentityModel.find(
 		{ ...ofCustomers, provider: { $in: ['google', 'facebook'] } },
 		{ subjectId: 1, linkedAt: 1 },

@@ -1,5 +1,4 @@
 import { isPlatformBrowser } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
 import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -10,7 +9,6 @@ import { Select2 } from 'ng-select2-component';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ResendCountdown } from '@core/auth/resend-countdown';
-import { clearNotifyIntent, readNotifyIntent } from '@core/catalog/notify-intent';
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { AuthService } from '@data-access/services/auth.service';
@@ -22,8 +20,6 @@ import { Loader } from '@shared/ui/loader/loader';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
-
-import { environment } from '../../../../../public/environments/environment';
 
 /** Owner lock: six-digit CSPRNG code, 10-minute expiry, five attempts. */
 const OTP_CODE_LENGTH = 6;
@@ -74,7 +70,6 @@ type Method = 'password' | 'code';
 })
 export class Login {
 	private authStore = inject(AuthStore);
-	private http = inject(HttpClient);
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
 	private authService = inject(AuthService);
@@ -298,17 +293,6 @@ export class Login {
 
 	/** Honours wherever the guard interrupted them, defaulting to the account dashboard. */
 	private async goToDestination(): Promise<void> {
-		const intent = readNotifyIntent(sessionStorage);
-		if (intent) {
-			clearNotifyIntent(sessionStorage);
-			this.http
-				.post(
-					`${environment.apiUrl}/catalog/products/${encodeURIComponent(intent.slug)}/stock-alerts`,
-					{ variantSku: intent.variant },
-					{ withCredentials: true },
-				)
-				.subscribe();
-		}
 		const redirectUrl = this.authService.redirectUrl || '/account/dashboard';
 		this.authService.redirectUrl = undefined;
 		await this.router.navigateByUrl(redirectUrl);

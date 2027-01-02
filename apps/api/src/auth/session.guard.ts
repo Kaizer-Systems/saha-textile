@@ -61,8 +61,9 @@ export const BINDS_TO_PERSON_KEY = 'auth:binds-to-person';
  * goes to a guest bag they cannot see, while checkout charges the account's bag. With it, a request that carries a
  * refresh cookie but no usable access token is refused as `session_expired`, exactly as a protected route would
  * refuse it, so the browser rotates the session and asks again as the person. A visitor with no refresh cookie is a
- * guest and passes, as before; so does one whose session has really ended (revoked, account off), because the API
- * clears a dead session's cookies when its rotation is refused.
+ * guest and passes, as before. One whose session has ended (revoked, account off) is refused as expired too, while the
+ * refresh cookie is there: the rotation that follows is refused and clears the dead session's cookies, with the
+ * guest's bag it may have left behind, so whoever uses the browser next asks again as a new guest.
  */
 export const BindsToPerson = () => SetMetadata(BINDS_TO_PERSON_KEY, true);
 
@@ -222,18 +223,21 @@ export class SessionGuard implements CanActivate {
 
 		const session = await this.sessions.findLiveById(sessionId, { userId, audience });
 		if (!session) {
+			if (lapsedIsExpired) throw new SessionRefusal('session_expired', 'Session is no longer valid');
 			if (isPublic) return true;
 			throw new SessionRefusal('session_revoked', 'Session is no longer valid');
 		}
 
 		const authState = await this.authStateForAudience(userId, audience);
 		if (!authState || authState.status !== 'active') {
+			if (lapsedIsExpired) throw new SessionRefusal('session_expired', 'Account is not active');
 			if (isPublic) return true;
 			throw new SessionRefusal('account_inactive', 'Account is not active');
 		}
 
 		// Stale-token rejection. A bumped counter invalidates every token minted before it.
 		if (Number(claims.tokenVersion ?? -1) !== authState.tokenVersion) {
+			if (lapsedIsExpired) throw new SessionRefusal('session_expired', 'Session is no longer valid');
 			if (isPublic) return true;
 			throw new SessionRefusal('session_revoked', 'Session is no longer valid');
 		}

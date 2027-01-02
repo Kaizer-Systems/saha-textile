@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -7,12 +8,14 @@ import { Action, Store } from '@ngrx/store';
 import { BehaviorSubject, firstValueFrom, Observable, of, Subject, throwError, toArray } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ApiCartView } from './cart-view';
 import { CartActions } from './cart.actions';
 import { CartEffects } from './cart.effects';
+import { selectCartOfAccount } from './cart.selectors';
 
 const view = { id: 'c1', lines: [], subtotalINR: 300, count: 1 };
 const loaded = CartActions.loadCartSuccess({ items: [], total: 300 });
@@ -21,6 +24,8 @@ const setup = (items: unknown[] = []) => {
 	const actions$ = new Subject<Action>();
 	/** The cart on screen: the store hands out what it holds when it is asked. */
 	const held$ = new BehaviorSubject(items);
+	const ofAccount$ = new BehaviorSubject(false);
+	const sessionGone = signal(false);
 	const answer = (): Observable<unknown> => of(view);
 	const service = {
 		current: vi.fn(answer),
@@ -34,13 +39,17 @@ const setup = (items: unknown[] = []) => {
 		providers: [
 			CartEffects,
 			provideMockActions(() => actions$),
-			{ provide: Store, useValue: { select: () => held$ } },
+			{
+				provide: Store,
+				useValue: { select: (what: unknown) => (what === selectCartOfAccount ? ofAccount$ : held$) },
+			},
+			{ provide: AuthStore, useValue: { sessionGone } },
 			{ provide: CartService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 		],
 	});
-	return { actions$, held$, service, toasts, effects: TestBed.inject(CartEffects) };
+	return { actions$, held$, ofAccount$, sessionGone, service, toasts, effects: TestBed.inject(CartEffects) };
 };
 
 const run = async (source: { pipe: never } | unknown, actions$: Subject<Action>, action: Action) => {
@@ -66,6 +75,35 @@ describe('CartEffects', () => {
 		expect(await run(failed.effects.serverCart$, failed.actions$, CartActions.getCartItems())).toEqual([]);
 		expect(failed.toasts.showError).not.toHaveBeenCalled();
 		expect(toasts.showError).not.toHaveBeenCalled();
+	});
+
+	it('says whose bag the answer is', async () => {
+		const { effects, actions$, service } = setup();
+		service.current.mockReturnValue(of({ ...view, ofAccount: true }));
+		expect(await run(effects.serverCart$, actions$, CartActions.getCartItems())).toEqual([
+			CartActions.loadCartSuccess({ items: [], total: 300, ofAccount: true }),
+		]);
+	});
+
+	it('lets a customer’s bag go once their session is known to be over, also when its answer comes after that', () => {
+		const { effects, ofAccount$, sessionGone } = setup();
+		const seen: Action[] = [];
+		effects.leaveAccountBag$.subscribe((action) => seen.push(action));
+		// A guest's own bag stays, and a customer's stays while the API has not said that the session is over.
+		TestBed.tick();
+		sessionGone.set(true);
+		TestBed.tick();
+		sessionGone.set(false);
+		TestBed.tick();
+		ofAccount$.next(true);
+		expect(seen).toEqual([]);
+
+		sessionGone.set(true);
+		TestBed.tick();
+		expect(seen).toEqual([CartActions.accountBagLeft()]);
+		ofAccount$.next(false);
+		ofAccount$.next(true);
+		expect(seen).toEqual([CartActions.accountBagLeft(), CartActions.accountBagLeft()]);
 	});
 
 	it('adds the choice and no price', async () => {

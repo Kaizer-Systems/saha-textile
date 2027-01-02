@@ -92,7 +92,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
-import { refuseOthersCashBox } from './refund-cash-box';
+import { isCashBox, refuseOthersCashBox } from './refund-cash-box';
 import { ReturnsService } from './returns.service';
 import { SetOffService } from './set-off.service';
 
@@ -1466,6 +1466,14 @@ export class RefundVouchersService {
 			'refundVoucher.by_hand',
 		);
 		return { ...next, actions: refundVoucherActions(next) };
+	}
+
+	/**
+	 * Whether sending this refund takes cash out of a box. Only a person at the box knows that the cash was handed over
+	 * (R4-18), so a refund whose server stopped waits for "Send it now" then, and no timed round sends it.
+	 */
+	async leavesCashBox(voucher: Pick<RefundVoucher, 'ledgerId'>): Promise<boolean> {
+		return !!voucher.ledgerId && isCashBox(await this.ledger.chart(), voucher.ledgerId);
 	}
 
 	/** Q11: every print is in the voucher's log. */

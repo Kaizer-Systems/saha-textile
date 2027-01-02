@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CartModel,
@@ -82,6 +84,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 	const at = <T>(type: abstract new (...args: never[]) => T): T => service(app, type);
 
 	beforeAll(async () => {
+		// The browser tests' small country files, which hold the State used here: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
 		// Orders and transfers listen for a changed e-way bill from the server's start on.
 		at(AdminOrdersService).onModuleInit();
@@ -547,6 +551,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 
 		it('places an order its wallet covers and takes its pieces out of the bag', async () => {
 			const waiting = await checkout();
+			// Its piece is kept for it, as Pay left it.
+			await OrderModel.updateOne({ _id: waiting.id }, { $set: { 'lines.0.held': true } });
 			await paidWith(waiting.id, {});
 			const place = () => at(ShopPaymentsService).placeWhenNothingDue(waiting, NOW);
 			await nothingOfItStays([MongoAdminOrderRepository.prototype, 'markPlacedEffects'], place);

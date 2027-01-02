@@ -253,6 +253,7 @@ export class CartLinesService {
 		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line, reach)));
 		return CartView.parse({
 			id: cart?.id ?? null,
+			ofAccount: Boolean(cart?.userId),
 			currency: 'INR',
 			lines,
 			subtotalINR: lines

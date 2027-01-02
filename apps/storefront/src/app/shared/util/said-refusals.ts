@@ -19,6 +19,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'once_still_saving',
 	'product_not_found',
 	'review_not_found',
+	'variant_not_found',
 ]);
 
 /** The word key of a refusal every page says the same way, by the code of its first issue; null for any other failure. */

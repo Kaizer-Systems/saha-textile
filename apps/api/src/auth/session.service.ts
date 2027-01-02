@@ -40,6 +40,16 @@ export interface EstablishedSession {
 	csrfToken: string;
 }
 
+/**
+ * How many seconds a browser keeps the cookies of a session. `undefined` rather than a number makes them SESSION
+ * cookies — no `Max-Age`, no `Expires` — so the browser drops them when it closes. That is the visible half of
+ * "remember me"; the server-side idle TTL is the half that actually matters.
+ */
+export function sessionCookieSeconds(session: Pick<AuthSession, 'persistent' | 'expiresAt'>): number | undefined {
+	if (!session.persistent) return undefined;
+	return Math.max(1, Math.floor((new Date(session.expiresAt).getTime() - Date.now()) / 1000));
+}
+
 interface SessionUser {
 	id: string;
 	role: AdminRole | null;
@@ -417,7 +427,7 @@ export class SessionService {
 		this.logger.warn(
 			`Refresh token reuse detected for session ${compromised.id}; revoked ${revoked} session(s) in family ${compromised.refreshFamilyId}`,
 		);
-		this.clearCookies(reply);
+		this.clearEndedSession(reply);
 		return true;
 	}
 
@@ -443,14 +453,14 @@ export class SessionService {
 		const current = hit?.session;
 		const presentedHash = hit?.hash ?? this.hash(presented);
 		if (!current || current.revokedAt || current.audience !== input.audience) {
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Invalid session');
 		}
 
 		const nowMs = Date.now();
 		if (new Date(current.absoluteExpiresAt).getTime() <= nowMs || new Date(current.expiresAt).getTime() <= nowMs) {
 			await this.sessions.revoke(current.id, 'logout', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Session expired');
 		}
 
@@ -472,7 +482,7 @@ export class SessionService {
 		if (!rotated) {
 			// Lost the race: another request already rotated this token, so this one is a replay.
 			await this.sessions.revokeFamily(current.refreshFamilyId, 'reuse_detected', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Session revoked');
 		}
 
@@ -484,7 +494,7 @@ export class SessionService {
 		const sessionUser = await this.sessionUserForAudience(rotated.userId, rotated.audience);
 		if (!sessionUser) {
 			await this.sessions.revokeAllForUser(rotated.userId, 'disabled_user', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Account is not active');
 		}
 
@@ -717,19 +727,24 @@ export class SessionService {
 		const accessToken = await this.auth.signAccessToken(
 			claims as unknown as Parameters<AuthPort['signAccessToken']>[0],
 		);
-		/**
-		 * `undefined` rather than a number makes these SESSION cookies — no `Max-Age`, no
-		 * `Expires` — so the browser drops them when it closes. That is the visible half of
-		 * "remember me"; the server-side idle TTL above is the half that actually matters.
-		 */
-		const maxAgeSeconds = input.session.persistent
-			? Math.max(1, Math.floor((new Date(input.session.expiresAt).getTime() - Date.now()) / 1000))
-			: undefined;
+		const maxAgeSeconds = sessionCookieSeconds(input.session);
 
 		void input.reply
 			.setCookie(names.access, accessToken, sessionCookieOptions(this.config, maxAgeSeconds))
 			.setCookie(names.refresh, input.refreshToken, sessionCookieOptions(this.config, maxAgeSeconds))
 			.setCookie(names.csrf, input.csrfToken, csrfCookieOptions(this.config));
+	}
+
+	/**
+	 * What a browser loses when its renewal finds the session ended: the session's own cookies, and with a shop session
+	 * the guest's bag that could not join the account (`st_guest`). That bag may name the person a gift card is for, with
+	 * their email and mobile, so it never waits there for whoever uses the browser next. Only an answer of the store
+	 * that the session is over comes here: a store that did not answer throws before it, and clears nothing.
+	 */
+	private clearEndedSession(reply: FastifyReply): void {
+		this.clearCookies(reply);
+		if (requestCookieAudience(reply.request) !== 'storefront') return;
+		void reply.setCookie(cookieNames(this.config).guest, '', sessionCookieOptions(this.config, 0));
 	}
 
 	clearCookies(reply: FastifyReply): void {

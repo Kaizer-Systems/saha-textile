@@ -146,10 +146,18 @@ describe('the refund of a payment whose pieces were sold', () => {
 		const { service, h, attempt, orders } = await started(sold);
 		const review = { attemptId: attempt.id, reason: 'refundVoucherNotMade' as const, at: NOW.toISOString() };
 		orders.set('ord_1', { ...(orders.get('ord_1') as Order), paymentReview: review });
-		const update = vi.fn(async () => Promise.reject(new Error('stale')));
-		Object.assign((h.service as unknown as { orderRepo: object }).orderRepo, { update });
+		const { orderRepo } = h.service as unknown as {
+			orderRepo: { update: (next: Order, revision: number) => Promise<Order> };
+		};
+		const save = orderRepo.update;
+		// Everything else is saved; only the save that takes the flag off meets the other one.
+		const update = vi.fn(async (next: Order, revision: number) => {
+			if (!next.paymentReview) throw new Error('stale');
+			return save(next, revision);
+		});
+		Object.assign(orderRepo, { update });
 		expect((await service.settle(attempt, undefined, LATER)).refund?.outcome).toBe('accepted');
-		expect(update).toHaveBeenCalledTimes(1);
+		expect(update.mock.calls.filter(([next]) => !next.paymentReview)).toHaveLength(1);
 		expect(orders.get('ord_1')?.paymentReview).toEqual(review);
 	});
 

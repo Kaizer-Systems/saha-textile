@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Req, Res, UseInterceptors } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Delete,
+	Get,
+	Inject,
+	Logger,
+	Param,
+	Patch,
+	Post,
+	Req,
+	Res,
+	UseInterceptors,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AddCartLineRequest, UpdateCartLineRequest } from '@saha-textile/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -31,6 +44,8 @@ const GUEST_TTL_SECONDS = 60 * 60 * 24 * 30;
 @BindsToPerson()
 @UseInterceptors(CatalogLocaleInterceptor)
 export class CartController {
+	private readonly logger = new Logger(CartController.name);
+
 	constructor(
 		private readonly cart: CartService,
 		private readonly lines: CartLinesService,
@@ -47,16 +62,41 @@ export class CartController {
 		return { principal, guestToken: this.guestToken(request) };
 	}
 
-	/** Every change restarts the guest cookie's 30 days, matching the cart's own expiry. */
-	private keepGuest(reply: FastifyReply, token: string | null): void {
-		if (!token) return;
+	/**
+	 * Every change restarts the guest cookie's 30 days, matching the cart's own expiry. A signed-in shopper's bag needs no
+	 * cookie, and one that still waits to join their account keeps the life it was given at the sign-in.
+	 */
+	private keepGuest(reply: FastifyReply, owner: CartOwner, started: string | null = null): void {
+		const token = started ?? owner.guestToken;
+		if (!token || owner.principal?.audience === 'storefront') return;
 		const name = cookieNames(this.config).guest;
 		void reply.setCookie(name, token, sessionCookieOptions(this.config, GUEST_TTL_SECONDS));
 	}
 
+	/**
+	 * A guest's bag that could not join the account at the sign-in tries again each time the shopper's bag is read. Its
+	 * cookie goes once the store has answered; a store that does not answer changes nothing, and the bag is read as it is.
+	 */
+	private async joinWaitingBag(request: FastifyRequest, userId: string, reply: FastifyReply): Promise<void> {
+		const token = this.guestToken(request);
+		if (!token) return;
+		try {
+			await this.cart.mergeGuestCartForUser(userId, token);
+		} catch (error) {
+			this.logger.warn(`Guest cart merge failed for ${userId}: ${(error as Error).message}`);
+			return;
+		}
+		void reply.setCookie(cookieNames(this.config).guest, '', sessionCookieOptions(this.config, 0));
+	}
+
 	@Get('current')
 	@ApiOperation({ operationId: 'getCurrentCart', summary: "The shopper's cart, priced from the live catalogue" })
-	current(@Req() request: FastifyRequest, @Principal() principal: AuthenticatedPrincipal | undefined) {
+	async current(
+		@Req() request: FastifyRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Res({ passthrough: true }) reply: FastifyReply,
+	) {
+		if (principal?.audience === 'storefront') await this.joinWaitingBag(request, principal.userId, reply);
 		return this.lines.current(this.owner(request, principal));
 	}
 
@@ -71,7 +111,7 @@ export class CartController {
 		await this.limits.enforce('cart_write', { ip: request.ip });
 		const owner = this.owner(request, principal);
 		const { view, guestTokenRaw } = await this.lines.add(body, owner);
-		this.keepGuest(reply, guestTokenRaw ?? owner.guestToken ?? null);
+		this.keepGuest(reply, owner, guestTokenRaw);
 		return view;
 	}
 
@@ -87,7 +127,7 @@ export class CartController {
 		await this.limits.enforce('cart_write', { ip: request.ip });
 		const owner = this.owner(request, principal);
 		const view = await this.lines.update(lineId, body, owner);
-		this.keepGuest(reply, owner.guestToken ?? null);
+		this.keepGuest(reply, owner);
 		return view;
 	}
 
@@ -102,7 +142,7 @@ export class CartController {
 		await this.limits.enforce('cart_write', { ip: request.ip });
 		const owner = this.owner(request, principal);
 		const view = await this.lines.remove(lineId, owner);
-		this.keepGuest(reply, owner.guestToken ?? null);
+		this.keepGuest(reply, owner);
 		return view;
 	}
 

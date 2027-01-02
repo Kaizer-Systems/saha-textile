@@ -40,7 +40,8 @@ const amountWords = (rupees: number) =>
  * and resumes it from its own row through the voucher's own step (`RefundVouchersService.retry`). For a gateway refund
  * the gateway's refund list is read for the voucher's reference, a refund the gateway made or refused is saved on that
  * voucher, and only when the gateway holds none is the refund asked for again, with the same reference. A refund that
- * needs no gateway moves its money and posts, as it would have at once. It never makes a voucher. Safe with two copies
+ * needs no gateway moves its money and posts, as it would have at once; one out of a cash box is left to a person of the
+ * box, who alone knows that the cash was handed over. It never makes a voucher. Safe with two copies
  * and a lapsed lease: the gateway knows the reference, the voucher is saved over the copy that was read (one copy's
  * answer stands, the other's whole step is undone), and the books take one entry per voucher.
  *
@@ -57,7 +58,8 @@ export class RefundReask implements OnModuleInit {
 	constructor(
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly vouchers: Pick<RefundVoucherRepository, 'list'>,
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: Pick<OrderSettingsRepository, 'get'>,
-		@Inject(RefundVouchersService) private readonly refunds: Pick<RefundVouchersService, 'retry'>,
+		@Inject(RefundVouchersService)
+		private readonly refunds: Pick<RefundVouchersService, 'retry' | 'leavesCashBox'>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
@@ -102,6 +104,8 @@ export class RefundReask implements OnModuleInit {
 			if (signal?.aborted) break;
 			if (!refundReaskDue(voucher, now, refundReaskAfterMinutes)) continue;
 			try {
+				// Cash handed out of a box is a person's to confirm: it waits for "Send it now".
+				if (await this.refunds.leavesCashBox(voucher)) continue;
 				const next = await this.refunds.retry(voucher.id, null, now);
 				asked += 1;
 				if (next.status === 'refunded' || next.status === 'failed') answered += 1;

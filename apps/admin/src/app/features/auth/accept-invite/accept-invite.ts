@@ -76,6 +76,12 @@ export class AcceptInvite {
 		});
 	}
 
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
 	get passwordMismatch(): boolean {
 		const { newPassword, confirmPassword } = this.form.value as Record<string, string>;
 		return Boolean(confirmPassword) && newPassword !== confirmPassword;

@@ -40,6 +40,7 @@
 										class="form-control"
 										id="newPassword"
 										formControlName="newPassword"
+										[attr.aria-describedby]="newPasswordTooShort ? 'new_password_short' : null"
 										autocomplete="new-password"
 										placeholder="{{ 'new_password' | transloco }}"
 									/>
@@ -49,9 +50,11 @@
 									<div class="invalid-feedback d-block">
 										{{ 'new_password_is_required' | transloco }}
 									</div>
-									} @if (form.controls['newPassword'].touched &&
-									form.controls['newPassword'].errors?.['minlength']) {
-									<div class="invalid-feedback d-block">
+									} @if (newPasswordTooShort) {
+									<div
+										class="invalid-feedback d-block"
+										id="new_password_short"
+									>
 										{{ 'password_must_be_at_least_12_characters' | transloco }}
 									</div>
 									}

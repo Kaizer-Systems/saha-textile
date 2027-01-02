@@ -1,6 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
@@ -22,6 +23,7 @@ import { Loader } from '@shared/ui/loader/loader';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone, typedPhoneValidator } from '@shared/util/typed-phone';
 
 import { environment } from '../../../../../public/environments/environment';
 
@@ -149,8 +151,7 @@ export class Login {
 	 */
 	public identifier(): string {
 		if (this.channel() === 'email') return String(this.form.value.email ?? '').trim();
-		const dial = String(this.form.value.country_code ?? '91');
-		return `+${dial}${String(this.form.value.phone ?? '').trim()}`;
+		return typedPhone(this.form.value.country_code, this.form.value.phone) ?? '';
 	}
 
 	constructor() {
@@ -159,7 +160,7 @@ export class Login {
 		// credential is exactly the kind of thing that survives into a deployed build.
 		this.form = this.formBuilder.group({
 			email: new FormControl('', [Validators.required, Validators.email]),
-			phone: new FormControl('', [Validators.pattern(/^[0-9]*$/)]),
+			phone: new FormControl(''),
 			country_code: new FormControl('91'),
 			password: new FormControl('', [Validators.required]),
 			code: new FormControl('', [
@@ -169,6 +170,10 @@ export class Login {
 			]),
 		});
 		this.applyChannelValidators('email');
+		// The same digits can be right for one country and wrong for another.
+		this.form.controls['country_code'].valueChanges
+			.pipe(takeUntilDestroyed())
+			.subscribe(() => this.form.controls['phone'].updateValueAndValidity());
 
 		// Arriving from the registration screen, where the Google button found an existing account.
 		// Carried in navigation state, never the URL: an address does not belong in a query string.
@@ -215,7 +220,7 @@ export class Login {
 		const phone = this.form.controls['phone'];
 
 		email.setValidators(channel === 'email' ? [Validators.required, Validators.email] : []);
-		phone.setValidators(channel === 'phone' ? [Validators.required, Validators.pattern(/^[0-9]*$/)] : []);
+		phone.setValidators(channel === 'phone' ? [Validators.required, typedPhoneValidator] : []);
 		email.updateValueAndValidity();
 		phone.updateValueAndValidity();
 	}
@@ -234,6 +239,18 @@ export class Login {
 		if (this.method() === method) return;
 		this.method.set(method);
 		this.resetCode();
+	}
+
+	/** What the line under the phone box says, as the key of its words; null while nothing is wrong with the number. */
+	get phoneWrong(): string | null {
+		const box = this.form.controls['phone'];
+		return (box.touched && (box.errors?.['phone'] as string | undefined)) || null;
+	}
+
+	/** The code box was left, or its button pressed, before every digit was typed. */
+	get codeShort(): boolean {
+		const box = this.form.controls['code'];
+		return box.touched && (box.value as string).length !== OTP_CODE_LENGTH;
 	}
 
 	/** Drops a half-finished challenge whenever the thing it was bound to changes. */

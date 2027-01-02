@@ -130,7 +130,7 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 `/auth/login` has two choices that combine freely:
 
-- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out.
+- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out. Both pages take the number as people type it (`shared/util/typed-phone.ts`, by the rules the other forms use): spaces, dashes and Bengali digits are fine, an Indian number may start with 0, 91 or +91, and one typed with its own + keeps its own code. What is no number of that country after this, they say under the box.
 - **Password** or **Use a one-time code**: which proof they offer. **Use my password** switches back.
 
 **Remember me** applies to both proofs. The API turns it into a dated cookie with the long idle time, or a session cookie with a short one.
@@ -144,7 +144,7 @@ Every failed password sign-in gets the same sentence, whatever the cause, and a 
 
 After a sign-in the shopper returns to the route a guard interrupted, else to `/account/dashboard`. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
 
-`/auth/otp` is a second, smaller door to the same one-time-code sign-in by email: the address on the first step, the code on the second.
+`/auth/otp` is a second, smaller door to the same one-time-code sign-in by email: the address on the first step, the code on the second. On both pages a code with digits missing isn't sent: the line under the box says how many it has.
 
 ## Password recovery
 

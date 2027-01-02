@@ -51,7 +51,9 @@ for (const { at, width, height, language } of [
 			await fillSupplier(page, legalName);
 			const cut = await cutAfterSending(page, '/admin/suppliers');
 			await page.locator('#supplier_save').click();
-			await expect(page.locator('.toast-error').first()).toHaveText(said('admin', language, 'no_answer_once'));
+			await expect(page.locator('.toast-error .toast-message').first()).toHaveText(
+				said('admin', language, 'no_answer_once'),
+			);
 			const [first] = await saved('suppliers', { legalName: new RegExp(`^${legalName}$`, 'i') });
 			expect([cut.sent(), Boolean(first)]).toEqual([1, true]);
 
@@ -90,7 +92,9 @@ for (const { at, width, height, language } of [
 			await page.locator('#po_note').fill('In bales of two');
 			await cutAfterSending(page, '/admin/purchase-orders');
 			await page.locator('#po_save').click();
-			await expect(page.locator('.toast-error').first()).toHaveText(said('admin', language, 'no_answer_once'));
+			await expect(page.locator('.toast-error .toast-message').first()).toHaveText(
+				said('admin', language, 'no_answer_once'),
+			);
 			const [first] = await orders();
 			expect(first).toBeTruthy();
 

@@ -142,6 +142,19 @@ describe('locale middleware', () => {
 		expect(english.node.req).not.toHaveProperty('originalUrl');
 	});
 
+	it('renders the not-found page for a product that is not on the shop, and never caches it', async () => {
+		address.storefrontAddress.mockReturnValue({ status: 404 });
+		const request = event('/product/off-for-now', { originalUrl: '/product/off-for-now' });
+		expect(await run(request)).toBeUndefined();
+		expect(request.node.res.statusCode).toBe(404);
+		expect(request.node.req.url).toBe('/en/404');
+		expect(request.node.req).toHaveProperty('originalUrl', '/en/404');
+		expect(h3.setResponseHeaders).toHaveBeenCalledWith(expect.anything(), {
+			'Cache-Control': 'no-store',
+			'X-Robots-Tag': 'noindex',
+		});
+	});
+
 	it('refuses to cache a 410 before the catalogue has loaded', async () => {
 		address.storefrontAddress.mockReturnValue({ status: 410 });
 		address.legacyCatalogReady.mockReturnValue(false);
@@ -262,7 +275,10 @@ describe('SEO files', () => {
 		await run(event('/sitemap.xml', {}, { host: 'shop.test' }));
 		const called = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((call) => call[0]);
 		expect(called).toEqual(
-			expect.arrayContaining(['https://api.shop.test/catalog/sitemap', 'https://api.shop.test/catalog/faq']),
+			expect.arrayContaining([
+				'https://api.shop.test/catalog/sitemap?part=1',
+				'https://api.shop.test/catalog/faq',
+			]),
 		);
 		expect(called.every((url) => String(url).startsWith('https://api.shop.test/'))).toBe(true);
 	});
@@ -344,11 +360,17 @@ describe('SEO files', () => {
 		expect(sitemapBody()).not.toContain('/faq');
 	});
 
-	it('answers 503 when the list cannot be read', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => new Response('', { status: 500 })),
-		);
+	it.each([
+		['refuses', async () => new Response('', { status: 500 })],
+		['does not know the list', async () => new Response('', { status: 404 })],
+		[
+			'does not answer',
+			async () => {
+				throw new Error('down');
+			},
+		],
+	])('answers 503 when the API %s', async (_how, answer) => {
+		vi.stubGlobal('fetch', vi.fn(answer));
 		const request = event('/sitemap.xml');
 		await run(request);
 		expect(request.node.res.statusCode).toBe(503);
@@ -356,6 +378,48 @@ describe('SEO files', () => {
 			'Cache-Control': 'no-store',
 			'Retry-After': '60',
 		});
+	});
+
+	/** An API whose addresses are in `parts` parts. */
+	const longList = (parts: number) =>
+		vi.fn(async (url: string) => {
+			if (url.endsWith('/catalog/faq')) return new Response('[]');
+			const part = Number(new URL(url).searchParams.get('part'));
+			return part > parts
+				? new Response('{}', { status: 404 })
+				: new Response(JSON.stringify({ paths: [`/en/product/saree-${part}`], parts }));
+		});
+
+	it('names a file for each part of a list too long for one', async () => {
+		vi.stubGlobal('fetch', longList(3));
+		expect(await run(event('/sitemap.xml', {}, { host: 'shop.test' }))).toBe(true);
+		expect(sitemapBody()).toBe(
+			'<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+				[1, 2, 3].map((n) => `<sitemap><loc>https://shop.test/sitemap-part-${n}.xml</loc></sitemap>`).join('') +
+				'</sitemapindex>',
+		);
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(expect.anything(), {
+			'Cache-Control': 'public, max-age=3600',
+		});
+	});
+
+	it("lists each part in its own file, with the shop's own pages in the first", async () => {
+		vi.stubGlobal('fetch', longList(3));
+		expect(await run(event('/sitemap-part-1.xml', {}, { host: 'shop.test' }))).toBe(true);
+		expect(sitemapBody()).toContain('<loc>https://shop.test/en/product/saree-1</loc>');
+		expect(sitemapBody()).toContain('<loc>https://shop.test/bn/contact-us</loc>');
+		await run(event('/sitemap-part-3.xml', {}, { host: 'shop.test' }));
+		expect(sitemapBody()).toContain('<urlset');
+		expect(sitemapBody().match(/<loc>[^<]+/g)).toEqual(['<loc>https://shop.test/en/product/saree-3']);
+	});
+
+	it('answers 404 for a part that is not there, uncached: it may come back', async () => {
+		vi.stubGlobal('fetch', longList(3));
+		const request = event('/sitemap-part-4.xml');
+		expect(await run(request)).toBe(true);
+		expect(request.node.res.statusCode).toBe(404);
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(expect.anything(), { 'Cache-Control': 'no-store' });
+		expect(await run(event('/sitemap-part-0.xml'))).toBeUndefined();
 	});
 });
 

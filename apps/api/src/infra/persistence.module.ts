@@ -84,6 +84,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	MongoCartRepository,
+	MongoAttributeChangeRepository,
 	MongoAttributeDefinitionRepository,
 	MongoCategoryPlacementRepository,
 	MongoCategoryRepository,
@@ -310,6 +311,7 @@ import {
 	SUPPLIER_REPOSITORY,
 	AUTH_PORT,
 	CART_REPOSITORY,
+	ATTRIBUTE_CHANGE_REPOSITORY,
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
 	CATEGORY_REPOSITORY,
@@ -534,6 +536,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: CATEGORY_REPOSITORY, useClass: MongoCategoryRepository },
 		{ provide: CATEGORY_PLACEMENT_REPOSITORY, useClass: MongoCategoryPlacementRepository },
 		{ provide: ATTRIBUTE_DEFINITION_REPOSITORY, useClass: MongoAttributeDefinitionRepository },
+		{ provide: ATTRIBUTE_CHANGE_REPOSITORY, useClass: MongoAttributeChangeRepository },
 		{ provide: CURRENCY_REPOSITORY, useClass: MongoCurrencyRepository },
 		{ provide: PROMOTION_REPOSITORY, useClass: MongoPromotionRepository },
 		{ provide: CART_REPOSITORY, useClass: MongoCartRepository },
@@ -921,6 +924,7 @@ import { LanguageStore } from '../languages/language-store';
 		ProviderSignIns,
 		SEARCH_PORT,
 		ADDON_TEMPLATE_REPOSITORY,
+		ATTRIBUTE_CHANGE_REPOSITORY,
 		ATTRIBUTE_DEFINITION_REPOSITORY,
 		CATEGORY_PLACEMENT_REPOSITORY,
 		CATEGORY_REPOSITORY,

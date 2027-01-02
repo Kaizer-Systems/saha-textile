@@ -32,7 +32,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
-import type { AdminCategoryRow, AdminCategoryWrite, BlogCategory } from '@saha-textile/contracts';
+import type { AdminCategoryRow, AdminCategoryUpdate, BlogCategory } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['name', 'description', 'seo_title', 'seo_description'];
 
@@ -100,6 +100,8 @@ export class FormCategory {
 	/** The version each chosen picture shows, by photo id (R4-1; media step 4d). */
 	private imageVersions: Record<string, string> = {};
 	public id: string;
+	/** `updatedAt` of the category the form was filled from, which its save names. */
+	private copy: string | null = null;
 
 	readonly opened = new OpenedRecord();
 	readonly locales = inject(ActiveLanguages).list();
@@ -184,6 +186,7 @@ export class FormCategory {
 			)
 			.subscribe((row) => {
 				this.id = row.id;
+				this.copy = row.updatedAt;
 				this.savedHsn = row.hsnCode ?? null;
 				this.form.patchValue({
 					slug: row.slug,
@@ -257,6 +260,7 @@ export class FormCategory {
 
 	private loadBlog(row: BlogCategory) {
 		this.id = row.id;
+		this.copy = row.updatedAt ?? null;
 		this.form.patchValue({ slug: row.slug, status: row.status === 'live' });
 		this.fields.load({ name: row.name, description: row.description });
 	}
@@ -384,7 +388,7 @@ export class FormCategory {
 		const parent = raw['parent_id'];
 		const also = raw['also_under'];
 		const hsn = String(raw['hsn_code'] ?? '').trim() || null;
-		const body: AdminCategoryWrite = {
+		const body: AdminCategoryUpdate = {
 			hsnCode: hsn,
 			returnable: raw['returnable'] !== 'no',
 			shipping: {
@@ -407,6 +411,7 @@ export class FormCategory {
 			imageId: this.pickedPicture('category_image_id'),
 			iconId: this.pickedPicture('category_icon_id'),
 			imageVersions: this.imageVersions,
+			expectedUpdatedAt: this.copy,
 		};
 		// F03: a changed HSN on a saved category first asks about the products that follow it.
 		if (this.id && hsn !== this.savedHsn) {
@@ -418,7 +423,7 @@ export class FormCategory {
 		this.send(body);
 	}
 
-	private send(body: AdminCategoryWrite) {
+	private send(body: AdminCategoryUpdate) {
 		this.categoryService.saveCategory(this.id ?? null, body).subscribe({
 			next: ({ hsnWithoutRate }) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['categories'] });
@@ -456,6 +461,7 @@ export class FormCategory {
 			description: this.fields.text('description'),
 			slug,
 			status: raw['status'] ? ('live' as const) : ('draft' as const),
+			expectedUpdatedAt: this.copy,
 		};
 		this.blogs.saveTerm('categories', this.id ?? null, body).subscribe({
 			next: () => {

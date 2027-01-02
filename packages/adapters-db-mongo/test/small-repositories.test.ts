@@ -227,6 +227,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				priceINR: 1,
 				fields: [],
 				sizeGuide: [],
+				updatedAt: expect.any(String),
 			});
 			expect(row(list, 'full')?.label).toEqual({ en: 'Full', bn: 'Complet' });
 			expect(row(list, 'full')?.fields).toEqual([field]);
@@ -595,7 +596,13 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('lists public slugs and deletes', async () => {
 			expect(await repo.categorySummaries()).toEqual(expect.any(Array));
-			expect(await repo.listPublicSlugs()).toContain(`${P}filtered`.toLowerCase());
+			const slugs = await repo.listPublicSlugs();
+			expect(slugs).toContain(`${P}filtered`.toLowerCase());
+			expect(slugs).toEqual([...slugs].sort());
+			expect(await repo.countPublicSlugs()).toBe(slugs.length);
+			const at = slugs.indexOf(`${P}filtered`.toLowerCase());
+			expect(await repo.listPublicSlugs({ skip: at, limit: 1 })).toEqual([`${P}filtered`.toLowerCase()]);
+			expect(await repo.listPublicSlugs({ skip: slugs.length, limit: 5 })).toEqual([]);
 			expect(await repo.findPublicSlugBySku(`${P}filtered`)).toBe(`${P}filtered`.toLowerCase());
 			expect(await repo.findPublicSlugBySku(`${P}missing`)).toBeNull();
 			await repo.deleteById(`${P}filtered`);
@@ -851,9 +858,10 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(await repo.find(`/${P}plain`, 'en')).not.toHaveProperty('entityType');
 			expect(await repo.find(`/${P}entity`, 'en')).toMatchObject({ entityType: 'product', entityId: 'p1' });
 			expect(await repo.find(`/${P}plain`, 'bn')).toBeNull();
-			const indexable = (await repo.listIndexable()).map((row) => row.id);
-			expect(indexable).toContain(`${P}plain`);
-			expect(indexable).not.toContain(`${P}entity`);
+			await repo.save(route('asked', { robots: 'noindex,follow' }));
+			const notListed = (await repo.listNotIndexable()).map((row) => row.id);
+			expect(notListed).toEqual(expect.arrayContaining([`${P}entity`, `${P}asked`]));
+			expect(notListed).not.toContain(`${P}plain`);
 		});
 	});
 

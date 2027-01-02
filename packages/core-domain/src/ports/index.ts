@@ -1,6 +1,7 @@
 export * from './pagination';
 export * from './catalog.repository';
 export * from './catalog-extended.repository';
+export * from './attribute-change.repository';
 export * from './order.repository';
 export * from './cart.repository';
 export * from './customer.repository';
@@ -33,6 +34,7 @@ export * from './listing.port';
 export * from './search.port';
 export * from './auth.port';
 export * from './transaction-manager.port';
+export * from './one-step';
 export * from './notification.port';
 export * from './youtube.port';
 export * from './video-transcode.port';

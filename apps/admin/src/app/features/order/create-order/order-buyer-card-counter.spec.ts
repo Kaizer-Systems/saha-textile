@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { paperBooks } from '@core/orders/paper-books.testing';
@@ -117,6 +118,11 @@ function setup(options: { counter?: boolean; render?: boolean; total?: number; a
 			{ provide: PaymentMethodsGateway, useValue: {} },
 			// The Add customer pop-up (not opened here) is part of the card.
 			{ provide: AdminCustomersGateway, useValue: {} },
+			// The Add customer pop-up reads the countries we offer as soon as the card is drawn.
+			{
+				provide: GeoGateway,
+				useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) },
+			},
 			{ provide: OrdersGateway, useValue: orders },
 			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },

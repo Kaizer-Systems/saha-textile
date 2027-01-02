@@ -7,6 +7,7 @@ import {
 	MongoBlogPostRepository,
 	MongoBlogTagRepository,
 } from '../src/repositories/blog.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
 describe.runIf(hasMongoEnv())('blog repositories: the remaining reads and writes (rs0)', () => {
@@ -106,5 +107,26 @@ describe.runIf(hasMongoEnv())('blog repositories: the remaining reads and writes
 		expect((await tags.findBySlug(`${P}tag`))?.id).toBe(`${P}tag`);
 		await tags.remove(`${P}tag`);
 		expect(await tags.findById(`${P}tag`)).toBeNull();
+	});
+
+	it('holds the terms a post names in the running step, answers those that are there, and changes nothing else', async () => {
+		const term = { slug: `${P}silk`, name: { en: 'Silk' }, description: {}, status: 'live' as const };
+		const before = await tags.save({ ...term, id: `${P}silk` });
+		expect(await tags.hold([])).toEqual([]);
+		expect(await tags.hold([`${P}silk`, `${P}none`, `${P}silk`])).toEqual([`${P}silk`]);
+		expect(await tags.findById(`${P}silk`)).toEqual(before);
+		expect((await BlogTagModel.findById(`${P}silk`).lean().exec())?.claims).toBe(1);
+		const stopped = new MongoTransactionManager().withTransaction(async () => {
+			await tags.hold([`${P}silk`]);
+			await tags.save({ ...term, id: `${P}silk`, name: { en: 'Pure silk' } });
+			expect((await tags.findBySlug(`${P}silk`))?.name).toEqual({ en: 'Pure silk' });
+			await posts.detachTerm('tag', `${P}silk`);
+			await tags.remove(`${P}silk`);
+			expect(await tags.findManyByIds([`${P}silk`])).toEqual([]);
+			throw new Error('the step did not finish');
+		});
+		await expect(stopped).rejects.toThrow('the step did not finish');
+		expect(await tags.findById(`${P}silk`)).toEqual(before);
+		expect((await BlogTagModel.findById(`${P}silk`).lean().exec())?.claims).toBe(1);
 	});
 });

@@ -559,7 +559,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					/>
 				</div>
 			</div>
-			@if (mayEdit()) {
+			@if (atOnce(f.person)) {
 			<small class="text-muted d-block mt-3">{{ 'att_edit_note' | transloco }}</small>
 			} @else {
 			<div class="alert alert-warning mt-3 mb-0">{{ 'att_ask_note' | transloco }}</div>
@@ -580,7 +580,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 				[disabled]="busy() || f.reason.trim().length < 3"
 				(click)="saveDay()"
 			>
-				{{ (mayEdit() ? 'save' : 'att_ask_change') | transloco }}
+				{{ (atOnce(f.person) ? 'save' : 'att_ask_change') | transloco }}
 			</button>
 		</div>
 		}

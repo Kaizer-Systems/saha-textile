@@ -129,6 +129,16 @@ describe.runIf(hasMongoEnv())('the category tree inside a step', () => {
 		expect(await listed()).toEqual(['order_1']);
 	});
 
+	it('is saved with the time of that save, never with the one it was read with', async () => {
+		await put(CategoryModel as never, row('a', []));
+		const read = (await categories.findById('a'))!;
+		const saved = await categories.save({ ...read, slug: 'a-2', updatedAt: '2020-01-01T00:00:00.000Z' });
+		expect(saved).toMatchObject({ id: 'a', slug: 'a-2' });
+		const now = (await categories.findById('a'))!;
+		expect(now.updatedAt).toBe(saved.updatedAt);
+		expect(Date.now() - Date.parse(now.updatedAt!)).toBeLessThan(60_000);
+	});
+
 	it('holds a category without changing it: a step that moves it meanwhile runs again after the holder', async () => {
 		await put(CategoryModel as never, row('a', []), row('b', []));
 		let runs = 0;

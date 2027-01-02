@@ -50,13 +50,16 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
 	injectMutation: (
-		build: () => { mutationFn: (vars: unknown) => Promise<unknown>; onSuccess?: (result: never) => void },
+		build: () => {
+			mutationFn: (vars: unknown) => Promise<unknown>;
+			onSuccess?: (result: never, vars: never) => void;
+		},
 	) => {
 		const options = build();
 		return {
 			mutate: (vars: unknown) =>
 				void options.mutationFn(vars).then(
-					(result) => options.onSuccess?.(result as never),
+					(result) => options.onSuccess?.(result as never, vars as never),
 					() => undefined,
 				),
 		};
@@ -394,6 +397,7 @@ describe('FormCustomer.submit', () => {
 		page.submit();
 		await settle();
 		expect(gateway.update).toHaveBeenCalledWith('c1', {
+			expectedUpdatedAt: null,
 			displayName: 'Asha',
 			email: 'a@b.co',
 			phone: '+919000000000',
@@ -403,6 +407,38 @@ describe('FormCustomer.submit', () => {
 		noId.page.form.patchValue(profile);
 		noId.page.submit();
 		expect(noId.gateway.update).not.toHaveBeenCalled();
+	});
+
+	it('keeps what is typed in Details while somebody else saves the customer, and names the copy it was made from', async () => {
+		const AT = ['10:00', '10:05', '10:10'].map((time) => `2026-12-31T${time}:00.000Z`);
+		const { page, gateway } = setup('edit', 'c1');
+		const arrives = (over: Record<string, unknown>) => {
+			customer.set({ ...saved(), ...over });
+			TestBed.tick();
+		};
+		const named = async () => {
+			page.submit();
+			await settle();
+			const [, sent] = gateway.update.mock.lastCall as unknown as [string, { expectedUpdatedAt: string | null }];
+			return sent.expectedUpdatedAt;
+		};
+		arrives({ updatedAt: AT[0] });
+		// Nothing typed: Details shows their save.
+		arrives({ updatedAt: AT[1], displayName: 'Asha Roy' });
+		expect(page.form.value.displayName).toBe('Asha Roy');
+		page.form.patchValue({ displayName: 'Asha Sen' });
+		// An address saved in its own tab changes nothing Details shows: the name stays, on the newest copy.
+		arrives({ updatedAt: AT[2], displayName: 'Asha Roy' });
+		expect(page.form.value.displayName).toBe('Asha Sen');
+		gateway.update.mockReturnValueOnce(throwError(() => new Error('refused')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Their new mobile does: the save names the copy of before, so it is refused, and what was typed stays.
+		arrives({ updatedAt: AT[1], displayName: 'Asha Roy', phone: '+919111111111' });
+		expect([page.form.value.displayName, page.form.value.phone]).toEqual(['Asha Sen', '9000000000']);
+		gateway.update.mockReturnValueOnce(of({ updatedAt: AT[0] }) as never);
+		expect(await named()).toBe(AT[2]);
+		// Saved: the next save of the same page names the answer's copy.
+		expect(await named()).toBe(AT[0]);
 	});
 
 	it('uses the dial code as written when the picker has no match', () => {
@@ -528,11 +564,12 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 
 	it('opens a row for editing with that row', () => {
 		const { page, modal } = setup('edit', 'c1');
-		customer.set(saved());
+		const customerUpdatedAt = '2026-12-31T10:00:00.000Z';
+		customer.set({ ...saved(), updatedAt: customerUpdatedAt });
 		TestBed.tick();
 		const start = opened(modal, new Promise(() => undefined));
 		page.openAddressModal(address());
-		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address() }));
+		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address(), customerUpdatedAt }));
 	});
 
 	it('keeps a new customer’s address and saves it checked once the customer exists', async () => {

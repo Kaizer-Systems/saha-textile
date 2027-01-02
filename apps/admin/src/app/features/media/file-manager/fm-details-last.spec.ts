@@ -172,7 +172,7 @@ describe('FmDetails: the last cases', () => {
 		const { popup, gateway, toastr, uploads } = setup(withSlug, { answer: 'red-silk' });
 		await popup.start('med_1');
 		await popup.changeWebName();
-		expect(gateway.saveWebName).toHaveBeenCalledWith('med_1', 'red-silk');
+		expect(gateway.saveWebName).toHaveBeenCalledWith('med_1', 'red-silk', 'red-banarasi');
 		expect(uploads.followRename).toHaveBeenCalledWith('med_1', 'red-banarasi.jpg');
 		expect(toastr.success).toHaveBeenCalledWith('fm_web_name_saved');
 		gateway.saveWebName.mockReturnValueOnce(throwError(() => refused) as never);

@@ -76,11 +76,12 @@ export class CashClaimPage {
 		const claim = this.claim.data();
 		return claim?.status === 'approved' && claim.payBack === 'salary' && !claim.payrollRunId;
 	});
-	/** A manager's step, never on one's own claim. */
+	/** A manager's step, never on a claim of one's own or one entered for somebody else, unless an Administrator's. */
 	private readonly mayDecide = computed(() => {
 		const claim = this.claim.data();
 		const choices = this.choices.data();
-		return !!claim && !!choices?.manager && (claim.staffUserId !== choices.userId || choices.superAdmin);
+		if (!claim || !choices?.manager) return false;
+		return choices.superAdmin || ![claim.staffUserId, claim.createdBy].includes(choices.userId);
 	});
 	readonly canDecide = computed(() => this.mayDecide() && this.claim.data()?.status === 'waiting');
 	readonly canPayNow = computed(() => this.mayDecide() && this.waitsForPay());

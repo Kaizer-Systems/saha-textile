@@ -43,6 +43,14 @@ export const monthOf = (day: string): string => day.slice(0, 7);
  */
 export const booksMonthTurn = (month: string): string => `books-month:${month}`;
 
+/**
+ * The turn (`CashRepository.takeTurns`) of one role in the books. Whatever gives the role to a ledger takes it, in the
+ * transaction that saves it: pointing the role at a ledger, making its ledger at the first use, and installing a chart
+ * template. Of two at the same moment the second starts again and finds the first one's ledger, so a role never ends with
+ * two ledgers, which every posting to it would refuse.
+ */
+export const ledgerRoleTurn = (role: string): string => `ledger-role:${role}`;
+
 /** Whether a ledger sits under a group playing the cash role, or the bank or overdraft role (contras, receipts): Cash in hand, or under Bank accounts or a bank overdraft (contras, receipts). */
 export function ledgerClass(
 	ledger: Pick<Ledger, 'groupId'>,

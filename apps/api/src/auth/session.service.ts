@@ -624,13 +624,8 @@ export class SessionService {
 	 * not do is sign the person using it out — that would leave them re-authenticating on a
 	 * device they already trust while whatever prompted the panic is still live elsewhere.
 	 */
-	async revokeOtherSessions(principal: AuthenticatedPrincipal): Promise<number> {
-		const sessions = await this.sessions.listActiveForUser(principal.userId, principal.audience);
-		const others = sessions.filter((session) => session.id !== principal.sessionId);
-		const at = new Date().toISOString();
-
-		for (const session of others) await this.sessions.revoke(session.id, 'logout_all', at);
-		return others.length;
+	revokeOtherSessions({ sessionId, userId, audience }: AuthenticatedPrincipal): Promise<number> {
+		return this.sessions.revokeOthers({ id: sessionId, userId, audience }, 'logout_all', new Date().toISOString());
 	}
 
 	/**

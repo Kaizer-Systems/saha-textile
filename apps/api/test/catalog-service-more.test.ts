@@ -119,7 +119,7 @@ const build = (options: Options = {}) => {
 		listForProduct: vi.fn(async () => rows),
 		listForProducts: vi.fn(async () => rows),
 		save: vi.fn(async (saved: unknown) => saved),
-		deleteById: vi.fn(async () => undefined),
+		deleteForProduct: vi.fn(async () => undefined),
 	};
 	const redirects = {
 		list: vi.fn(async () => stored),
@@ -227,6 +227,21 @@ describe('catalog service: deletion facts and removal', () => {
 		const { service } = build({ faqs });
 		await service.removeNeverLive(product(), 'adm_1');
 		expect(faqs.deleteById).not.toHaveBeenCalled();
+	});
+
+	it('removes a set with what it is made of, once it has been built', async () => {
+		const set = product({ type: 'bundle' });
+		const bundleRepo = {
+			findByProductId: vi.fn(async (): Promise<unknown> => ({ id: 'bnd_1' })),
+			deleteById: vi.fn(async () => undefined),
+		};
+		const { service, products } = build({ bundleRepo });
+		await service.removeNeverLive(set, 'adm_1');
+		expect(bundleRepo.deleteById).toHaveBeenCalledExactlyOnceWith('bnd_1', undefined);
+		bundleRepo.findByProductId.mockResolvedValueOnce(null);
+		await service.removeNeverLive(set, 'adm_1');
+		expect(bundleRepo.deleteById).toHaveBeenCalledOnce();
+		expect(products.deleteById).toHaveBeenCalledTimes(2);
 	});
 
 	it('copies no questions when there is no question store', async () => {

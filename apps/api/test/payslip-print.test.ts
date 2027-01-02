@@ -382,13 +382,13 @@ const PEOPLE = [
 	{ ...MEERA, id: 'emp_priya', name: 'Priya Sen', pan: '', bankAccount: '' },
 ] as Employee[];
 
-function returns(people: Employee[] = PEOPLE) {
+function returns(people: Employee[] = PEOPLE, runs: PayrollRun[] = RUNS) {
 	const formats = {
 		sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActiveCopies: vi.fn(async (_doc: string, _pages: DocumentData[]) => new Uint8Array([37, 80, 68, 70])),
 	};
 	const service = new PayrollReturnsService(
-		{ list: async () => RUNS, get: async (month: string) => RUNS.find((r) => r.month === month) ?? null } as never,
+		{ list: async () => runs, get: async (month: string) => runs.find((r) => r.month === month) ?? null } as never,
 		{ list: async () => people } as never,
 		{ list: async () => [], insert: vi.fn() } as never,
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat' } : null) } as never,
@@ -438,6 +438,18 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(pages(formats)).toHaveLength(1);
 		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
 		// October and November: not last March, not December.
+		expect(gross?.['yearToDate']).toBe('₹64,000.00');
+	});
+
+	it('leaves an earlier month that is not posted yet out of the year to date', async () => {
+		const earlier = [
+			runOf('2026-08', [row('emp_meera', { grossPaise: 5_000_00 })], { status: 'draft' }),
+			runOf('2026-09', [row('emp_meera', { grossPaise: 6_000_00 })], { status: 'approved' }),
+		];
+		const { service, formats } = returns(PEOPLE, [...earlier, ...RUNS]);
+		await service.payslipsPdf('2026-11', 'emp_meera');
+		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
+		// October, which is paid, and November: neither August's draft nor September's approved run.
 		expect(gross?.['yearToDate']).toBe('₹64,000.00');
 	});
 

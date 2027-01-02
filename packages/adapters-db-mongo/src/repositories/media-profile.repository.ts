@@ -37,21 +37,26 @@ export class MongoMediaProfileRepository implements MediaProfileRepository {
 	}
 
 	async findByKey(key: string): Promise<MediaProfile | null> {
-		const doc = await MediaProfileModel.findById(key).lean<MediaProfileDoc>().exec();
+		const doc = await MediaProfileModel.findById(key)
+			.session(sessionFrom() ?? null)
+			.lean<MediaProfileDoc>()
+			.exec();
 		return doc ? toProfile(doc) : null;
 	}
 
 	async save(profile: MediaProfile): Promise<MediaProfile> {
-		await MediaProfileModel.updateOne(
+		const saved = await MediaProfileModel.findOneAndUpdate(
 			{ _id: profile.key },
 			{ $set: toDoc(profile) },
-			{ upsert: true, session: sessionFrom() },
-		).exec();
-		return profile;
+			{ upsert: true, returnDocument: 'after', session: sessionFrom() },
+		)
+			.lean<MediaProfileDoc>()
+			.exec();
+		return toProfile(saved as MediaProfileDoc);
 	}
 
 	async delete(key: string): Promise<void> {
-		await MediaProfileModel.deleteOne({ _id: key, builtIn: { $ne: true } }).exec();
+		await MediaProfileModel.deleteOne({ _id: key, builtIn: { $ne: true } }, { session: sessionFrom() }).exec();
 	}
 
 	/** `$setOnInsert` only: an admin's edits survive every boot and every release. */
@@ -71,7 +76,9 @@ export class MongoMediaProfileRepository implements MediaProfileRepository {
 			{ $project: { profiles: { $setUnion: ['$versions.profileKey', []] } } },
 			{ $unwind: '$profiles' },
 			{ $group: { _id: '$profiles', photos: { $sum: 1 } } },
-		]).exec();
+		])
+			.session(sessionFrom() ?? null)
+			.exec();
 		return Object.fromEntries(rows.map((row) => [row._id, row.photos]));
 	}
 }

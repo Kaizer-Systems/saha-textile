@@ -61,6 +61,9 @@ export class CashController {
 
 	@EveryPlaceOnly('act')
 	@Put('settings')
+	@AddsOnce<CashController>('cashBox', ({ cash }) => cash.settingsView(), {
+		when: (body) => !!(body as Partial<CashSettingsWrite> | null)?.boxes?.some((box) => !box.id),
+	})
 	@RequirePermissions('cash.settings')
 	@ApiOperation({ operationId: 'saveCashSettings', summary: 'Save the cash boxes, notes and coins, and rules' })
 	saveSettings(
@@ -205,8 +208,8 @@ export class CashController {
 	@HttpCode(200)
 	@RequirePermissions('cash.manage')
 	@ApiOperation({ operationId: 'releaseCashSuspense', summary: 'Let unexplained excess go to other income when due' })
-	async releaseSuspense() {
-		return { released: await this.cash.releaseSuspense() };
+	releaseSuspense() {
+		return this.cash.releaseSuspense();
 	}
 
 	@NotPlaceBound('the income-tax limit on cash to one person and its exceptions are rule data, the same everywhere')

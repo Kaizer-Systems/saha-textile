@@ -34,7 +34,7 @@ caught in four places:
 | Guard rail                | Where                                                                           | When                                  |
 | ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
 | `pnpm check:single-copy`  | `scripts/check-single-copy.mjs`, allowlist `scripts/single-copy-allowlist.json` | `pnpm lint`, `pnpm lint:shop`, CI     |
-| "Once per" unique indexes | `packages/adapters-db-mongo/src/once-per.ts` and its two tests                  | adapter tests                         |
+| "Once per" unique indexes | `packages/adapters-db-mongo/src/once-per.ts` and its three tests                | adapter tests                         |
 | Race tests per claim      | `scripts/test-support/race.mjs`                                                 | the API and adapter tests that use it |
 | Two of every part in CI   | `docker/two-copies/` and `scripts/assert-no-duplicates.mjs`                     | the two-copy job                      |
 
@@ -113,7 +113,7 @@ lease can lapse while a slow holder still works; the index cannot.
 
 `packages/adapters-db-mongo/src/once-per.ts` lists each rule: its words, collection, key and partial filter, and
 `guarded: true` for an index its own release step builds once the data allows it (`guarded-indexes.ts`). New "once per"
-code adds its line there. Two tests check the list:
+code adds its line there. Three tests check the list:
 
 - `test/once-per.unit.test.ts` finds each rule among the schemas' declared indexes and the guarded ones;
 - `test/once-per-indexes.persistence.test.ts` runs the release's index steps on an empty test database
@@ -135,10 +135,13 @@ runs the other again on what the first one saved.
 | `ledger:<ledger>`                   | What a cash box should hold: a payment out of it, and an entry of an earlier day in it                                                                                                                                                                                           |
 | `account:<business>`                | What a business owes and is owed                                                                                                                                                                                                                                                 |
 | `books-month:<month>`               | Whether a month of the books takes an entry: each entry dated in it, a change of its locks, a return that covers it marked filed and the close of its year. With the books' first month goes the month of the day before, where the opening balances and the opening stock stand |
+| `ledger-role:<role>`                | Which ledger plays a role in the books: the role given to a ledger by a person or a chart template, and its ledger made at the first use                                                                                                                                         |
 | `gst-returns:<registration>`        | The papers of a GST return being closed, and those issued under its GSTIN meanwhile                                                                                                                                                                                              |
 | `stockCount`                        | A stock count being posted, and goods counted before their bill was entered                                                                                                                                                                                                      |
 | `openingStock`, `broughtInBalances` | The day the books start, and the balances brought in from before it                                                                                                                                                                                                              |
+| `attendance:<month>`                | Whether a month of attendance is locked, and what its days say: the lock, and every mark, change, request and penalty of the month                                                                                                                                               |
 | `companyKind`                       | The kind of business: a save that changes it, and the books being set up for it                                                                                                                                                                                                  |
+| `home-state`                        | The State of the shop's GSTIN: the save that changes it, and each supplier or business saved with a tax type worked out from it                                                                                                                                                  |
 | A payee's day, a buyer's day        | The limits on cash paid to, or taken from, one person on a day                                                                                                                                                                                                                   |
 | `old-addresses`                     | Where every old address leads; taken only when a product, category or post changes its address or takes one that has a row, or a row on **Redirects** is saved or removed                                                                                                        |
 
@@ -270,7 +273,10 @@ Infisical folders it reads are written by the run), and runs the waves of `waves
 | `cut-off`       | One server cut off the private network, then joined again at its address                                                |
 
 Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per server. A layout whose Redis has no
-standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
+standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. A move
+takes 5 to 9 s. When it takes longer than 15 s or fails, the drill prints what each Sentinel wrote about it. `+tilt`
+there means that the Sentinel stood still for more than 2 s and decides nothing for 30 s: here all three share one
+machine and can stand still together, while on three servers the other two decide in the usual time. After
 each drill the run checks the shop's pages and search through the other servers' edges (each edge only for the
 public parts it answers for) while it holds, every edge again after it is put right, and, for a server taken away,
 the watchers' votes in `serverWatches` (at least two see it unwell, at the latest a minute after the drill's hold, then

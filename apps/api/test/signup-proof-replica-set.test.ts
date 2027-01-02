@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { CustomerModel, MongoPendingSignupRepository, PendingSignupModel } from '@saha-textile/adapters-db-mongo';
 import type { PendingSignup, PendingSignupFieldName, ProvenSignupValues } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -32,7 +34,10 @@ process.env.MONGODB_DB_NAME = 'saha_textile_it_signup_proof';
  */
 const ROUNDS = 30;
 
-/** Runs something between what a request read and the write that rests on it. */
+/** Taken before any step runs: another request's save, never part of the step it lands in. */
+const elsewhere = AsyncLocalStorage.snapshot();
+
+/** Runs another request once, between what a request read and the write that rests on it. */
 class InterruptedSignups extends MongoPendingSignupRepository {
 	before: { markVerified?: () => Promise<unknown>; consume?: () => Promise<unknown> } = {};
 
@@ -42,13 +47,20 @@ class InterruptedSignups extends MongoPendingSignupRepository {
 		provenValue: string,
 		expiresAt: string,
 	): Promise<PendingSignup | null> {
-		await this.before.markVerified?.();
+		await this.once('markVerified');
 		return super.markVerified(id, field, provenValue, expiresAt);
 	}
 
 	override async consume(id: string, proven: ProvenSignupValues): Promise<PendingSignup | null> {
-		await this.before.consume?.();
+		await this.once('consume');
 		return super.consume(id, proven);
+	}
+
+	/** Once: a step that runs again finds the other request's save done. */
+	private async once(at: 'markVerified' | 'consume'): Promise<void> {
+		const other = this.before[at];
+		this.before[at] = undefined;
+		if (other) await elsewhere(other);
 	}
 }
 
@@ -160,7 +172,6 @@ describe.runIf(hasMongoEnv())(
 			expect(copy.opened).toEqual([]);
 
 			// Their own address, proved again, opens their own account and nothing else.
-			pending.before = {};
 			await copy.shop.updateSignupField({ field: 'email', value: own.email }, at.request);
 			await copy.shop.requestSignupOtp({ field: 'email' }, at.request).catch(refusalOf);
 			await PendingSignupModel.updateOne({ sessionKey: at.signupKey() }, { $set: { 'email.lastSentAt': null } });

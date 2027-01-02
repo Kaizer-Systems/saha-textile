@@ -14,6 +14,7 @@ export * from './marketing-consent.repository';
 export * from './held-offer-sms.repository';
 export * from './sms-send-window.repository';
 export * from './catalog-structure.repository';
+export * from './attribute-change.repository';
 export * from './merchandising.repository';
 export * from './inventory.repository';
 export * from './media.repository';

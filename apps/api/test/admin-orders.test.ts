@@ -798,6 +798,23 @@ describe('admin orders: what the customer is told (status table, od06, od08)', (
 			variables: { amount: '₹9,000', method_line: 'UPI · ref 402112345678' },
 		});
 		expect(current().history.at(-1)?.messages).toEqual([{ channel: 'email', template: 'payment_receipt' }]);
+		expect(told.waiting.rows.size).toBe(0);
+	});
+
+	it('writes the receipt email down with the payment, and Order confirmed with the change that places the order', async () => {
+		const broken = notices(true);
+		const order = person({ status: 'delivered', paymentStatus: 'due_on_delivery', placedWith: 'cashOnDelivery' });
+		const { svc, payments } = service(order, broken.svc);
+		await svc.recordPayment('ord_1', upi(9_000, 0), actor);
+		const paymentId = String(payments[0]?.id);
+		const ids = () => [...broken.waiting.rows.keys()];
+		expect(ids()).toEqual([`order:ord_1:payment_receipt:${paymentId}`]);
+		const placed = person({
+			status: 'placed',
+			statusTimeline: [{ status: 'placed', at: '2026-11-20T06:00:00.000Z' }],
+		});
+		await svc.keepTold(person({ status: 'open' }), placed, {});
+		expect(ids().slice(1)).toEqual(['order:ord_1:order_confirmed:1']);
 	});
 });
 

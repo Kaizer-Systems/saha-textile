@@ -79,22 +79,20 @@ export class RolesService {
 
 	/**
 	 * The role leaves the ledgers that had it and goes to the one named, with the line that says so, in one step: at no
-	 * moment is there no ledger to post to, and a ledger somebody saved since it was read refuses all of it.
+	 * moment is there no ledger to post to, and a ledger somebody saved since it was read refuses all of it. Who plays the
+	 * role is read in its turn: given to two ledgers at the same moment, the one pressed last has it. A ledger that plays it
+	 * alone already stays as it is, with no second line.
 	 */
 	async point(key: string, write: RolePoint, principal: AuthenticatedPrincipal | undefined): Promise<RoleRow[]> {
 		if (!(await this.ledger.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('roles_super_admin_only'));
 		if (!ROLE_REGISTRY.some((role) => role.key === key && role.target === 'ledger'))
 			throw new BadRequestException(accountsRefusal('role_unknown'));
-		const chart = await this.ledger.chart();
-		const target = chart.ledgers.find((l) => l.id === write.ledgerId && l.active);
-		if (!target) throw new BadRequestException(accountsRefusal('role_ledger_unknown'));
 		const by = principal?.userId ?? null;
 		const now = new Date().toISOString();
-		const before = chart.ledgers.filter((l) => l.id !== target.id && rolesOf(l).includes(key));
 		const save = (ledger: Ledger, roles: string[], context: TransactionContext) =>
 			this.books.changeLedger({ ...ledger, roles, updatedAt: now, updatedBy: by }, ledger.updatedAt, context);
-		const line: AuditLog = {
+		const line = (target: Ledger, before: readonly Ledger[]): AuditLog => ({
 			id: `aud_${randomUUID()}`,
 			actorUserId: by,
 			targetUserId: null,
@@ -110,12 +108,18 @@ export class RolesService {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: now,
-		};
+		});
 		try {
 			await this.transactions.withTransaction(async (context) => {
+				await this.ledger.takeRoles([key], context);
+				const { ledgers } = await this.ledger.chart();
+				const target = ledgers.find((l) => l.id === write.ledgerId && l.active);
+				if (!target) throw new BadRequestException(accountsRefusal('role_ledger_unknown'));
+				const before = ledgers.filter((l) => l.id !== target.id && rolesOf(l).includes(key));
+				if (!before.length && rolesOf(target).includes(key)) return;
 				for (const ledger of before) await save(ledger, withoutRole(ledger, key), context);
 				await save(target, withRole(target, key), context);
-				await this.audit.append(line, context);
+				await this.audit.append(line(target, before), context);
 			});
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('ledger_changed'));

@@ -314,7 +314,7 @@ const CASES: Case[] = [
 			}),
 		open: () => openForm(shop, FormFaq as never, { id: 'f1', picker: '#productIds, [formcontrolname=productIds]' }),
 		save: (page: FormFaq) => page.submit(),
-		sent: () => shop.saved<{ productIds: string[] }>('catalog/faq').productIds,
+		sent: () => shop.saved<{ productIds: string[] }>('catalog/faq/f1').productIds,
 	},
 	{
 		form: 'the search word form',

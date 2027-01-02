@@ -19,7 +19,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	IsoDate,
 	SalaryRevisionInput,
-	type AuditLog,
+	AuditLog,
 	type Employee,
 	type IssuedDocument,
 	type PayrollRun,
@@ -139,7 +139,7 @@ function ownSplit(now: SalaryStructure, ctcPaise: number): CtcComponent[] {
 /** A revision worked out and checked: all that its one step saves. */
 interface ReadyRevision {
 	readonly employee: Employee;
-	readonly line: AuditLog;
+	readonly lines: readonly AuditLog[];
 	readonly letter: IssuedDocument | null;
 }
 
@@ -448,19 +448,71 @@ export class SalaryRevisionsService {
 		);
 	}
 
+	/**
+	 * PE4: what was typed on a payslip kept as the person's pay, in one step: the new salary where a head was typed (as
+	 * `accept` saves it), and an advance's instalment. Found when the same press had saved it.
+	 */
+	keepFigures(
+		employeeId: string,
+		typed: { revision: SalaryRevisionInput | null; advancePerMonthINR?: number },
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<Employee> {
+		return addingEachOnce(
+			this.transactions,
+			'keptFigures',
+			{ name: employeeId },
+			(context, ready: ReadyRevision) => this.save(ready, context),
+			({ id }) => ({ id }),
+			(id) => this.accepted(id),
+			() => this.figuresReady(employeeId, typed, principal, now),
+		);
+	}
+
+	private async figuresReady(
+		employeeId: string,
+		{ revision, advancePerMonthINR }: { revision: SalaryRevisionInput | null; advancePerMonthINR?: number },
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<ReadyRevision> {
+		const ready: ReadyRevision = revision
+			? await this.ready(employeeId, revision, principal, now)
+			: { employee: await this.employee(employeeId), lines: [], letter: null };
+		if (advancePerMonthINR === undefined) return ready;
+		const { employee, lines } = ready;
+		const at = now.toISOString();
+		const instalment = AuditLog.parse({
+			id: `aud_${randomUUID()}`,
+			actorUserId: principal?.userId ?? null,
+			audience: 'admin',
+			action: 'payroll.employee.details',
+			entityType: 'employee',
+			entityId: employeeId,
+			retentionTier: 'financial_security',
+			diffs: [{ field: 'advancePerMonthINR', before: employee.advancePerMonthINR, after: advancePerMonthINR }],
+			metadata: { name: employee.name },
+			createdAt: at,
+		});
+		return {
+			...ready,
+			employee: { ...employee, advancePerMonthINR, updatedAt: at },
+			lines: [...lines, instalment],
+		};
+	}
+
 	/** The person as they are now: the second answer to a revision that is saved. */
 	async accepted(employeeId: string): Promise<Employee> {
 		return this.employee(employeeId);
 	}
 
 	/** The person on their new pay, the line in the edit log and the letter, saved together or not at all. */
-	private async save({ employee, line, letter }: ReadyRevision, context: TransactionContext): Promise<Employee> {
+	private async save({ employee, lines, letter }: ReadyRevision, context: TransactionContext): Promise<Employee> {
 		const saved = await this.employees.save(employee, employee.version, context).catch((error: unknown): never => {
 			if (error instanceof Error && error.message === 'employee_changed')
 				throw new ConflictException(accountsRefusal('employee_changed'));
 			throw error;
 		});
-		await this.audit.append(line, context);
+		for (const line of lines) await this.audit.append(line, context);
 		if (letter) await this.issued?.save(letter, context);
 		return saved;
 	}
@@ -548,7 +600,11 @@ export class SalaryRevisionsService {
 			userAgentHash: null,
 			createdAt: at,
 		};
-		return { employee, line, letter: await this.letterOf(employee, history.at(-1) as SalaryVersion, version) };
+		return {
+			employee,
+			lines: [line],
+			letter: await this.letterOf(employee, history.at(-1) as SalaryVersion, version),
+		};
 	}
 
 	/**

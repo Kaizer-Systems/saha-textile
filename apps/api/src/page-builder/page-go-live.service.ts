@@ -12,6 +12,7 @@ import {
 	type LayoutHistoryResponse,
 	LAYOUT_EXPORT_FORMAT,
 	type PageSalesResponse,
+	type PutBackRequest,
 	type PageBuilderAlerts,
 	type PageLayout,
 	type PageSection,
@@ -33,11 +34,13 @@ import {
 	linkedBlockIds,
 	liveEntry,
 	livePeriods,
+	onSchedule,
 	pageSettingsGaps,
 	pageSettingsProblems,
 	pageTypeRules,
 	previousLiveEntry,
 	registeredPageTypes,
+	sameSwitch,
 	scheduleWithout,
 	shopPath,
 	shopPathTarget,
@@ -54,6 +57,7 @@ import {
 	type RoleRepository,
 	type SavedBlockRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
@@ -71,7 +75,7 @@ import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
-import { gone, notYours } from './page-builder-refusals';
+import { gone, notYours, putBackChanged } from './page-builder-refusals';
 import { PageBuilderService, drawsBuilder } from './page-builder.service';
 
 const WHOLE_PAGE = 'page';
@@ -309,7 +313,8 @@ export class PageGoLiveService {
 	/**
 	 * Go Live now, at a time, or by itself once its pictures are ready (E5). The draft checked is the draft that goes:
 	 * a newer one is refused (409). Linked blocks are drawn into a revision of their own first, so what went live is
-	 * kept exactly. The schedule entry, the revision's mark and the layout's pointer change in one transaction.
+	 * kept exactly. That revision, the schedule entry, the revision's mark, the layout's pointer, the review asked for
+	 * and the line in the edit log are one step; the same switch pressed again adds nothing.
 	 */
 	async goLive(
 		actor: string | null,
@@ -339,68 +344,111 @@ export class PageGoLiveService {
 			{ from: request.from, to: request.until },
 			{ person: null, now },
 		);
-		// Linked blocks drawn in: that content is a revision of its own, and it is what goes live.
-		let revisionId = draft.id;
-		if (!same(sections, draft.sections)) {
-			const saved = await this.layouts.saveDraft({
-				layoutId: id,
-				sections,
-				expectedDraftId: draft.id,
-				by: actor,
-				at: now.toISOString(),
-			});
-			if (!saved) throw await this.builder.movedOn(await this.requireLayout(id));
-			revisionId = saved.id;
-		}
-		const entry: ScheduleEntry = {
-			revisionId,
-			layoutId: id,
+		const waiting = problems.some(waits);
+		const from =
 			// "Now" picked a little while ago starts now: at its own moment, a switch made since then would win over it.
-			from: request.from && Date.parse(request.from) > now.getTime() ? request.from : now.toISOString(),
-			until: request.until,
-			by: actor,
-		};
-		const handBack = await this.handBack(layout, request);
-		if (problems.some(waits)) {
-			const page = await this.layouts.page(layout.pageType, WHOLE_PAGE);
-			const waiting: PendingGoLive = { entry, handBack, requestedAt: now.toISOString() };
-			await this.layouts.setPending(
-				layout.pageType,
-				WHOLE_PAGE,
-				[...(page?.pending ?? []), waiting],
-				now.toISOString(),
-			);
-			await this.builder.record(actor, 'page_layout.go_live_waiting', id, {
-				from: entry.from,
-				until: entry.until,
-			});
-			return { state: 'waiting', page: await this.builder.page(layout.pageType, now) };
-		}
-		await this.commit(layout.pageType, entry, handBack, now);
-		await this.layouts.setReviewRequest(id, null);
-		await this.builder.record(actor, 'page_layout.go_live', id, {
-			revisionId,
-			from: entry.from,
-			until: entry.until,
-			handBackTo: handBack?.layoutId ?? null,
+			request.from && Date.parse(request.from) > now.getTime() ? request.from : now.toISOString();
+		const older = await this.builder.inOneStep(async (context) => {
+			const current = await this.requireLayout(id);
+			const handBack = await this.handBack(current, request);
+			// What was checked is what goes, so a draft saved meanwhile is refused. Linked blocks drawn in: that content
+			// is a revision of its own, and it is what goes live.
+			let going: { id: string } | null = current.draftRevisionId === draft.id ? draft : null;
+			if (going && !same(sections, draft.sections))
+				going = await this.layouts.saveDraft({
+					layoutId: id,
+					sections,
+					expectedDraftId: draft.id,
+					by: actor,
+					at: now.toISOString(),
+				});
+			if (!going) return current;
+			const entry: ScheduleEntry = { revisionId: going.id, layoutId: id, from, until: request.until, by: actor };
+			if (waiting)
+				await this.wait(layout.pageType, { entry, handBack, requestedAt: now.toISOString() }, now, context);
+			else await this.switchTo(layout.pageType, entry, handBack, now, {}, context);
+			return null;
 		});
-		const state = Date.parse(entry.from) <= now.getTime() ? 'live' : 'scheduled';
-		return { state, page: await this.builder.page(layout.pageType, now) };
+		if (older) throw await this.builder.movedOn(older);
+		if (waiting) return { state: 'waiting', page: await this.builder.page(layout.pageType, now) };
+		// FX-8: the shop is asked for the page just after each switch, and now when this one shows at once.
+		const live = Date.parse(from) <= now.getTime();
+		await this.builder.warmSwitches(layout.pageType, now, live);
+		return { state: live ? 'live' : 'scheduled', page: await this.builder.page(layout.pageType, now) };
 	}
 
-	/** The schedule gains the switch (and its hand-back) in one transaction. */
-	private async commit(
+	/** The Go Lives of a page that wait for pictures, and its schedule: read in the running step where there is one. */
+	private async waitingOn(pageType: PageTypeKey): Promise<PendingGoLive[]> {
+		return (await this.layouts.page(pageType, WHOLE_PAGE))?.pending ?? [];
+	}
+
+	private async scheduleOf(pageType: PageTypeKey): Promise<ScheduleEntry[]> {
+		return (await this.layouts.page(pageType, WHOLE_PAGE))?.schedule ?? [];
+	}
+
+	/**
+	 * The schedule as the step reads it, and the moment the step judges it by: `now`, or the page's last save when that is
+	 * later. Of two presses at one moment the one with the earlier clock can come second, here or from another server; by
+	 * its own clock the switch the first one made would still lie ahead, and it would be made again.
+	 */
+	private async scheduleNow(pageType: PageTypeKey, now: Date): Promise<{ schedule: ScheduleEntry[]; moment: Date }> {
+		const page = await this.layouts.page(pageType, WHOLE_PAGE);
+		const moment = page ? new Date(Math.max(now.getTime(), Date.parse(page.updatedAt))) : now;
+		return { schedule: page?.schedule ?? [], moment };
+	}
+
+	/** E5: this Go Live joins the page's waiting ones, read in the step, so that one asked for beside it stays. */
+	private async wait(
+		pageType: PageTypeKey,
+		waiting: PendingGoLive,
+		now: Date,
+		context?: TransactionContext,
+	): Promise<void> {
+		const { entry } = waiting;
+		const pending = await this.waitingOn(pageType);
+		const back = (row: PendingGoLive) => row.handBack?.revisionId;
+		if (pending.some((row) => sameSwitch(row.entry, entry, now) && back(row) === back(waiting))) return;
+		await this.layouts.setPending(pageType, WHOLE_PAGE, [...pending, waiting], now.toISOString());
+		await this.builder.record(
+			entry.by,
+			'page_layout.go_live_waiting',
+			entry.layoutId,
+			{ from: entry.from, until: entry.until },
+			context,
+		);
+	}
+
+	/**
+	 * The schedule gains the switch and its hand-back, the review asked for is answered, and the line is written: in the
+	 * caller's step. The page is drawn by the builder from the moment this switch starts (drawsBuilder).
+	 */
+	private async switchTo(
 		pageType: PageTypeKey,
 		entry: ScheduleEntry,
 		handBack: { revisionId: string; layoutId: string } | null,
 		now: Date,
+		how: { byItself?: true },
+		context?: TransactionContext,
 	): Promise<void> {
 		const back = handBackEntry(entry, handBack);
 		const also = back ? [back] : [];
-		// The page is drawn by the builder from the moment this switch starts (drawsBuilder): now, or at its time.
+		const { schedule, moment } = await this.scheduleNow(pageType, now);
+		if ([entry, ...also].every((row) => onSchedule(schedule, row, moment))) return;
 		await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, also, at: now.toISOString() });
-		// FX-8: the shop is asked for the page just after each switch, and now when this one shows at once.
-		await this.builder.warmSwitches(pageType, now, Date.parse(entry.from) <= now.getTime());
+		await this.layouts.setReviewRequest(entry.layoutId, null);
+		await this.builder.record(
+			entry.by,
+			'page_layout.go_live',
+			entry.layoutId,
+			{
+				revisionId: entry.revisionId,
+				from: entry.from,
+				until: entry.until,
+				handBackTo: handBack?.layoutId ?? null,
+				...how,
+			},
+			context,
+		);
 	}
 
 	/** E2 "then back to": the chosen layout's last live revision, from the end of this switch. */
@@ -422,47 +470,69 @@ export class PageGoLiveService {
 	 * E5: Go Lives waiting for pictures. Each is checked again; it joins the schedule once nothing holds it (a start
 	 * already past becomes now), stays while pictures are still being made, and is dropped (and audited) if something
 	 * else now holds it, such as a picture that failed. Run by the worker every minute; answers how many went.
+	 *
+	 * Each is a step of its own: it leaves the waiting ones and joins the schedule, with its line, or stays as it was for
+	 * the next minute.
 	 */
 	async settleWaiting(now = new Date()): Promise<number> {
 		let went = 0;
 		for (const rules of registeredPageTypes()) {
 			const pageType = rules.key as PageTypeKey;
-			const page = await this.layouts.page(pageType, WHOLE_PAGE);
-			if (!page?.pending.length) continue;
-			const keep: PendingGoLive[] = [];
-			for (const row of page.pending) {
+			for (const row of await this.waitingOn(pageType)) {
 				const revision = await this.layouts.revision(row.entry.revisionId);
 				const problems = revision ? await this.problems(pageType, revision.sections, now) : [];
-				if (!revision || problems.some((problem) => !waits(problem))) {
-					await this.builder.record(null, 'page_layout.go_live_dropped', row.entry.layoutId, {
-						problems: problems.length,
-					});
-					continue;
-				}
-				if (problems.length) {
-					keep.push(row);
-					continue;
-				}
+				const held = !revision || problems.some((problem) => !waits(problem));
+				if (!held && problems.length) continue;
 				const from = Date.parse(row.entry.from) < now.getTime() ? now.toISOString() : row.entry.from;
-				if (row.entry.until && endMoment(row.entry.until) <= new Date(from)) {
-					await this.builder.record(null, 'page_layout.go_live_dropped', row.entry.layoutId, { ended: true });
-					continue;
-				}
-				await this.commit(pageType, { ...row.entry, from }, row.handBack, now);
-				await this.layouts.setReviewRequest(row.entry.layoutId, null);
-				await this.builder.record(row.entry.by, 'page_layout.go_live', row.entry.layoutId, {
-					revisionId: row.entry.revisionId,
-					from,
-					until: row.entry.until,
-					byItself: true,
+				const ended = !held && !!row.entry.until && endMoment(row.entry.until) <= new Date(from);
+				const settled = await this.builder.inOneStep(async (context) => {
+					if (!(await this.takeOffWaiting(pageType, row, now))) return false;
+					if (held || ended)
+						await this.builder.record(
+							null,
+							'page_layout.go_live_dropped',
+							row.entry.layoutId,
+							ended ? { ended: true } : { problems: problems.length },
+							context,
+						);
+					else
+						await this.switchTo(
+							pageType,
+							{ ...row.entry, from },
+							row.handBack,
+							now,
+							{ byItself: true },
+							context,
+						);
+					return true;
 				});
+				if (!settled || held || ended) continue;
+				await this.builder.warmSwitches(pageType, now, Date.parse(from) <= now.getTime());
 				went += 1;
-			}
-			if (keep.length !== page.pending.length) {
-				await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
 			}
 		}
 		return went;
+	}
+
+	/**
+	 * One waiting Go Live leaves the page's list, in the step that also saves what becomes of it. The list is read in that
+	 * step: one asked for meanwhile stays on it, and one cancelled or settled meanwhile is left alone (false).
+	 */
+	private async takeOffWaiting(
+		pageType: PageTypeKey,
+		{ entry, requestedAt }: PendingGoLive,
+		now: Date,
+	): Promise<boolean> {
+		const pending = await this.waitingOn(pageType);
+		const keep = pending.filter(
+			(row) =>
+				row.requestedAt !== requestedAt ||
+				row.entry.revisionId !== entry.revisionId ||
+				row.entry.from !== entry.from,
+		);
+		if (keep.length === pending.length) return false;
+		await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
+		return true;
 	}
 
 	/** Takes a waiting Go Live off (E5 "Wait" after all). */
@@ -473,11 +543,13 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		const page = await this.layouts.page(pageType, WHOLE_PAGE);
-		const keep = (page?.pending ?? []).filter((row) => row.entry.layoutId !== layoutId);
-		if (keep.length === (page?.pending.length ?? 0)) throw gone('go_live_not_waiting');
-		await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
-		await this.builder.record(actor, 'page_layout.go_live_cancelled', layoutId, {});
+		await this.builder.inOneStep(async (context) => {
+			const pending = await this.waitingOn(pageType);
+			const keep = pending.filter((row) => row.entry.layoutId !== layoutId);
+			if (keep.length === pending.length) throw gone('go_live_not_waiting');
+			await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
+			await this.builder.record(actor, 'page_layout.go_live_cancelled', layoutId, {}, context);
+		});
 		return this.builder.page(pageType, now);
 	}
 
@@ -491,34 +563,48 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		const page = await this.layouts.page(pageType, WHOLE_PAGE);
-		const next = scheduleWithout(page?.schedule ?? [], request, now);
-		if (!next) throw gone('switch_not_found');
-		await this.layouts.setSchedule(pageType, WHOLE_PAGE, next, now.toISOString());
-		await this.builder.record(actor, 'page_layout.cancel_switch', request.revisionId, { from: request.from });
+		await this.builder.inOneStep(async (context) => {
+			const next = scheduleWithout(await this.scheduleOf(pageType), request, now);
+			if (!next) throw gone('switch_not_found');
+			await this.layouts.setSchedule(pageType, WHOLE_PAGE, next, now.toISOString());
+			await this.builder.record(
+				actor,
+				'page_layout.cancel_switch',
+				request.revisionId,
+				{ from: request.from },
+				context,
+			);
+		});
 		return this.builder.page(pageType, now);
 	}
 
-	/** SG-15: one click brings back the layout that showed before the one showing now. */
-	async putBack(actor: string | null, type: string, now = new Date()): Promise<AdminBuilderPage> {
+	/**
+	 * SG-15: one click brings back the layout that showed before the one showing now. The page names the one it offered:
+	 * pressed again, that one shows already and nothing changes, and a switch made meanwhile is never undone by it.
+	 */
+	async putBack(
+		actor: string | null,
+		type: string,
+		{ revisionId: offered }: PutBackRequest = { revisionId: null },
+		now = new Date(),
+	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		const page = await this.layouts.page(pageType, WHOLE_PAGE);
-		const schedule = page?.schedule ?? [];
-		const previous = previousLiveEntry(schedule, liveEntry(schedule, now));
-		if (!previous) throw gone('nothing_to_put_back');
-		const entry: ScheduleEntry = {
-			revisionId: previous.revisionId,
-			layoutId: previous.layoutId,
-			from: now.toISOString(),
-			until: null,
-			by: actor,
-		};
-		await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, at: now.toISOString() });
-		await this.builder.warmSwitches(pageType, now, true);
-		await this.builder.record(actor, 'page_layout.put_back', previous.layoutId, {
-			revisionId: previous.revisionId,
+		const shownAt = await this.builder.inOneStep(async (context) => {
+			const { schedule, moment } = await this.scheduleNow(pageType, now);
+			const showing = liveEntry(schedule, moment);
+			if (offered && showing?.revisionId === offered) return moment;
+			const previous = previousLiveEntry(schedule, showing);
+			if (!previous) throw gone('nothing_to_put_back');
+			if (offered && previous.revisionId !== offered) throw putBackChanged();
+			const { revisionId, layoutId } = previous;
+			const at = moment.toISOString();
+			const entry: ScheduleEntry = { revisionId, layoutId, from: at, until: null, by: actor };
+			await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, at });
+			await this.builder.record(actor, 'page_layout.put_back', layoutId, { revisionId }, context);
+			return moment;
 		});
-		return this.builder.page(pageType, now);
+		await this.builder.warmSwitches(pageType, shownAt, true);
+		return this.builder.page(pageType, shownAt);
 	}
 
 	/** A super admin holds the system Administrator role. */
@@ -530,13 +616,16 @@ export class PageGoLiveService {
 	async safeMode(actor: string | null, type: string, on: boolean, now = new Date()): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
 		if (!(await this.isSuperAdmin(actor))) throw notYours('safe_mode_super_admin_only');
-		await this.layouts.setSafeMode(
-			pageType,
-			WHOLE_PAGE,
-			on ? { by: actor, at: now.toISOString() } : null,
-			now.toISOString(),
-		);
-		await this.builder.record(actor, on ? 'page_builder.safe_mode_on' : 'page_builder.safe_mode_off', pageType, {});
+		await this.builder.inOneStep(async (context) => {
+			await this.layouts.setSafeMode(
+				pageType,
+				WHOLE_PAGE,
+				on ? { by: actor, at: now.toISOString() } : null,
+				now.toISOString(),
+			);
+			const action = on ? 'page_builder.safe_mode_on' : 'page_builder.safe_mode_off';
+			await this.builder.record(actor, action, pageType, {}, context);
+		});
 		return this.builder.page(pageType, now);
 	}
 
@@ -574,14 +663,13 @@ export class PageGoLiveService {
 	): Promise<AdminLayoutView> {
 		const revision = await this.layouts.revision(request.revisionId);
 		if (!revision || revision.layoutId !== id) throw gone('layout_revision_not_found');
-		const view = await this.builder.saveDraft(
+		return this.builder.saveDraft(
 			actor,
 			id,
 			{ sections: revision.sections, expectedDraftId: request.expectedDraftId },
 			now,
+			[['page_layout.bring_back', { from: revision.number }]],
 		);
-		await this.builder.record(actor, 'page_layout.bring_back', id, { from: revision.number });
-		return view;
 	}
 
 	// ── Export and import (SG-22), sales by schedule (SG-23) ───────────────────────────────────────────
@@ -644,17 +732,21 @@ export class PageGoLiveService {
 	// ── Ask for review (SG-18) and the bell (SG-12) ─────────────────────────────────────────────────
 
 	async askReview(actor: string | null, id: string, note: string, now = new Date()): Promise<void> {
-		await this.requireLayout(id);
-		await this.layouts.setReviewRequest(id, { by: actor, at: now.toISOString(), note });
-		await this.builder.record(actor, 'page_layout.ask_review', id, { note: note.length > 0 });
+		await this.builder.inOneStep(async (context) => {
+			await this.requireLayout(id);
+			await this.layouts.setReviewRequest(id, { by: actor, at: now.toISOString(), note });
+			await this.builder.record(actor, 'page_layout.ask_review', id, { note: note.length > 0 }, context);
+		});
 	}
 
 	/** A reviewer clears a request without going live (the draft needs more work). */
 	async closeReview(actor: string | null, id: string, permissions: readonly string[]): Promise<void> {
 		const layout = await this.requireLayout(id);
 		if (!(await this.canGoLive(permissions, layout.pageType))) throw notYours('page_review_not_yours');
-		await this.layouts.setReviewRequest(id, null);
-		await this.builder.record(actor, 'page_layout.review_closed', id, {});
+		await this.builder.inOneStep(async (context) => {
+			await this.layouts.setReviewRequest(id, null);
+			await this.builder.record(actor, 'page_layout.review_closed', id, {}, context);
+		});
 	}
 
 	/**

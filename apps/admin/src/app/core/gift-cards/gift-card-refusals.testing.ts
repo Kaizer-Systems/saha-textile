@@ -1,6 +1,6 @@
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 
-const KEYS = /^(gc_refusal|gd_refused|accounts_problem|books|ord_problem_gift_card)_/;
+const KEYS = /^((gc_refusal|gd_refused|accounts_problem|books|ord_problem_gift_card)_|ship_err_stale_revision$)/;
 
 /** For specs only: the gift card refusals, and the books', in the sentences the admin ships. */
 export const GIFT_CARD_REFUSALS = { en: shippedWords('en', KEYS), bn: shippedWords('bn', KEYS) };

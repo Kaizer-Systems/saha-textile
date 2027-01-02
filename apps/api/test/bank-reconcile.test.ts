@@ -350,6 +350,9 @@ describe('the matching rules (BA10)', () => {
 			undefined,
 		);
 		expect([added.order, added.builtIn, added.id.startsWith('mr_')]).toEqual([5, false, true]);
+		// The second answer to a rule that was added.
+		expect(await service.rule(added.id)).toEqual(added);
+		await expect(service.rule('mr_nope')).rejects.toMatchObject({ status: 404 });
 		const again = await service.saveRule({ ...added, words: ['CASH DEPOSIT'] }, poster);
 		expect([again.id, again.order]).toEqual([added.id, 5]);
 		expect((await service.rules()).map((r) => r.id).slice(-1)).toEqual([added.id]);

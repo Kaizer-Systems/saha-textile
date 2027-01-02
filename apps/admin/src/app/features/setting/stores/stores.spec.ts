@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
@@ -74,11 +74,29 @@ describe('StoresSettings', () => {
 		const { page, gateway, notifier, client } = setup();
 		page.drop({ previousIndex: 0, currentIndex: 2 } as never);
 		expect(ids(page)).toEqual(['b', 'c', 'a']);
-		expect(gateway.reorder).toHaveBeenLastCalledWith(['b', 'c', 'a']);
+		expect(gateway.reorder).toHaveBeenLastCalledWith(['b', 'c', 'a'], ['a', 'b', 'c']);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('store_order_saved');
 		expect(client.invalidateQueries).toHaveBeenCalled();
 		page.move(1, 0);
 		expect(ids(page)).toEqual(['c', 'b', 'a']);
+	});
+
+	it('saves two quick moves one after the other, each over the order the one before it left', () => {
+		const { page, gateway } = setup();
+		const first = new Subject<{ ok: boolean }>();
+		gateway.reorder.mockReturnValueOnce(first as never);
+		page.move(0, 1);
+		page.move(1, 2);
+		expect(ids(page)).toEqual(['b', 'c', 'a']);
+		expect(gateway.reorder.mock.calls).toEqual([
+			[
+				['b', 'a', 'c'],
+				['a', 'b', 'c'],
+			],
+		]);
+		first.next({ ok: true });
+		first.complete();
+		expect(gateway.reorder).toHaveBeenLastCalledWith(['b', 'c', 'a'], ['b', 'a', 'c']);
 	});
 
 	it('ignores moves that go nowhere and puts the list back when saving fails', () => {
@@ -90,6 +108,10 @@ describe('StoresSettings', () => {
 		gateway.reorder.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		page.move(0, 1);
 		expect(ids(page)).toEqual(['a', 'b', 'c']);
+		// A refused order stops none of the next ones.
+		page.move(0, 1);
+		expect(gateway.reorder).toHaveBeenLastCalledWith(['b', 'a', 'c'], ['a', 'b', 'c']);
+		expect(ids(page)).toEqual(['b', 'a', 'c']);
 	});
 
 	it('switches a store on, or says what stops it', () => {

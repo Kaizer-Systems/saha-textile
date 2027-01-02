@@ -414,10 +414,15 @@ export class Inbox {
 	readonly savedReplies = computed<SavedReplyList>(
 		() => this.savedRepliesQuery.data() ?? { shared: [], personal: [], canEditShared: false },
 	);
-	/** The saved reply being written in the manage popup; null shows the list. */
-	readonly replyEdit = signal<{ id: string | null; scope: SavedReplyScope; title: string; body: string } | null>(
-		null,
-	);
+	/** The saved reply being written in the manage popup, with when the copy it was made from was saved; null shows the list. */
+	readonly replyEdit = signal<{
+		id: string | null;
+		scope: SavedReplyScope;
+		title: string;
+		body: string;
+		expectedUpdatedAt: string | null;
+	} | null>(null);
+	readonly replySaving = signal(false);
 	/** The saved reply waiting for "Delete it?" in the manage popup. */
 	readonly replyToDelete = signal<SavedReply | null>(null);
 	readonly replyProblem = signal<RefusalWords | null>(null);
@@ -1676,8 +1681,11 @@ export class Inbox {
 		this.replyProblem.set(null);
 		this.replyEdit.set(
 			reply
-				? { id: reply.id, scope: reply.scope, title: reply.title, body: reply.body }
-				: { id: null, scope: 'personal', title: '', body: '' },
+				? {
+						...{ id: reply.id, scope: reply.scope, title: reply.title, body: reply.body },
+						expectedUpdatedAt: reply.updatedAt,
+					}
+				: { id: null, scope: 'personal', title: '', body: '', expectedUpdatedAt: null },
 		);
 	}
 
@@ -1691,16 +1699,22 @@ export class Inbox {
 		const edit = this.replyEdit();
 		const title = edit?.title.trim() ?? '';
 		const body = edit?.body.trim() ?? '';
-		if (!mailboxId || !edit || !title || !body) return;
+		if (!mailboxId || !edit || !title || !body || this.replySaving()) return;
+		const { id, scope, expectedUpdatedAt } = edit;
+		this.replySaving.set(true);
 		try {
 			await firstValueFrom(
-				edit.id
-					? this.gateway.updateSavedReply(mailboxId, edit.id, { title, body })
-					: this.gateway.createSavedReply(mailboxId, { title, body, scope: edit.scope }),
+				id
+					? this.gateway.updateSavedReply(mailboxId, id, { title, body, expectedUpdatedAt })
+					: this.gateway.createSavedReply(mailboxId, { title, body, scope }),
 			);
 		} catch (error) {
 			this.replyProblem.set(this.refusal(error, 'inbox_reply_failed'));
+			// What was typed stays. The list behind it then shows what somebody else saved or deleted.
+			void this.savedRepliesQuery.refetch();
 			return;
+		} finally {
+			this.replySaving.set(false);
 		}
 		this.replyEdit.set(null);
 		this.replyProblem.set(null);

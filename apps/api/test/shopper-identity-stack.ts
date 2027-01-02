@@ -164,7 +164,9 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 	/** Whose account each session that was opened belongs to. */
 	const opened: string[] = [];
 	const sessions = {
-		establish: async ({ user }: { user: { id: string } }) => {
+		establish: async ({ user, alongside }: { user: { id: string }; alongside?: () => Promise<void> }) => {
+			// Like the real one: what is saved with the session is saved in its step, and no session without it.
+			await new MongoTransactionManager().withTransaction(async () => alongside?.());
 			opened.push(user.id);
 			return { session: { audience: 'storefront', expiresAt: 'later', absoluteExpiresAt: 'much later' } };
 		},

@@ -61,6 +61,8 @@ import {
 	type StorageSummary,
 } from './media-library.gateway';
 
+import type { MediaAssetTextUpdate } from '@saha-textile/contracts';
+
 /** Changes are quiet: the Media page names each refusal in its own words (popups, toasts). */
 const quiet = (context = new HttpContext()) => ({ context: context.set(QUIET_ERRORS, true) });
 const id = (value: string) => encodeURIComponent(value);
@@ -123,15 +125,17 @@ export class HttpMediaLibraryGateway extends MediaLibraryGateway {
 	}
 
 	/** The photo's text is saved where every image field's old popup saves it (`PATCH /admin/media/:id`). */
-	override saveWebName(fileId: string, slug: string): Observable<void> {
+	override saveWebName(fileId: string, slug: string, asRead: string): Observable<void> {
+		const body: MediaAssetTextUpdate = { slug, asRead: { slug: asRead } };
 		return this.http
-			.patch(`${runtimeConfig.apiUrl}/admin/media/${id(fileId)}`, { slug }, quiet())
+			.patch(`${runtimeConfig.apiUrl}/admin/media/${id(fileId)}`, body, quiet())
 			.pipe(map(() => undefined));
 	}
 
-	override saveText(fileId: string, text: MediaPhotoText): Observable<void> {
+	override saveText(fileId: string, text: MediaPhotoText, asRead: MediaPhotoText): Observable<void> {
+		const body: MediaAssetTextUpdate = { ...text, asRead };
 		return this.http
-			.patch(`${runtimeConfig.apiUrl}/admin/media/${id(fileId)}`, text, quiet())
+			.patch(`${runtimeConfig.apiUrl}/admin/media/${id(fileId)}`, body, quiet())
 			.pipe(map(() => undefined));
 	}
 

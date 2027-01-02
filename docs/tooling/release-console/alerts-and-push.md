@@ -3,7 +3,7 @@ title: Alerts and push notifications
 description: The alert rules the Release Console judges on this Mac and on servers, the Watch › Problems › Alerts screen, acknowledging and snoozing, and push notifications; every kind that is pushed, its level, quiet hours, each device's choice and what lock screens show.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console alerts rules firing acknowledge snooze told deliveries push notifications web push vapid quiet hours critical warning info what gets pushed show server and container names inbox attention
 source_of_truth:
     - apps/release-console-api/src/local/local-alerts.ts
@@ -37,14 +37,14 @@ An alert is in one of three states on the screen: **open**, **seen** (acknowledg
 
 The console checks these on every 5-second reading while it runs. They are not checked with `CONSOLE_COLLECT=off`.
 
-| Rule             | Label                 | Watches                                                                                                                                                       | Fires when                                                                         | Level                              |
-| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
-| `disk`           | Start-up disk filling | This Mac                                                                                                                                                      | Over 85% used                                                                      | Amber; red over 95%                |
-| `container-down` | Critical              | A container is down or restarting in a loop, or a part did not come back after its server restarted (from its agent; once per failure, while under a day old) |
-| `helper-down`    | Mac helper silent     | The console                                                                                                                                                   | No answer for 1 minute                                                             | Red                                |
-| `run-failed`     | Local run failed      | Live deploy                                                                                                                                                   | The latest local pipeline run failed                                               | Amber                              |
-| `key-expiring`   | Key expiring          | Connections                                                                                                                                                   | A linked key expires within 14 days, has expired, or fails its check               | Amber; red when expired or failing |
-| `errors-rising`  | Errors rising         | The edge's request log                                                                                                                                        | Server errors over 5% of requests for 5 minutes, once at least 20 requests came in | Amber; red over 20%                |
+| Rule             | Label                 | Watches                | Fires when                                                                         | Level                              |
+| ---------------- | --------------------- | ---------------------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
+| `disk`           | Start-up disk filling | This Mac               | Over 85% used                                                                      | Amber; red over 95%                |
+| `container-down` | A container stopped   | Docker on this Mac     | A stack container stops or fails its health check for 30 s while the stack runs    | Red                                |
+| `helper-down`    | Mac helper silent     | The console            | No answer for 1 minute                                                             | Red                                |
+| `run-failed`     | Local run failed      | Live deploy            | The latest local pipeline run failed                                               | Amber                              |
+| `key-expiring`   | Key expiring          | Connections            | A linked key expires within 14 days, has expired, or fails its check               | Amber; red when expired or failing |
+| `errors-rising`  | Errors rising         | The edge's request log | Server errors over 5% of requests for 5 minutes, once at least 20 requests came in | Amber; red over 20%                |
 
 ### Rules for servers
 
@@ -140,40 +140,40 @@ Quiet hours start as 23:00–07:00 Kolkata time and change with **Change quiet h
 
 **What gets pushed** on Devices and alerts is the console's own list of push kinds (`apps/release-console-api/src/push/push-kinds.ts`), so the panel shows exactly what is sent.
 
-| Kind                   | Level    | Pushed when                                                                                                             |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `server-down`          | Critical | A server does not answer its health check, two failed looks in a row                                                    |
-| `container-down`       | Critical | A container is down or restarting in a loop                                                                             |
-| `deploy-failed`        | Critical | A deploy failed                                                                                                         |
-| `backup-failed`        | Critical | A backup that stopped a deploy, a server's nightly backup (from its agent), or the console's own volume snapshot failed |
-| `new-device`           | Critical | A device was added                                                                                                      |
-| `disk-full`            | Critical | A disk is over 95%                                                                                                      |
-| `memory-full`          | Critical | A container's memory is over 97% of its limit                                                                           |
-| `key-failing`          | Critical | A key expired or fails its check                                                                                        |
-| `errors-high`          | Critical | Errors are over 20% of requests                                                                                         |
-| `helper-silent`        | Critical | The Mac helper has been silent for over 1 minute                                                                        |
-| `move-put-back`        | Critical | A data move was put back by its 30-minute watch                                                                         |
-| `move-watch-late`      | Critical | A data move was kept as its watch found it worse                                                                        |
-| `move-put-back-failed` | Critical | A data move's put back failed                                                                                           |
-| `change-made`          | Critical | A change to servers, DNS, Cloudflare or secrets was made on the console's server from another device                    |
-| `device-changed`       | Critical | This device's push was changed or turned off from another device                                                        |
-| `memory`               | Warning  | A container's memory is over 90% of its limit                                                                           |
-| `disk`                 | Warning  | A disk is over 85%                                                                                                      |
-| `unhealthy`            | Warning  | A container has been unhealthy for over 1 minute                                                                        |
-| `agent-silent`         | Warning  | An agent has been silent for over 2 minutes                                                                             |
-| `clock`                | Warning  | A server's clock is over 500 ms off, or not known                                                                       |
-| `server-out`           | Warning  | A server was taken out of Cloudflare's rotation by its watchers                                                         |
-| `server-kept`          | Warning  | An unwell server was kept in the rotation as a name's last address                                                      |
-| `certificate`          | Warning  | A Cloudflare certificate is within 14 days of its end                                                                   |
-| `key-expiring`         | Warning  | A key is within 14 days of its end                                                                                      |
-| `errors`               | Warning  | Errors are over 5% of requests                                                                                          |
-| `run-failed`           | Warning  | A local run failed                                                                                                      |
-| `layout-failed`        | Warning  | A layout's firewall or DNS change failed after its deploy                                                               |
-| `deploy-waiting`       | Info     | A deploy waits for approval                                                                                             |
-| `deploy-finished`      | Info     | A deploy finished                                                                                                       |
-| `rollback-done`        | Info     | A rollback is done                                                                                                      |
-| `accepted-warnings`    | Info     | On Mondays from 09:00: the accepted layout warnings still open                                                          |
-| `layout-settled`       | Info     | A layout's old firewall allowances were removed after its deploy                                                        |
+| Kind                   | Level    | Pushed when                                                                                                                                                   |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server-down`          | Critical | A server does not answer its health check, two failed looks in a row                                                                                          |
+| `container-down`       | Critical | A container is down or restarting in a loop, or a part did not come back after its server restarted (from its agent; once per failure, while under a day old) |
+| `deploy-failed`        | Critical | A deploy failed                                                                                                                                               |
+| `backup-failed`        | Critical | A backup that stopped a deploy, a server's nightly backup (from its agent), or the console's own volume snapshot failed                                       |
+| `new-device`           | Critical | A device was added                                                                                                                                            |
+| `disk-full`            | Critical | A disk is over 95%                                                                                                                                            |
+| `memory-full`          | Critical | A container's memory is over 97% of its limit                                                                                                                 |
+| `key-failing`          | Critical | A key expired or fails its check                                                                                                                              |
+| `errors-high`          | Critical | Errors are over 20% of requests                                                                                                                               |
+| `helper-silent`        | Critical | The Mac helper has been silent for over 1 minute                                                                                                              |
+| `move-put-back`        | Critical | A data move was put back by its 30-minute watch                                                                                                               |
+| `move-watch-late`      | Critical | A data move was kept as its watch found it worse                                                                                                              |
+| `move-put-back-failed` | Critical | A data move's put back failed                                                                                                                                 |
+| `change-made`          | Critical | A change to servers, DNS, Cloudflare or secrets was made on the console's server from another device                                                          |
+| `device-changed`       | Critical | This device's push was changed or turned off from another device                                                                                              |
+| `memory`               | Warning  | A container's memory is over 90% of its limit                                                                                                                 |
+| `disk`                 | Warning  | A disk is over 85%                                                                                                                                            |
+| `unhealthy`            | Warning  | A container has been unhealthy for over 1 minute                                                                                                              |
+| `agent-silent`         | Warning  | An agent has been silent for over 2 minutes                                                                                                                   |
+| `clock`                | Warning  | A server's clock is over 500 ms off, or not known                                                                                                             |
+| `server-out`           | Warning  | A server was taken out of Cloudflare's rotation by its watchers                                                                                               |
+| `server-kept`          | Warning  | An unwell server was kept in the rotation as a name's last address                                                                                            |
+| `certificate`          | Warning  | A Cloudflare certificate is within 14 days of its end                                                                                                         |
+| `key-expiring`         | Warning  | A key is within 14 days of its end                                                                                                                            |
+| `errors`               | Warning  | Errors are over 5% of requests                                                                                                                                |
+| `run-failed`           | Warning  | A local run failed                                                                                                                                            |
+| `layout-failed`        | Warning  | A layout's firewall or DNS change failed after its deploy                                                                                                     |
+| `deploy-waiting`       | Info     | A deploy waits for approval                                                                                                                                   |
+| `deploy-finished`      | Info     | A deploy finished                                                                                                                                             |
+| `rollback-done`        | Info     | A rollback is done                                                                                                                                            |
+| `accepted-warnings`    | Info     | On Mondays from 09:00: the accepted layout warnings still open                                                                                                |
+| `layout-settled`       | Info     | A layout's old firewall allowances were removed after its deploy                                                                                              |
 
 Deploy pushes come from the Deploy workflow's runs. Each event is pushed once (`push_events`, which travels with a move of the console).
 

@@ -75,10 +75,12 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 	const settled: string[] = [];
 	const parcels: string[][] = [];
 	const tells: string[] = [];
+	const kept: string[] = [];
 	const svc = new OpenOrdersService(
 		{
 			get: async () => stored,
 			detail: async () => ({ order: stored }),
+			keepTold: async (before: Order, after: Order) => void kept.push(`${before.status}→${after.status}`),
 			tell: async (before: Order, after: Order) => void tells.push(`${before.status}→${after.status}`),
 			told: (_order: Order, templates: string[]) =>
 				templates.map((template) => ({ channel: 'email' as const, template })),
@@ -151,7 +153,7 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 		null,
 		accountHoldOn({ rows: ledger, business, payments: () => payments }),
 	);
-	return { svc, moves, ledger, settled, tells, parcels, current: () => stored };
+	return { svc, moves, ledger, settled, kept, tells, parcels, current: () => stored };
 }
 
 const actor = { id: 'adm_1', name: null };
@@ -206,7 +208,8 @@ describe('open orders (oo01–oo08)', () => {
 			balance: { paidAheadINR: 3_000 },
 		});
 		// Closed and placed: Order confirmed, listed in the history and sent once saved.
-		expect(ahead.tells).toEqual(['open→placed']);
+		// Written down in the step that closes it, and sent after it.
+		expect([ahead.kept, ahead.tells]).toEqual([['open→placed'], ['open→placed']]);
 		expect(ahead.current().history.at(-1)?.messages).toEqual([{ channel: 'email', template: 'order_confirmed' }]);
 		expect(due.current().history.at(-1)?.messages).toEqual([]);
 	});

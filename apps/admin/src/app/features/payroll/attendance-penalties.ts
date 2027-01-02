@@ -62,7 +62,7 @@ export function penaltyLines(view: PenaltyMonthView | undefined): PenaltyLine[] 
 /**
  * Payroll › Attendance › Penalties (brief 26 PN3; approved 2026-11-27): each person's penalties for the month at the
  * store, as the rules gave them, and their corrections. With "attendance.edit" a correction applies at once;
- * otherwise it is asked for and waits on the worklist.
+ * otherwise, or in one's own month, it is asked for and waits on the worklist.
  */
 @Component({
 	selector: 'app-attendance-penalties',
@@ -91,10 +91,13 @@ export class AttendancePenalties {
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
 	/** AC A: those in charge of a store correct or ask; read only (`attendance.export`), the penalties only show. */
 	readonly mayAsk = computed(() => this.auth.permissions().includes('attendance.index'));
-	/** After the lock, only someone who may change days at once corrects (PN-D2). */
-	readonly mayCorrect = computed(() => this.mayAsk() && (!this.view.data()?.lockedAt || this.mayEdit()));
+	/** Whether a correction to this person's month applies at once; one's own waits for somebody else. */
+	readonly atOnce = (person: Person) => this.mayEdit() && !person.own;
+	/** After the lock, only a correction that applies at once is taken (PN-D2). */
+	readonly mayCorrect = (person: Person) => this.mayAsk() && (!this.view.data()?.lockedAt || this.atOnce(person));
 	/** Leave may be planned a month ahead, a penalty not: the last month that takes one comes with the view. */
-	readonly mayAdd = computed(() => this.mayCorrect() && this.month() <= (this.view.data()?.addUntil ?? this.month()));
+	readonly mayAdd = (person: Person) =>
+		this.mayCorrect(person) && this.month() <= (this.view.data()?.addUntil ?? this.month());
 
 	day(date: string): string {
 		return shortDate(date);
@@ -163,7 +166,7 @@ export class AttendancePenalties {
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.correctPenalty(f.person.employeeId, this.month(), write));
-			this.notifier.showSuccess(this.transloco.translate(this.mayEdit() ? 'pnc_saved' : 'pnc_asked'));
+			this.notifier.showSuccess(this.transloco.translate(this.atOnce(f.person) ? 'pnc_saved' : 'pnc_asked'));
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {

@@ -8,7 +8,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { Observable, Subject, of } from 'rxjs';
-import { switchMap, takeUntil } from 'rxjs/operators';
+import { switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -37,7 +37,7 @@ import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
-import type { AdminBlogPostRow, BlogPostWrite, GoLiveGap, GoLiveResult } from '@saha-textile/contracts';
+import type { AdminBlogPostRow, BlogPostUpdate, GoLiveGap, GoLiveResult } from '@saha-textile/contracts';
 
 /** Every language-bound field on the form, by its control name. */
 const LANGUAGE_FIELDS = [
@@ -257,6 +257,26 @@ export class FormBlog {
 		this.gaps.set(gapsByLocale(this.locales, (locale) => this.fields.gaps(locale)));
 	}
 
+	/**
+	 * The cover's words belong to the photo, and other pages change them too. Only what was changed here is sent, with what
+	 * it said when this form read it. For a picture chosen here, whose own words the form has not read, that is what was
+	 * typed: an empty box says nothing about them.
+	 */
+	private coverWords(coverAssetId: string | null): Pick<BlogPostUpdate, 'coverText' | 'coverTextRead'> {
+		const shown = this.row?.cover;
+		const read = shown && shown.id === coverAssetId ? shown : null;
+		const changed = (field: 'alt' | 'title' | 'caption'): LocalizedText =>
+			Object.fromEntries(
+				Object.entries(this.fields.text(`cover_${field}`)).filter(
+					([locale, text]) => text.trim() !== (read?.[field][locale] ?? ''),
+				),
+			);
+		return {
+			coverText: { alt: changed('alt'), title: changed('title'), caption: changed('caption') },
+			...(read ? { coverTextRead: { alt: read.alt, title: read.title, caption: read.caption } } : {}),
+		};
+	}
+
 	/** Keeps the version a picture was chosen with in the Media picker (R4-1; media step 4d). */
 	private keepVersion(data: IAttachment | null | undefined) {
 		const versionId = (data as PickedAttachment | null | undefined)?.versionId;
@@ -293,22 +313,22 @@ export class FormBlog {
 		}
 	}
 
-	private body(): BlogPostWrite {
+	private body(): BlogPostUpdate {
 		const raw = this.form.getRawValue() as Record<string, unknown>;
 		const text = (field: string): LocalizedText => this.fields.text(field);
 		const slug = typeof raw['slug'] === 'string' && raw['slug'].trim() ? raw['slug'].trim() : undefined;
 		const date = typeof raw['published_at'] === 'string' ? raw['published_at'] : '';
 		const ids = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+		const coverAssetId =
+			typeof raw['blog_thumbnail_id'] === 'string' && raw['blog_thumbnail_id'] ? raw['blog_thumbnail_id'] : null;
 		return {
+			expectedUpdatedAt: this.row?.post.updatedAt ?? null,
 			title: text('title'),
 			...(slug ? { slug } : {}),
 			excerpt: text('description'),
 			content: text('content'),
-			coverAssetId:
-				typeof raw['blog_thumbnail_id'] === 'string' && raw['blog_thumbnail_id']
-					? raw['blog_thumbnail_id']
-					: null,
-			coverText: { alt: text('cover_alt'), title: text('cover_title'), caption: text('cover_caption') },
+			coverAssetId,
+			...this.coverWords(coverAssetId),
 			shareImageAssetId:
 				typeof raw['blog_meta_image_id'] === 'string' && raw['blog_meta_image_id']
 					? raw['blog_meta_image_id']
@@ -358,7 +378,11 @@ export class FormBlog {
 		if (!id || this.form.controls['published_at'].invalid) return;
 		this.blogService
 			.savePost(id, this.body())
-			.pipe(switchMap(() => this.blogService.goLive(id)))
+			.pipe(
+				// Saved: when it can't go live yet, the next save is made from this copy.
+				tap((row) => (this.row = row)),
+				switchMap(() => this.blogService.goLive(id)),
+			)
 			.subscribe({
 				next: (result) => {
 					this.report(result);

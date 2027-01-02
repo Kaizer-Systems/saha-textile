@@ -22,8 +22,10 @@ export class MongoSeoRouteRepository implements SeoRouteRepository {
 		return doc ? toRoute(doc) : null;
 	}
 
-	async listIndexable(): Promise<SeoRoute[]> {
-		const docs = await SeoRouteModel.find({ indexable: true }).lean<SeoRouteDoc[]>().exec();
+	async listNotIndexable(): Promise<SeoRoute[]> {
+		const docs = await SeoRouteModel.find({ $or: [{ indexable: false }, { robots: /noindex/ }] })
+			.lean<SeoRouteDoc[]>()
+			.exec();
 		return docs.map(toRoute);
 	}
 

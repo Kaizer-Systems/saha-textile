@@ -11,8 +11,10 @@ import {
 	GiftCardArtUploadWrite,
 	GiftCardBlockWrite,
 	type GiftCardDesign,
+	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	type GiftCardOccasion,
+	GiftCardOccasionUpdate,
 	GiftCardOccasionWrite,
 	GiftCardOrderWrite,
 	type GiftCardSettings,
@@ -176,7 +178,7 @@ export class AdminGiftCardDesignsController {
 		@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<void> {
-		return this.catalogue.reorderOccasions(body.ids, by(principal));
+		return this.catalogue.reorderOccasions(body, by(principal));
 	}
 
 	@Put('occasions/:id')
@@ -184,7 +186,7 @@ export class AdminGiftCardDesignsController {
 	@ApiOperation({ operationId: 'saveGiftCardOccasion', summary: 'Change an occasion' })
 	saveOccasion(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GiftCardOccasionWrite)) body: GiftCardOccasionWrite,
+		@Body(new ZodValidationPipe(GiftCardOccasionUpdate)) body: GiftCardOccasionUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardOccasion> {
 		return this.catalogue.updateOccasion(id, body, by(principal));
@@ -209,7 +211,7 @@ export class AdminGiftCardDesignsController {
 		@Body(new ZodValidationPipe(GiftCardOrderWrite)) body: GiftCardOrderWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<void> {
-		return this.catalogue.reorderDesigns(body.ids, by(principal));
+		return this.catalogue.reorderDesigns(body, by(principal));
 	}
 
 	@Put('designs/:id')
@@ -217,7 +219,7 @@ export class AdminGiftCardDesignsController {
 	@ApiOperation({ operationId: 'saveGiftCardDesign', summary: 'Change a design' })
 	saveDesign(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GiftCardDesignWrite)) body: GiftCardDesignWrite,
+		@Body(new ZodValidationPipe(GiftCardDesignUpdate)) body: GiftCardDesignUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<GiftCardDesign> {
 		return this.catalogue.updateDesign(id, body, by(principal));

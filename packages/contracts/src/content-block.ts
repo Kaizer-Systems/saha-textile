@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 import { ResolvedImage } from './media';
 
 /**
@@ -169,9 +169,13 @@ const refineBlock = (block: z.infer<typeof ContentBlockFields>, ctx: z.Refinemen
 	}
 };
 
-/** `PUT /admin/content-blocks/:key` body. */
+/** A banner at its position and slot. */
 export const ContentBlockInput = ContentBlockFields.superRefine(refineBlock);
 export type ContentBlockInput = z.infer<typeof ContentBlockInput>;
+
+/** `PUT /admin/content-blocks`: the form, over the banner it was filled from; null for a slot that had none. */
+export const ContentBlockUpdate = ContentBlockFields.extend(filledFrom).superRefine(refineBlock);
+export type ContentBlockUpdate = z.infer<typeof ContentBlockUpdate>;
 
 export const ContentBlock = ContentBlockFields.extend({
 	id: Id,

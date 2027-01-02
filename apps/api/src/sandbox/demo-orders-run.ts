@@ -471,6 +471,7 @@ export class DemoOrdersRun {
 				alsoUnder: category['alsoUnder'],
 				hsnCode: hsnForCategory(String(name['en'])),
 				updateProductsHsn: true,
+				expectedUpdatedAt: category['updatedAt'],
 			});
 		}
 	}

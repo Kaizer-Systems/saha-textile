@@ -67,7 +67,7 @@ The layer has seven features, built with Canvas, SVG, CSS and React and no extra
 
 ## Code map
 
-Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run `grep -rn NEXT-GEN-UI apps/developer-portal/src`.
+The layer's effects carry a `NEXT-GEN-UI` banner comment; `grep -rn NEXT-GEN-UI apps/developer-portal/src` lists them. The files that only place a part of it (the navbar's) and the atlas stylesheets have none, so the table is the whole list.
 
 | Path                                                               | Responsibility                                                                     |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -83,6 +83,7 @@ Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run 
 | `src/components/PortalLockButton`                                  | Lock button beside the colour-mode control.                                        |
 | `src/components/PortalSession`                                     | The lock request and safe return-route handling.                                   |
 | `src/theme/Navbar`                                                 | Desktop/mobile placement immediately after the colour-mode switcher.               |
+| `src/theme/NavbarItem/ComponentTypes.tsx`                          | Registers the LIVE menu as a navbar item.                                          |
 | `sign-in/{index.html,identity-loom.css,identity-loom.js}`          | The sign-in page, its animation and sound.                                         |
 | `static/img/saha-textile-seal.png`, `saha-textile-seal-180.png`    | The Saha Textile seal (navbar, sign-in, arrival) and the tab icon.                 |
 | `sign-in/{closed.html,session.js}`                                 | The page shown while the sign-in program is down; the idle lock of every page.     |

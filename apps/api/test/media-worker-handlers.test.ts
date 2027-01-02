@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
 		set: vi.fn(async () => undefined),
 	},
-	audit: { append: vi.fn(async () => undefined) },
+	audit: { append: vi.fn(async (_line: unknown) => undefined) },
 	ledger: { release: vi.fn(async () => undefined) },
 	storage: {
 		getUrl: vi.fn((key: string) => `https://cdn.test/${key}`),
@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
 	websiteStock: vi.fn(async () => 0),
+	attributes: vi.fn(async (): Promise<{ products: number; failed: object[] }> => ({ products: 0, failed: [] })),
 	setStock: vi.fn(async () => ({
 		pieces: 0,
 		sets: 0,
@@ -74,7 +75,15 @@ const h = vi.hoisted(() => ({
 				return { files: 0, folders: 0 };
 			},
 		),
-		finishDeletion: vi.fn(async () => ({ photos: 1, files: 40 })),
+		finishDeletion: vi.fn(
+			async (
+				deps: { record(action: string, metadata: object, by?: string | null): Promise<unknown> },
+				job: { action?: string; by?: string | null },
+			) => {
+				await deps.record(job.action ?? 'media.trash.purge', { files: 1 }, job.by);
+				return { photos: 1, files: 40 };
+			},
+		),
 		sweepUnfinishedUploads: vi.fn(
 			async (deps: {
 				release(id: string): Promise<unknown>;
@@ -249,6 +258,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	reconcileSeededRoles: async () => [],
 	brandStripLogo: async () => null,
 	processMediaAsset: h.use.processMediaAsset,
+	processMainPhoto: vi.fn(async (_deps: unknown, { assetId }: { assetId: string }) => `${assetId} is a main photo`),
 	replaceMediaAsset: vi.fn(async () => ({ status: 'replaced' })),
 	cutSwatch: h.use.cutSwatch,
 	dropUnusedCut: vi.fn(async () => 'dropped'),
@@ -280,6 +290,7 @@ vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
 vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
 vi.mock('../src/worker/website-stock-sync', () => ({ composeWebsiteStockSync: () => h.websiteStock }));
+vi.mock('../src/worker/attribute-follow', () => ({ composeAttributeFollow: () => h.attributes }));
 vi.mock('../src/worker/bundle-stock-sync', () => ({ composeBundleStockSync: () => h.setStock }));
 vi.mock('../src/infra/cluster/copy-name', async (original) => ({
 	...(await original<typeof import('../src/infra/cluster/copy-name')>()),
@@ -329,6 +340,8 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'process', { assetId: 'med_1' })).toBe('#417394');
 		h.settings.get.mockResolvedValueOnce(null);
 		expect(await run(all, 'reprocess', { assetId: 'med_1' })).toBeNull();
+		// A product's first photo is marked by the run that makes the sizes only such a photo has.
+		expect(await run(all, 'reprocess', { assetId: 'med_1', reason: 'primary' })).toBe('med_1 is a main photo');
 		await run(all, 'cut', { assetId: 'med_cut' });
 		expect(h.use.processMediaAsset).toHaveBeenLastCalledWith(expect.anything(), {
 			assetId: 'med_cut',
@@ -475,6 +488,19 @@ describe('the media worker’s jobs', () => {
 			expect.objectContaining({ storage: expect.anything(), cdn: expect.anything() }),
 			expect.objectContaining(deletion),
 		);
+		// What the worker finishes for a person stands under their name, its own work under nobody's.
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({ actorUserId: null, audience: 'system', severity: 'info' }),
+		);
+		await run(all, 'delete-media', { ...deletion, action: 'media.delete_forever', by: 'adm_1' });
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				action: 'media.delete_forever',
+				actorUserId: 'adm_1',
+				audience: 'admin',
+				severity: 'warn',
+			}),
+		);
 		expect(await run(all, 'trash-purge')).toEqual({ files: 0, folders: 0 });
 		h.use.purgeMediaTrash.mockResolvedValueOnce({ files: 2, folders: 1 });
 		expect(await run(all, 'trash-purge')).toEqual({ files: 2, folders: 1 });
@@ -493,6 +519,28 @@ describe('the media worker’s jobs', () => {
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),
 		);
+	});
+
+	it('lets the products of changed attributes follow, and fails when some could not, after the others have', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const all = await handlers();
+		log.mockClear();
+		expect(await run(all, 'attribute-changes')).toEqual({ products: 0, failed: [] });
+		expect(log).not.toHaveBeenCalled();
+		h.attributes.mockResolvedValueOnce({ products: 1_200, failed: [] });
+		await run(all, 'attribute-changes');
+		expect(log).toHaveBeenCalledExactlyOnceWith('Changed attributes: 1200 products follow them');
+		h.attributes.mockResolvedValueOnce({
+			products: 3,
+			failed: [
+				{ code: 'size', error: 'Error: connection lost' },
+				{ code: 'weave', error: 'Error: too long' },
+			],
+		});
+		await expect(run(all, 'attribute-changes')).rejects.toThrow(
+			'attribute size: Error: connection lost; attribute weave: Error: too long',
+		);
+		log.mockRestore();
 	});
 
 	it('says which balances aren’t what their entries add up to, and fails when one couldn’t be read', async () => {

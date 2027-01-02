@@ -71,15 +71,21 @@ function harness(missing: Partial<Record<WrittenLanguageArea, number>> = {}) {
 		itemsWithText: vi.fn(async () => 12),
 		erase: vi.fn(async () => 12),
 	} satisfies LanguageCoverageRepository;
-	const catalog = { sitemapPaths: vi.fn(async () => ['/bn/', '/bn/product/a', '/en/product/a', '/bnx/odd']) };
-	const blog = { sitemapPaths: vi.fn(async () => ['/bn/blog/post']) };
+	const addresses = {
+		counts: vi.fn(
+			async () =>
+				new Map([
+					['bn', 3],
+					['en', 1],
+				]),
+		),
+	};
 	const service = new LanguagesService(
 		repo,
 		coverage,
 		{ append: async (entry: AuditLog) => void audit.push(entry) } as never,
 		store,
-		catalog as never,
-		blog as never,
+		addresses as never,
 	).useManifest(MANIFEST);
 	return { repo, store, audit, coverage, service, admin: new AdminLanguagesController(service) };
 }

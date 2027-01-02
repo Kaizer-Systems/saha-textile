@@ -48,6 +48,7 @@ function build(rows: Product[], options: Options = {}) {
 		productFaq: vi.fn(async () => []),
 		// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 		mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
+		changeProduct: changeThrough((row: Product) => save(row)),
 	};
 	const save = vi.fn(async (row: unknown) => row);
 	const products = {
@@ -239,13 +240,45 @@ describe('product builder: bundles', () => {
 
 	it('saves a live product’s set as live, with its worked-out stock', async () => {
 		const stock = { available: 4, low: false };
-		const reader = { resolve: vi.fn(async (row: unknown) => row), stock: vi.fn(() => stock) };
+		const reader = {
+			resolve: vi.fn(async (bundle: unknown) => ({ bundle, levels: [] })),
+			stock: vi.fn(() => stock),
+		};
 		const { service, bundles } = build([kit({ status: 'live', lowStockThreshold: 2 }), product()], {
 			methods: 'found',
 			reader,
 		});
 		await service.saveBundle('kit', write(), 'adm_1');
 		expect(bundles.save.mock.calls[0]?.[0]).toMatchObject({ productId: 'prd_b', status: 'live', stock });
-		expect(reader.stock).toHaveBeenCalledWith(expect.objectContaining({ productId: 'prd_b' }), 2);
+		expect(reader.stock).toHaveBeenCalledWith(
+			expect.objectContaining({ bundle: expect.objectContaining({ productId: 'prd_b' }) }),
+			2,
+		);
+	});
+
+	it('saves the photos of its pieces as its product’s gallery, and leaves a product that shows them already', async () => {
+		const reader = {
+			resolve: vi.fn(async (bundle: unknown) => ({
+				bundle,
+				levels: [{ take: 1, items: [resolvedItem({ imageAssetId: 'med_piece' })] }],
+			})),
+			stock: vi.fn(() => null),
+		};
+		const first = build([kit(), product()], { methods: 'found', reader });
+		await first.service.saveBundle('kit', write(), 'adm_1');
+		expect(first.products.save.mock.calls).toEqual([
+			[
+				expect.objectContaining({
+					id: 'prd_b',
+					imageMode: 'simple',
+					media: expect.objectContaining({ gallery: ['med_piece'] }),
+				}),
+			],
+		]);
+		const shown = kit({ media: { gallery: ['med_piece'], compound: [], altOverrides: {} } });
+		const again = build([shown, product()], { methods: 'found', reader });
+		await again.service.saveBundle('kit', write(), 'adm_1');
+		expect(again.bundles.save).toHaveBeenCalledOnce();
+		expect(again.products.save).not.toHaveBeenCalled();
 	});
 });

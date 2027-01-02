@@ -1,4 +1,5 @@
 import type { EmailPicture } from '@saha-textile/contracts';
+import { FILES_WAIT_MS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EmailPicturesService } from '../src/media/email-pictures.service';
@@ -34,7 +35,7 @@ const setup = (rows: EmailPicture[]) => {
 	const service = new EmailPicturesService(
 		pictures as never,
 		{ getUrl: (key: string) => `https://cdn.test/${key}` },
-		{ enqueue: async (job: unknown) => void jobs.push(job) } as never,
+		{ enqueue: async (job: object, options: object) => void jobs.push({ ...job, ...options }) } as never,
 		audit as never,
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
 	);
@@ -69,11 +70,15 @@ describe('EmailPicturesService', () => {
 				type: 'delete-objects',
 				keys: ['media/email/med_gone/a-300w-1.jpg'],
 				urls: ['https://cdn.test/media/email/med_gone/a-300w-1.jpg'],
+				// The worker keeps what Clean up still lists: it asks once the rows have gone.
+				delayMs: FILES_WAIT_MS,
 			},
 		]);
 		expect(store.size).toBe(0);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'media.email_pictures.delete', actorUserId: 'adm_1' }),
+			// Made by hand here, without a step.
+			undefined,
 		);
 		expect(await service.remove('adm_1', ['media/email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
 	});

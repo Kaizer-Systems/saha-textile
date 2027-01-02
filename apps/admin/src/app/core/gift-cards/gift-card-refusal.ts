@@ -6,6 +6,7 @@ import type { TranslocoService } from '@jsverse/transloco';
 /** Refusals of the gift card pages whose words are not under `gc_refusal_<code>`. */
 export const GIFT_CARD_NAMED: Readonly<Record<string, string>> = {
 	gift_card_kept_on_cancel: 'ord_problem_gift_card_kept_on_cancel',
+	stale_revision: 'ship_err_stale_revision',
 };
 
 /** What a design's picture is refused for. The answer names the size it must have; other areas use these codes too. */

@@ -856,9 +856,9 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')).toHaveLength(0);
 		page.setGroupFilter(0, 1, { op: 'is', values: [''] });
 		await settle(fixture);
-		expect((all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')[0] as HTMLInputElement).placeholder).toBe(
-			'report_value',
-		);
+		expect(
+			(all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')[0] as HTMLInputElement).placeholder,
+		).toBe('report_value');
 		page.addGroup();
 		expect(page.spec().groups).toEqual([
 			{ match: 'all', filters: [{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] }] },

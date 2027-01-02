@@ -3,7 +3,7 @@ title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: supplier purchase order purchase entry supplier bill their bill no goods received check goods good damaged missing short supplied post to stock barcode labels record payment payment voucher tds deduct purchase return debit note settle credit note void
 source_of_truth:
     - apps/admin/src/app/features/purchasing/supplier
@@ -192,7 +192,7 @@ A draft made for damaged, wrong or missing pieces can't be deleted, because the 
 | "Regular and Composition suppliers need a GSTIN."                                         | The supplier's registration type needs a GSTIN.                                  | Type the GSTIN, or choose Unregistered.                                |
 | "This GSTIN is already saved as …"                                                        | Another supplier record has the same GSTIN.                                      | Open that supplier and use it.                                         |
 | "This supplier bill is already entered as …"                                              | The same bill stands as another purchase entry, expense bill or petty cash bill. | Open that document; cancel or void the wrong one first.                |
-| "A purchase entry still waits on … Post it or delete it before you cancel the order."     | A draft or checked entry names the purchase order.                               | Post that entry, or delete it, then cancel or close the order.         |
+| "A purchase entry still waits on … Post it or delete it first."                           | A draft or checked entry names the purchase order.                               | Post that entry, or delete it, then cancel or close the order.         |
 | "… is not waiting for goods: it was cancelled or closed short."                           | The entry's purchase order was cancelled or closed short.                        | Edit the entry, set **Purchase order** to None, and post.              |
 | "This bill comes to more than the books hold on one entry …"                              | A quantity or price is far too large.                                            | Check each line's quantity and price.                                  |
 | "No mailbox you can send from. Connect one in Settings › Mailboxes, or download the PDF." | You have no mailbox to send a purchase order from.                               | Download the PDF and send it yourself.                                 |

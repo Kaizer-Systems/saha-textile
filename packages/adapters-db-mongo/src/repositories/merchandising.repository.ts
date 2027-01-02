@@ -203,6 +203,10 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 	async deleteById(variantId: string, context?: TransactionContext): Promise<void> {
 		await ProductVariantModel.deleteOne({ _id: variantId }, { session: sessionFrom(context) }).exec();
 	}
+
+	async deleteForProduct(productId: string, context?: TransactionContext): Promise<void> {
+		await ProductVariantModel.deleteMany({ productId }, { session: sessionFrom(context) }).exec();
+	}
 }
 
 const toBundle = (doc: ProductBundleDoc): ProductBundle =>

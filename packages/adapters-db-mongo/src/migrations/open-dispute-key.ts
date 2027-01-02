@@ -43,10 +43,12 @@ export async function keepOneOpenDisputePerPayment(): Promise<string> {
 		])
 		.toArray();
 	if (twice.length)
-		return `FOR A PERSON: payment disputes: ${twice.length} ${twice.length === 1 ? 'payment has' : 'payments have'} more than one case still to be decided, so the key waits. Close all but the right one on the order (${twice
+		return `FOR A PERSON: payment disputes: ${twice.length} ${twice.length === 1 ? 'payment has' : 'payments have'} more than one case still to be decided, so the key waits. On the order, confirm or close each case until only one is left (${twice
 			.slice(0, NAMED)
 			.map((row) => `${row.orderNumber}: ${row.cases.map((one) => `${one.caseId} ${one.status}`).join(', ')}`)
-			.join('; ')}${twice.length > NAMED ? `; and ${twice.length - NAMED} more` : ''}). Nothing was changed`;
+			.join(
+				'; ',
+			)}${twice.length > NAMED ? `; and ${twice.length - NAMED} more` : ''}), then run this step again. Nothing was changed`;
 	try {
 		await rows.createIndex(OPEN_DISPUTE_KEY.key, {
 			name: OPEN_DISPUTE_KEY.name,

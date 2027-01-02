@@ -306,14 +306,16 @@ describe.skipIf(!hasMongoEnv())('keys that keep a record once (integration, rs0)
 			await dispute('2', 'p1', 'open');
 			const before = await everything();
 			expect(await keepOneOpenDisputePerPayment()).toBe(
-				'FOR A PERSON: payment disputes: 1 payment has more than one case still to be decided, so the key waits. Close all but the right one on the order (ST-p1: PP-1 draft, PP-2 open). Nothing was changed',
+				'FOR A PERSON: payment disputes: 1 payment has more than one case still to be decided, so the key waits. On the order, confirm or close each case until only one is left (ST-p1: PP-1 draft, PP-2 open), then run this step again. Nothing was changed',
 			);
 			expect(await everything()).toEqual(before);
 			for (let n = 20; n < 31; n += 1)
 				for (const copy of ['0', '1']) await dispute(`${n}${copy}`, `p${n}`, 'draft');
 			const said = await keepOneOpenDisputePerPayment();
 			expect(said).toContain('12 payments have more than one case still to be decided');
-			expect(said).toContain('ST-p28: PP-280 draft, PP-281 draft; and 2 more). Nothing was changed');
+			expect(said).toContain(
+				'ST-p28: PP-280 draft, PP-281 draft; and 2 more), then run this step again. Nothing was changed',
+			);
 		});
 
 		it('waits when a second case is drafted while the key is built, and stops when the server refuses', async () => {

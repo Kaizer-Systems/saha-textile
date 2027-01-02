@@ -144,7 +144,7 @@ Each repository has a Mongo implementation in `packages/adapters-db-mongo`. Each
 | `OAuthVerifierPort`                                             | Provider token verification                                                                             | Google and Facebook verifiers                                                              |
 | `TransactionManagerPort`                                        | Opaque atomic unit of work                                                                              | `MongoTransactionManager`                                                                  |
 | `SearchPort`                                                    | Index, remove and search products                                                                       | `MeilisearchSearch`                                                                        |
-| `ListingPort`                                                   | Read product listings from the index                                                                    | `MeilisearchListing`                                                                       |
+| `ListingPort`                                                   | Read product listings: from the index, or from MongoDB when the index can't answer                      | `MeilisearchListing`, `MongoListing`, `ResilientListing` over the two                      |
 | `NotificationPort`                                              | Deliver or suppress a message                                                                           | `Msg91NotificationAdapter`, `ConsoleNotificationAdapter`, `UnavailableNotificationAdapter` |
 | `NotificationSendCheck`, `NotificationReadiness`                | Whether a kind of message may go now, reading only; whether it can reach the provider at all            | The same four adapters `buildNotificationPort` chooses from, sandbox outbox included       |
 | `DeliveryReportReader`, `MessageDeliveryRecorder`               | Read a provider's delivery report; write how a message ended on its outbox row                          | `msg91DeliveryReports`, `MongoMessageOutboxRepository`                                     |
@@ -259,25 +259,25 @@ A photo's **versions** (`MediaAsset.versions`) are its branches: one per profile
 
 ### Rule functions
 
-| Rule                                             | Function                                                                  | File                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------- | -------------------- |
-| What an upload may be, before a byte moves       | `checkIngest`, `checkCaps`                                                | `policy.ts`          |
-| The sizes of a photo uploaded with no version    | `planDerivatives`                                                         | `derivative-plan.ts` |
-| Whether a version can be made, and its fills     | `checkVersionRequest`, `fillsForPhoto`                                    | `version-plan.ts`    |
-| The files of one version                         | `planVersion`                                                             | `version-plan.ts`    |
-| Adding versions to photos already uploaded       | `planAddVersions`                                                         | `version-plan.ts`    |
-| Replace, focal point, a new file name            | `checkReplace`, `replaceMediaAsset`, `keptAfterReplace`, `sweepKeptFiles` | `replace-photo.ts`   |
-| Versions made under an older profile             | `olderVersions`                                                           | `replace-photo.ts`   |
-| Where each file is stored                        | `versionStorageKey`, `derivativeStorageKey`, `replacementOriginalKey`     | `storage-keys.ts`    |
-| Which pictures are email pictures, kept for good | `isEmailPictureKey`                                                       | `storage-keys.ts`    |
-| The files a page draws                           | `resolveImage`, `derivativesFor`, `shownDerivatives`, `shownVersionIds`   | `resolve-image.ts`   |
-| Naming the version of files made by purpose      | `assignExistingVersions`                                                  | `profiles.ts`        |
+| Rule                                             | Function                                                                  | File                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------- |
+| What an upload may be, before a byte moves       | `checkIngest`, `checkCaps`                                                | `policy.ts`                         |
+| The sizes of a photo uploaded with no version    | `planDerivatives`                                                         | `derivative-plan.ts`                |
+| Whether a version can be made, and its fills     | `checkVersionRequest`, `fillsForPhoto`                                    | `version-plan.ts`                   |
+| The files of one version                         | `planVersion`                                                             | `version-plan.ts`                   |
+| Adding versions to photos already uploaded       | `planAddVersions`                                                         | `version-plan.ts`                   |
+| Replace, focal point, a new file name            | `checkReplace`, `replaceMediaAsset`, `keptAfterReplace`, `sweepKeptFiles` | `replace-photo.ts`, `kept-files.ts` |
+| Versions made under an older profile             | `olderVersions`                                                           | `replace-photo.ts`                  |
+| Where each file is stored                        | `versionStorageKey`, `derivativeStorageKey`, `replacementOriginalKey`     | `storage-keys.ts`                   |
+| Which pictures are email pictures, kept for good | `isEmailPictureKey`                                                       | `storage-keys.ts`                   |
+| The files a page draws                           | `resolveImage`, `derivativesFor`, `shownDerivatives`, `shownVersionIds`   | `resolve-image.ts`                  |
+| Naming the version of files made by purpose      | `assignExistingVersions`                                                  | `profiles.ts`                       |
 
 The checks and plans are pure: they take the photo's facts and the profile and return a plan or a refusal. `replaceMediaAsset` and `sweepKeptFiles` do their work through the storage, image and repository ports. The repository's guarded writes (`addVersions`, `startReplace`, `moveReplace`, `finishReplace`) are what keep two people from making a version or running a Replace twice.
 
 ## Search boundary
 
-`SearchPort` is bound to `MeilisearchSearch` in `apps/api/src/search/meilisearch-search.ts`. The index holds ids and words, and prices are read back from MongoDB. If the index is down, `GET /catalog/search` answers 503 and never falls back to a MongoDB text query. Product saves reach the index through the `searchOutbox` change queue, written in the same transaction, so a save never waits for search and no change is lost while search is down. The index is versioned (`products_v<SEARCH_INDEX_VERSION>`), built before a release switches, and checked nightly. See [Search index](./search-index.md).
+`SearchPort` is bound to `MeilisearchSearch` in `apps/api/src/search/meilisearch-search.ts`. The index holds what a listing searches, filters and sorts by: ids, words, filter values, ratings and prices. The products and the prices a shopper sees are read back from MongoDB. If the index is down, `GET /catalog/search` answers 503 and never falls back to a MongoDB text query. Product saves reach the index through the `searchOutbox` change queue, written in the same transaction, so a save never waits for search and no change is lost while search is down. The index is versioned (`products_v<SEARCH_INDEX_VERSION>`), built before a release switches, and checked nightly. See [Search index](./search-index.md).
 
 Search counts go through `SearchAnalyticsRepository`, bound to `MongoSearchAnalyticsRepository`. It stores totals only: searches per normalised words and language in `searchQueryAggregates`, and search-result clicks per product per day in `analyticsDailyAggregates`. The ranking for Trending (`rankTrending`) and the word normaliser (`normalizeSearchQuery`) live in core-domain. Search words go through `SearchTermRepository`; `searchVocabulary` turns the live ones and the Storefront settings "show first" categories into index synonyms and per-product words. See [Storefront search](../storefront/search.md).
 

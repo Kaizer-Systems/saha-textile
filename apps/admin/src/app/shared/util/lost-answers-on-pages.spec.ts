@@ -1,3 +1,5 @@
+import { webcrypto } from 'node:crypto';
+
 import { HttpClient } from '@angular/common/http';
 import { FormControl } from '@angular/forms';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
@@ -5,7 +7,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { BanksGateway } from '@core/accounts/banks.gateway';
@@ -56,9 +58,6 @@ import { LOST_SENTENCES, changedSince, noAnswer } from './lost-answer.testing';
 
 import type { RefusalWords } from '@core/accounts/books-refusal';
 import type { ProductVideo, RegistrationChecksQuery } from '@saha-textile/contracts';
-
-/** jsdom can't read a file's bytes; `file-mark.spec.ts` covers the mark itself. */
-vi.mock('@core/file-imports/file-mark', () => ({ fileMark: async (file: File) => `mark of ${file.name}` }));
 
 /**
  * The pages and pop-ups with a reader of their own, each with something typed and its button pressed while no answer comes:
@@ -149,13 +148,13 @@ const PAGES: Record<string, Press> = {
 	'the parcels of a delivery bill': async (lang, failure) => {
 		const { page, notices } = refusedScreen(BillParcels, lang, failure, {
 			gateways: gatewayOf([DeliveryBillsGateway, { parcels: () => of(PARCELS) }]),
-			permissions: ['expense_bill.create'],
+			permissions: ['accounts.edit'],
 			inputs: { billId: 'bill_1' },
 		});
 		await readFirst(() => page.view());
 		const row = { id: 'row_1', shipmentId: null, trackingNumber: 'DL1', note: null } as never;
 		page.setNote(row, 'Weighed twice');
-		await page.giveReason(row, 'other' as never);
+		await page.giveReason(row, 'other');
 		await page.saveNote(row);
 		return { said: notices[0], kept: page.noteOf(row) === 'Weighed twice', waits: page.busy() };
 	},
@@ -168,15 +167,14 @@ const PAGES: Record<string, Press> = {
 		await page.save();
 		return { said: page.error(), kept: page.picked()['shp_1'] === '82', waits: page.busy() };
 	},
-	'a parcel list sent from a file': async (lang, failure) => {
+	'a parcel list sent as a file': async (lang, failure) => {
 		const { page } = refusedScreen(BillParcelsUploadPopup, lang, failure, {
 			gateways: gatewayOf([DeliveryBillsGateway], [FileImportsGateway], [MediaLibraryGateway]),
 		});
 		page.start(PARCELS as never);
-		const list = new File(['AWB,Amount\nDL1,82\n'], 'list.csv');
-		page.chosen.set(list);
+		page.chosen.set(new File(['AWB,Amount\nDL1,82\n'], 'list.csv'));
 		await page.send();
-		return { said: page.error(), kept: page.chosen() === list, waits: page.busy() };
+		return { said: page.error(), kept: page.chosen()?.name === 'list.csv', waits: page.busy() };
 	},
 	'a parcel list that is matched': async (lang, failure) => {
 		const importing = madeImport({ state: 'placing', placeId: 'bill_1', head: madeHead, choices: 2 });
@@ -400,6 +398,10 @@ const PAGES: Record<string, Press> = {
 const CHANGED = ['stale_revision', 'routing_changed', 'bank_layout_changed'];
 
 describe.each(['en', 'bn'] as const)('a button pressed while no answer comes, in %s', (lang) => {
+	// A file that is sent is marked by its bytes, and the page of the tests has no digest of its own.
+	beforeAll(() => void vi.stubGlobal('crypto', webcrypto));
+	afterAll(() => void vi.unstubAllGlobals());
+
 	it.each(Object.entries(PAGES))('%s', async (_name, press) => {
 		const lost = { said: LOST_SENTENCES.no_answer_save[lang], kept: true, waits: false };
 		expect(await press(lang, noAnswer('no_answer_save'))).toEqual(lost);

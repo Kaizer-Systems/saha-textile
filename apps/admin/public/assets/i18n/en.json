@@ -7037,6 +7037,8 @@
 	"ord_col_what": "What",
 	"ord_col_by": "By",
 	"ord_col_customer_told": "Customer told",
+	"ord_msg_never_went": "Not sent",
+	"ord_msg_never_went_why": "The customer did not get this. It could not go in time, or was no longer true by then.",
 	"ord_by_system": "System",
 	"ord_channel_msg_email": "Email",
 	"ord_channel_msg_sms": "SMS",

@@ -435,6 +435,8 @@ export const OrderHistoryEntry = z.object({
 				template: z.string(),
 				place: z.string().optional(),
 				went: MessageWent.optional(),
+				/** With `not_sent`: nobody held it back, it never went (given up, too old, or no longer true by then). */
+				neverWent: z.boolean().optional(),
 			}),
 		)
 		.default([]),

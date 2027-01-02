@@ -7037,6 +7037,8 @@
 	"ord_col_what": "কী হয়েছে",
 	"ord_col_by": "কে করেছেন",
 	"ord_col_customer_told": "ক্রেতাকে জানানো হয়েছে",
+	"ord_msg_never_went": "পাঠানো হয়নি",
+	"ord_msg_never_went_why": "ক্রেতা এটি পাননি। সময়মতো পাঠানো যায়নি, অথবা ততক্ষণে খবরটা আর ঠিক ছিল না।",
 	"ord_by_system": "সিস্টেম",
 	"ord_channel_msg_email": "ইমেল",
 	"ord_channel_msg_sms": "SMS",

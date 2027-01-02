@@ -22,6 +22,7 @@ import {
 	type CreditNoteGaveBack,
 	type CreditNoteLine,
 	type CreditNoteRefund,
+	type CreditNoteRefundClaim,
 	type CreditNoteRefundUndoChecks,
 	type CreditNoteRefundUndoWrite,
 	type CreditNoteRefundPart,
@@ -63,6 +64,7 @@ import {
 	type AuditLogRepository,
 	anythingToCredit,
 	chargedToAccount,
+	claimMinor,
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNoteDeadline,
@@ -70,6 +72,7 @@ import {
 	creditNotePosting,
 	creditNoteProblems,
 	creditNoteStands,
+	creditNotesTook,
 	CREDIT_NOTE_GST_BORNE,
 	creditedByLines,
 	invoiceLeft,
@@ -124,7 +127,8 @@ import {
 	promoMeasure,
 	promoBackTaken,
 	promoShareAgain,
-	refundInPaymentCurrency,
+	refundLeft,
+	refundPart,
 	refundLedgerRefusal,
 	refundsToGiftCard,
 	refundsToWallet,
@@ -168,7 +172,13 @@ import { ParcelEndStatesService } from '../admin-orders/parcel-end-states.servic
 import { CommissionEntriesService } from '../commission/commission-entries.service';
 
 /** A credit note refund's claim on one payment (contracts `CreditNoteRefundClaim`). */
-type Claim = { paymentId: string; paise: number; gatewayReference: string | null };
+type Claim = CreditNoteRefundClaim;
+/** The same part of a refund: the same payment, rupees and reference at its gateway. */
+const claimKey = (claim: Claim): string => JSON.stringify([claim.paymentId, claim.paise, claim.gatewayReference]);
+
+/** The claims of a refund that has started. */
+const claimsSent = (note: CreditNote): Claim[] =>
+	(note.refund?.sending as NonNullable<CreditNoteRefund['sending']>).claims;
 
 /** An earlier refund of the note that a new request replaces: its claims, and those a gateway has already refunded. */
 type Replaced = { claims: readonly Claim[]; made: readonly Claim[] };
@@ -2959,11 +2969,14 @@ export class ReturnsService {
 		actorId: string | null,
 		now: Date,
 		replaced: Replaced | null,
+		/** The payments whose gateways this refund asks. */
+		through: readonly OrderPayment[],
 	): Promise<CreditNote> {
 		if (note.refund?.sending && !replaced) return note;
 		return this.tx.withTransaction(async (context) => {
 			await this.letGo(replaced, claims, context);
 			await this.refuseMoreThanLeft(note, totalPaise);
+			const asked = await this.withAmounts(note, claims, through);
 			// Nothing of the order changes until the refund is made, so its revision is moved here: a refund of another
 			// note of the order at the same moment, on any API copy, is asked again with these claims in what is left.
 			const order = await this.order(note.orderId);
@@ -2983,7 +2996,7 @@ export class ReturnsService {
 							at: now.toISOString(),
 							by: actorId,
 							write,
-							claims: [...claims],
+							claims: asked,
 							shares: [...shares],
 						},
 					},
@@ -3005,9 +3018,8 @@ export class ReturnsService {
 		context: TransactionContext,
 	): Promise<void> {
 		if (!replaced) return;
-		const key = (claim: Claim) => JSON.stringify([claim.paymentId, claim.paise, claim.gatewayReference]);
-		const kept = new Set(claims.map(key));
-		if (!replaced.made.every((claim) => kept.has(key(claim))))
+		const kept = new Set(claims.map(claimKey));
+		if (!replaced.made.every((claim) => kept.has(claimKey(claim))))
 			throw new ConflictException(accountsRefusal('credit_note_refund_gateway_refunded'));
 		for (const claim of replaced.claims) await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
 	}
@@ -3017,7 +3029,7 @@ export class ReturnsService {
 	 * ever asked of a note whose refund is being sent.
 	 */
 	private async dropSending(note: CreditNote): Promise<CreditNote> {
-		const { claims } = note.refund?.sending as NonNullable<CreditNoteRefund['sending']>;
+		const claims = claimsSent(note);
 		return this.tx.withTransaction(async (context) => {
 			for (const claim of claims) await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
 			return this.saveNote(
@@ -3177,7 +3189,7 @@ export class ReturnsService {
 			...this.claimsOf(giftShares),
 			...(atRequest ? this.claimsOf(restShares) : []),
 		];
-		let gatewayClaim: Claim[] = [];
+		let claims = ownClaims;
 		let live = note;
 		const walletReference = gatewayRefundReference(roundPrefix('WCN', note), note.id);
 		if (walletPaise > 0 || atRequest) {
@@ -3221,33 +3233,30 @@ export class ReturnsService {
 			const paid = shared.otherPays.find((p) => p.method === 'gateway' && p.gateway?.reference);
 			if (!paid?.gateway?.reference)
 				throw new BadRequestException(accountsRefusal('credit_note_refund_no_gateway_payment'));
-			// FX8: back through the gateway that took it, in the currency it came in, as the same share of what was paid,
-			// never a fresh conversion of the note's rupees.
-			const port = this.gateways ? gatewayNamed(this.gateways, paid.gateway.id) : null;
-			if (!port) throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
-			const earlier = (await this.notes.listForOrder(note.orderId)).reduce(
-				(total, other) =>
-					other.refund?.paymentId === paid.id && other.refund.amount !== null
-						? total + Math.round(other.refund.amount * 100)
-						: total,
-				0,
-			);
-			const money = refundInPaymentCurrency(paid, restPaise / 100, earlier);
-			if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			const { port, gatewayReference } = this.gatewayFor(paid);
 			// Where its money waits, known before the gateway is asked: nothing may fail between its answer and the books.
 			ledger = await this.gatewayMoney(paid, actorId);
 			reference = gatewayRefundReference(roundPrefix('CN', note), note.id);
 			// The intent first: the claims and "being sent" are saved before the gateway hears of this refund.
-			gatewayClaim = [{ paymentId: paid.id, paise: restPaise, gatewayReference: reference }];
-			const claims = [...ownClaims, ...gatewayClaim];
-			live = await this.startRefund(note, write, claims, allPaise, shared.shares, actorId, now, replaced);
+			live = await this.startRefund(
+				note,
+				write,
+				[...ownClaims, { paymentId: paid.id, paise: restPaise, gatewayReference: reference }],
+				allPaise,
+				shared.shares,
+				actorId,
+				now,
+				replaced,
+				[paid],
+			);
+			claims = claimsSent(live);
+			const money = this.askedOf(claims, paid);
 			// Whatever it replaced gave way as it started.
 			replaced = null;
 			const result = await port.refundPayment({
-				gatewayReference: paid.gateway.reference,
+				gatewayReference,
 				refundReference: reference,
-				amountMinor: money.amountMinor,
-				currency: money.currency,
+				...money,
 			});
 			// "Duplicate": the gateway already holds this reference, so its own refund list says what became of it.
 			const said = result.outcome === 'duplicate' ? await this.gatewaySays(paid, reference) : null;
@@ -3362,7 +3371,7 @@ export class ReturnsService {
 					...(setOffINR ? { setOffINR } : {}),
 					buyerAsked,
 					...(giftCard ? { giftCard } : {}),
-					claims: [...ownClaims, ...gatewayClaim],
+					claims,
 				},
 				[
 					{ way, paise: mainPaise },
@@ -3412,9 +3421,8 @@ export class ReturnsService {
 		const ways = new Map(write.payments.map((p) => [p.paymentId, p.way]));
 		const chart = await this.ledger.chart();
 		const at = now.toISOString();
-		const earlier = await this.notes.listForOrder(note.orderId);
-		// Every share is checked first, its gateway and what is left on its payment too: nothing is claimed, marked as being
-		// sent or asked of a gateway until all of them can go.
+		// Every share's way and gateway are checked first, and what is left on its payment as it is claimed: nothing is
+		// marked as being sent or asked of a gateway until all of them can go.
 		const parts = share.restShares.map(([payment, paise]) => {
 			const way = ways.get(payment.id);
 			if (!way) throw new BadRequestException(accountsRefusal('refund_payment_way_missing'));
@@ -3424,8 +3432,7 @@ export class ReturnsService {
 					? refundLedgerRefusal(way.how, this.ledgerKind(chart, way.ledgerId))
 					: null);
 			if (refusal) throw new BadRequestException(accountsRefusal(refusal));
-			if (way.how === 'gateway')
-				return { payment, paise, way, asked: null, ask: this.gatewayShare(payment, paise, earlier) };
+			if (way.how === 'gateway') return { payment, paise, way, asked: null, ask: this.gatewayFor(payment) };
 			if (way.how !== 'wallet') return { payment, paise, way, asked: null, ask: null };
 			// Owner, 7 Dec 2026: a rupee share to the wallet only because the buyer asked, with their words.
 			if (!rupeeShareToWallet(way.buyerAsked))
@@ -3462,15 +3469,15 @@ export class ReturnsService {
 		// cash is tied to none), and the note says it is being sent, before any gateway hears of it.
 		const gatewayReference = (index: number) =>
 			gatewayRefundReference(`${roundPrefix('CN', note)}${index ? index + 1 : ''}`, note.id);
-		const claims: Claim[] = [
-			...parts.flatMap(({ payment, paise, way }, index) =>
+		const taking: Claim[] = [
+			...parts.flatMap(({ payment, paise, way, ask }, index) =>
 				way.how === 'bank_transfer' || way.how === 'cash'
 					? []
 					: [
 							{
 								paymentId: payment.id,
 								paise,
-								gatewayReference: way.how === 'gateway' ? gatewayReference(index) : null,
+								gatewayReference: ask ? gatewayReference(index) : null,
 							},
 						],
 			),
@@ -3483,19 +3490,31 @@ export class ReturnsService {
 		for (const { payment, ask } of parts)
 			if (ask) gatewayLedgers.set(payment.id, await this.gatewayMoney(payment, actorId));
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
-		const live = await this.startRefund(note, write, claims, allPaise, share.shares, actorId, now, replaced);
+		const through = parts.flatMap(({ payment, ask }) => (ask ? [payment] : []));
+		const live = await this.startRefund(
+			note,
+			write,
+			taking,
+			allPaise,
+			share.shares,
+			actorId,
+			now,
+			replaced,
+			through,
+		);
+		const claims = claimsSent(live);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
 		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
 		for (const [index, { payment, paise, way, ask }] of parts.entries()) {
 			const own = { paymentId: payment.id, how: way.how, amountINR: paise / 100, currency: null, amount: null };
 			if (ask) {
-				const { port, money } = ask;
+				const { port } = ask;
+				const money = this.askedOf(claims, payment);
 				const reference = gatewayReference(index);
 				const result = await port.refundPayment({
 					gatewayReference: ask.gatewayReference,
 					refundReference: reference,
-					amountMinor: money.amountMinor,
-					currency: money.currency,
+					...money,
 				});
 				// "Duplicate": the gateway already holds this reference, so its own refund list says what became of it.
 				const said = result.outcome === 'duplicate' ? await this.gatewaySays(payment, reference) : null;
@@ -3695,25 +3714,48 @@ export class ReturnsService {
 		});
 	}
 
-	/**
-	 * One payment's share through its gateway, checked before anything is claimed: the gateway we can ask, and the share in
-	 * the payment's own currency (FX8), never more than its earlier refunds (each note's parts, or its one refund) left.
-	 */
-	private gatewayShare(payment: OrderPayment, paise: number, earlier: readonly CreditNote[]) {
-		// `refundWayRefusal` let only a gateway payment with its reference through.
+	/** The gateway one payment's share goes back through, and the payment's reference there, before anything is claimed. */
+	private gatewayFor(payment: OrderPayment) {
+		// Both callers let only a gateway payment with its reference through.
 		const { id, reference } = payment.gateway as { id: string; reference: string };
 		const port = this.gateways ? gatewayNamed(this.gateways, id) : null;
 		if (!port) throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
-		const before = earlier
-			.flatMap(
-				(other): { paymentId: string | null; amount: number | null }[] =>
-					other.refund?.parts ?? (other.refund ? [other.refund] : []),
-			)
-			.filter((taken) => taken.paymentId === payment.id)
-			.reduce((sum, taken) => sum + Math.round((taken.amount ?? 0) * 100), 0);
-		const money = refundInPaymentCurrency(payment, paise / 100, before);
-		if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
-		return { port, money, gatewayReference: reference };
+		return { port, gatewayReference: reference };
+	}
+
+	/**
+	 * What one payment's gateway is asked for, in the currency the payment came in (FX8): what the refund's claim says, so
+	 * the same refund asked again asks for the same amount.
+	 */
+	private askedOf(claims: readonly Claim[], payment: OrderPayment): { amountMinor: number; currency: string } {
+		const claim = claims.find((one) => one.paymentId === payment.id) as Claim;
+		return { amountMinor: claimMinor(payment, claim), currency: payment.currency };
+	}
+
+	/**
+	 * A refund's claims with what each gateway will be asked for (FX8): the same share of what was paid, never a fresh
+	 * conversion of the note's rupees, and the last part all that the order's refund vouchers and other credit notes left
+	 * (`refundPart`). Worked out in the step that takes the claims, so two parts refunded at the same moment never both
+	 * count as the first. A part the earlier refund asked a gateway for stays as it was asked.
+	 */
+	private async withAmounts(
+		note: CreditNote,
+		claims: readonly Claim[],
+		through: readonly OrderPayment[],
+	): Promise<Claim[]> {
+		const vouchers = await this.refunds.listForOrder(note.orderId);
+		const others = (await this.notes.listForOrder(note.orderId)).filter((other) => other.id !== note.id);
+		const before = new Map((note.refund?.sending?.claims ?? []).map((claim) => [claimKey(claim), claim]));
+		return claims.map((claim) => {
+			const payment = through.find(({ id }) => id === claim.paymentId);
+			if (!payment) return claim;
+			const asked = before.get(claimKey(claim));
+			if (asked) return { ...claim, amountMinor: claimMinor(payment, asked) };
+			const left = refundLeft(payment, [...vouchers, ...creditNotesTook(payment, others)]);
+			const { amountMinor, fits } = refundPart(payment, claim.paise, left);
+			if (!fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			return { ...claim, amountMinor };
+		});
 	}
 
 	/** Cash, bank or neither: the kind of ledger money paid back by hand leaves from (unknown: neither). */

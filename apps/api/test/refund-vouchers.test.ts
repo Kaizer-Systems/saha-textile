@@ -967,6 +967,20 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(voucher).toMatchObject({ amountINR: 1_000, currency: 'USD', amount: 12 });
 	});
 
+	it('gives all that credit notes’ refunds left of a foreign payment, to the cent (FX8)', async () => {
+		const made = setup({
+			payments: [payment({ currency: 'USD', amount: 31.21, amountINR: 2_600, refundClaimedINR: 1_600 })],
+		});
+		// Two notes gave ₹800 back each: $9.60 of the $31.21. By its share of it the last ₹1,000 is $12.00.
+		const claims = [{ paymentId: 'pay_1', paise: 80_000, gatewayReference: 'CN1', amountMinor: 960 }];
+		made.memory.creditNotes.push(
+			{ id: 'cn_1', refund: { status: 'paid', claims } } as never,
+			{ id: 'cn_2', refund: { status: 'due', sending: { claims } } } as never,
+		);
+		const [voucher] = (await made.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers;
+		expect(voucher).toMatchObject({ amountINR: 1_000, currency: 'USD', amount: 12.01 });
+	});
+
 	it('drafts a credit note for invoiced pieces and refunds only what is left over from vouchers', async () => {
 		const held = [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000, held: true }];
 		const made = setup({

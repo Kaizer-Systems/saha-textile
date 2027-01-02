@@ -1162,7 +1162,12 @@ export class AdminOrdersService implements OnModuleInit {
 	 * its payments, refund vouchers, credit notes, tax invoices and lost disputes are read where the caller stands, so inside a
 	 * transaction they are that transaction's own view. One read after the other: a session takes one operation at a time.
 	 */
-	async moneyOf(order: Order): Promise<{ money: OrderMoney; payments: OrderPayment[]; vouchers: RefundVoucher[] }> {
+	async moneyOf(order: Order): Promise<{
+		money: OrderMoney;
+		payments: OrderPayment[];
+		vouchers: RefundVoucher[];
+		creditNotes: CreditNote[];
+	}> {
 		const payments = await this.payments.listByOrder(order.id);
 		const vouchers = (await this.refundVouchers?.listForOrder(order.id)) ?? [];
 		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
@@ -1186,7 +1191,7 @@ export class AdminOrdersService implements OnModuleInit {
 			owedOnDisputesINR: disputes.map(disputeOwedINR),
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
-		return { money, payments, vouchers };
+		return { money, payments, vouchers, creditNotes: notes };
 	}
 
 	/** How an order has been paid, for the Payment line of a paper made in this step: read when the paper asks for it. */

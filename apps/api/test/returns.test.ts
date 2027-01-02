@@ -2114,6 +2114,60 @@ describe('Refund now (B5)', () => {
 		).rejects.toThrow('credit_note_refund_gateway_unavailable');
 	});
 
+	it('gives the last part of a payment in another currency all that is left of it, to the cent (FX8)', async () => {
+		// One payment of an odd number of cents for two or three notes of ₹4,680 each.
+		for (const [parts, asked] of [
+			[2, [5_001, 5_000]],
+			[3, [3_334, 3_334, 3_333]],
+		] as const) {
+			const refundCalls: { amountMinor: number; currency: string }[] = [];
+			const dollars = {
+				id: 'pm_usd',
+				method: 'gateway',
+				gateway: { id: 'ccavenue', reference: 'CCA-9' },
+				state: 'received',
+				currency: 'USD',
+				amount: 100.01,
+				amountINR: 4_680 * parts,
+			};
+			const made = setup({ payments: [dollars], refundCalls });
+			for (const minor of asked) {
+				const { note } = await issuedFrom(made);
+				const refunded = await made.service.refund(note.id, { how: 'gateway' }, null, NOW);
+				expect(refunded.refund).toMatchObject({
+					currency: 'USD',
+					amount: minor / 100,
+					claims: [{ paymentId: 'pm_usd', paise: 468_000, amountMinor: minor }],
+				});
+			}
+			expect(refundCalls.map((call) => [call.amountMinor, call.currency])).toEqual(
+				asked.map((minor) => [minor, 'USD']),
+			);
+		}
+	});
+
+	it('counts what the order’s refund vouchers took of the payment too (FX8)', async () => {
+		const refundCalls: { amountMinor: number }[] = [];
+		const dollars = {
+			id: 'pm_usd',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'USD',
+			amount: 100.01,
+			amountINR: 9_360,
+		};
+		const voucher = (amountINR: number, amount: number) => ({ paymentId: 'pm_usd', amountINR, amount });
+		const made = setup({ payments: [dollars], refundCalls, refunds: [voucher(4_680, 50.01)] });
+		await made.service.refund((await issuedFrom(made)).note.id, { how: 'gateway' }, null, NOW);
+		expect(refundCalls.map((call) => call.amountMinor)).toEqual([5_000]);
+		// The voucher took so much that the note’s rupees are not there any more.
+		const short = setup({ payments: [dollars], refunds: [voucher(4_680.01, 50.01)] });
+		await expect(
+			short.service.refund((await issuedFrom(short)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_more_than_payment');
+	});
+
 	it('refunds a PayPal-paid order only to the customer’s wallet, in full, never through PayPal (owner, 29 Nov)', async () => {
 		const refundCalls: unknown[] = [];
 		const dollars = {

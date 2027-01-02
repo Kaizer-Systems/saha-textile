@@ -11,6 +11,7 @@ import {
 import {
 	type BuyerAsked,
 	type CancelAndRefundWrite,
+	type CreditNote,
 	type MoneyLeftRefundWrite,
 	type Order,
 	type OrderPayment,
@@ -27,6 +28,7 @@ import {
 import {
 	type AdminOrderRepository,
 	buyerAskedRecord,
+	creditNotesTook,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	gatewayRefundReference,
@@ -49,6 +51,7 @@ import {
 	refundInPaymentCurrency,
 	refundLedgerRefusal,
 	refundLeft,
+	refundPart,
 	type RefundLookup,
 	refundLookup,
 	refundsToGiftCard,
@@ -129,6 +132,12 @@ type Refunding =
 
 /** How a refund was asked: one way for all the rupee money, or (19 Dec 2026) one way per payment. */
 type Asked = Refunding | { how: 'each'; ways: ReadonlyMap<string, Refunding> };
+
+/** The order's refunds so far: its refund vouchers, and its credit notes with what their refunds took of each payment. */
+interface Refunded {
+	vouchers: readonly RefundVoucher[];
+	creditNotes: readonly CreditNote[];
+}
 
 /**
  * One refund to make: a payment, its way back, how much (in rupees and in the payment's own currency), the refund event
@@ -459,16 +468,17 @@ export class RefundVouchersService {
 		});
 	}
 
-	/** `paise` of a payment in rupees and in its own currency (FX8): the same share of what was paid, never a new rate. */
+	/**
+	 * `paise` of a payment in rupees and in its own currency (FX8): the same share of what was paid, never a new rate, and
+	 * the last part whatever the order's vouchers and credit notes left of it (`refundPart`).
+	 */
 	private part(
 		payment: OrderPayment,
-		vouchers: readonly RefundVoucher[],
+		{ vouchers, creditNotes }: Refunded,
 		paise: number,
 	): { inr: number; minor: number } {
-		const left = refundLeft(payment, vouchers);
-		return paise >= left.inrPaise
-			? { inr: paise / 100, minor: left.minor }
-			: { inr: paise / 100, minor: refundInPaymentCurrency(payment, paise / 100).amountMinor };
+		const left = refundLeft(payment, [...vouchers, ...creditNotesTook(payment, creditNotes)]);
+		return { inr: paise / 100, minor: refundPart(payment, paise, left).amountMinor };
 	}
 
 	/**
@@ -476,7 +486,7 @@ export class RefundVouchersService {
 	 * paid, each part capped at what is left on its payment, the whole of a payment when it takes all that is left.
 	 */
 	private shares(
-		worked: { money: OrderMoney; payments: readonly OrderPayment[]; vouchers: readonly RefundVoucher[] },
+		worked: { money: OrderMoney; payments: readonly OrderPayment[] } & Refunded,
 		backPaise: number,
 	): { payment: OrderPayment; amount: { inr: number; minor: number } }[] {
 		const open = this.open(worked);
@@ -490,7 +500,7 @@ export class RefundVouchersService {
 			backPaise,
 		).map((share) => {
 			const payment = byId.get(share.id) as OrderPayment;
-			return { payment, amount: this.part(payment, worked.vouchers, share.paise) };
+			return { payment, amount: this.part(payment, worked, share.paise) };
 		});
 	}
 
@@ -1117,7 +1127,7 @@ export class RefundVouchersService {
 			this.giftCardParts(worked, amountINR).map(([payment, partINR]) => ({
 				payment,
 				how: this.howFor(payment, { how: 'gateway' }),
-				amount: this.part(payment, worked.vouchers, toPaise(partINR)),
+				amount: this.part(payment, worked, toPaise(partINR)),
 				eventKey: refundEvent.giftCard(cardId),
 				reason: 'gift_card_refunded' as const,
 				buyerAsked: true,

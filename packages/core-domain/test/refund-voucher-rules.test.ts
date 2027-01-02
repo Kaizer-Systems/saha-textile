@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	gatewayRefundReference,
 	creditNoteRefundShares,
+	creditNotesTook,
 	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
 	refundLeft,
+	refundPart,
 	refundStatusOf,
 	refundVoucherPosting,
 } from '../src/invoicing/refund-voucher-rules';
@@ -78,22 +80,101 @@ describe('refundInPaymentCurrency (FX8: what they paid, in their currency)', () 
 	const dollars = { currency: 'USD', amount: 121, amountINR: 10_000 };
 
 	it('gives a whole payment back exactly as paid, whatever the rupees say', () => {
-		expect(refundInPaymentCurrency(dollars, 10_000)).toEqual({ currency: 'USD', amountMinor: 12_100, fits: true });
+		expect(refundInPaymentCurrency(dollars, 10_000)).toEqual({ currency: 'USD', amountMinor: 12_100 });
 	});
 
 	it('gives a part back as the same share of what was paid, never a fresh conversion', () => {
-		expect(refundInPaymentCurrency(dollars, 2_500)).toEqual({ currency: 'USD', amountMinor: 3_025, fits: true });
+		expect(refundInPaymentCurrency(dollars, 2_500)).toEqual({ currency: 'USD', amountMinor: 3_025 });
 		expect(refundInPaymentCurrency({ currency: 'INR', amount: 4_999.5, amountINR: 4_999.5 }, 1_200.25)).toEqual({
 			currency: 'INR',
 			amountMinor: 120_025,
+		});
+	});
+});
+
+describe('refundPart (FX8: the last part gives back what is left)', () => {
+	const dollars = { id: 'pay_1', currency: 'USD', amount: 100.01, amountINR: 9_000 };
+	/** Parts of a payment one after another, as vouchers keep them: what each gave back, and what is left at the end. */
+	const inParts = (payment: typeof dollars, parts: readonly number[]) => {
+		const made: { paymentId: string; amountINR: number; amount: number }[] = [];
+		const given = parts.map((paise) => {
+			const part = refundPart(payment, paise, refundLeft(payment, made));
+			made.push({ paymentId: payment.id, amountINR: paise / 100, amount: part.amountMinor / 100 });
+			return part;
+		});
+		return { given, left: refundLeft(payment, made) };
+	};
+	const halves = [450_000, 450_000];
+	const thirds = [300_000, 300_000, 300_000];
+
+	it('gives two and three equal parts of an odd number of cents back to the cent', () => {
+		const two = inParts(dollars, halves);
+		expect(two.given.map((part) => part.amountMinor)).toEqual([5_001, 5_000]);
+		expect(two.given.every((part) => part.fits && part.currency === 'USD')).toBe(true);
+		expect(two.left).toMatchObject({ inrPaise: 0, minor: 0 });
+		const three = inParts(dollars, thirds);
+		expect(three.given.map((part) => part.amountMinor)).toEqual([3_334, 3_334, 3_333]);
+		expect(three.left).toMatchObject({ inrPaise: 0, minor: 0 });
+	});
+
+	it('gives back exactly what was paid, whatever it was and however it is parted', () => {
+		for (let cents = 9_000; cents < 9_200; cents += 1)
+			for (const parts of [halves, thirds, [123_457, 400_001, 376_542], [1_00, 899_900]]) {
+				const { given, left } = inParts({ ...dollars, amount: cents / 100 }, parts);
+				expect(given.every((part) => part.fits)).toBe(true);
+				expect(given.reduce((sum, part) => sum + part.amountMinor, 0)).toBe(cents);
+				expect(left).toMatchObject({ inrPaise: 0, minor: 0 });
+			}
+	});
+
+	it('never gives more than is left, in rupees or in the payment’s own currency', () => {
+		expect(refundPart(dollars, 900_001, { inrPaise: 900_000, minor: 10_001 }).fits).toBe(false);
+		// Earlier parts rounded up: this one, not the last, takes the cents there are.
+		expect(refundPart(dollars, 300_000, { inrPaise: 300_001, minor: 3_333 })).toEqual({
+			currency: 'USD',
+			amountMinor: 3_333,
 			fits: true,
+		});
+		// Nothing of the payment’s own currency is left for the last paise: they go back another way.
+		expect(refundPart(dollars, 10, { inrPaise: 10, minor: 0 })).toMatchObject({ amountMinor: 0, fits: false });
+		expect(refundPart(dollars, 10, { inrPaise: 10, minor: -1 })).toMatchObject({ amountMinor: 0, fits: false });
+	});
+});
+
+describe('creditNotesTook (what credit notes’ refunds took of a payment)', () => {
+	const dollars = { id: 'pay_1', currency: 'USD', amount: 100.01, amountINR: 9_000 };
+	const claim = (paise: number, over: object = {}) => ({
+		paymentId: 'pay_1',
+		paise,
+		gatewayReference: null,
+		...over,
+	});
+	const note = (refund: object | null) => ({ refund: refund as never });
+
+	it('reads the claims of refunds made and being sent, in rupees and in the payment’s own currency', () => {
+		const notes = [
+			note({ status: 'paid', claims: [claim(300_000, { gatewayReference: 'CN1', amountMinor: 3_334 })] }),
+			note({
+				status: 'due',
+				sending: {
+					claims: [claim(100_000), claim(50_000, { paymentId: 'pay_2' })],
+				},
+			}),
+		];
+		expect(creditNotesTook(dollars, notes)).toEqual([
+			{ paymentId: 'pay_1', amountINR: 3_000, amount: 33.34 },
+			{ paymentId: 'pay_1', amountINR: 1_000, amount: 11.11 },
+		]);
+		expect(refundLeft(dollars, creditNotesTook(dollars, notes))).toEqual({
+			inrPaise: 500_000,
+			minor: 5_556,
+			count: 2,
 		});
 	});
 
-	it('does not fit when the rupees pass the payment, or earlier refunds left too little', () => {
-		expect(refundInPaymentCurrency(dollars, 10_000.01).fits).toBe(false);
-		expect(refundInPaymentCurrency(dollars, 5_000, 6_100).fits).toBe(false);
-		expect(refundInPaymentCurrency(dollars, 5_000, 6_050).fits).toBe(true);
+	it('counts nothing for a note with no refund, one that is due, and one whose refund was undone', () => {
+		const undone = { status: 'due', undone: [{ how: 'never_left' }] };
+		expect(creditNotesTook(dollars, [note(null), note({ status: 'due' }), note(undone)])).toEqual([]);
 	});
 });
 

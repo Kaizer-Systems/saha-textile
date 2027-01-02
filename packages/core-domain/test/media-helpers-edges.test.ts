@@ -190,6 +190,7 @@ const photo = (id: string, over: Partial<MediaAsset> = {}): MediaAsset =>
 describe('deleting media for good: the remaining cases', () => {
 	const deps = (assets: MediaAsset[], over: Record<string, unknown> = {}) => {
 		const files = new Map(assets.map((row) => [row.id, row]));
+		const queue = { enqueue: vi.fn() };
 		return {
 			folders: {
 				findManyByIds: async () => [],
@@ -197,7 +198,7 @@ describe('deleting media for good: the remaining cases', () => {
 				listTrashed: async () => [],
 				hardDelete: vi.fn(),
 			},
-			files: { trashedIn: vi.fn(), listTrashedBefore: async () => assets },
+			files: { trashedIn: vi.fn(), listTrashedBefore: async () => assets, whereUsed: async () => new Map() },
 			assets: {
 				findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => files.get(id) ?? []),
 				hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string }>) =>
@@ -205,7 +206,8 @@ describe('deleting media for good: the remaining cases', () => {
 			},
 			stars: { removeTargets: vi.fn() },
 			links: { removeForAssets: vi.fn() },
-			queue: { enqueue: vi.fn() },
+			filesGo: { deletionsIn: () => ({ queue, rows: [] }), send: vi.fn() },
+			queue,
 			emailPictures: { keep: vi.fn() },
 			publicUrl: (key: string) => `https://cdn.example/${key}`,
 			record: vi.fn(),
@@ -242,13 +244,8 @@ describe('deleting media for good: the remaining cases', () => {
 		});
 		const noted = [expect.objectContaining({ key: 'email/med_m/thumb.jpg', assetId: 'med_m', goneBy: null })];
 		expect(d.emailPictures.keep).toHaveBeenCalledWith(noted);
-		// The worker notes them as well, should the request stop before it has.
-		expect(d.queue.enqueue).toHaveBeenCalledWith({
-			type: 'delete-media',
-			photos: [{ id: 'med_m', trashedAt: expect.any(String), keys: [], urls: [], emailPictures: noted }],
-			action: 'media.delete_forever',
-			by: null,
-		});
+		// The photo had no other file: nothing is asked of the worker.
+		expect(d.queue.enqueue).not.toHaveBeenCalled();
 		expect(d.files.trashedIn).not.toHaveBeenCalled();
 		// A script has no place for them.
 		const script = deps([mailed], { emailPictures: undefined });

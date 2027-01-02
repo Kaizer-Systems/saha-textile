@@ -1,7 +1,6 @@
 import type { MediaAsset, MediaFolder } from '@saha-textile/contracts';
 
-import type { CdnPurgePort } from '../ports/cdn-purge.port';
-import type { DeletedMedia, MediaJob, MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { DeletedMedia, FilesThatGo, MediaJob, MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type {
 	MediaBrowseRepository,
 	MediaFavouriteRepository,
@@ -11,8 +10,7 @@ import type {
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import { type OneStepDeps, inOneStep } from '../ports/one-step';
-import type { StoragePort } from '../ports/storage.port';
-import { FILES_WAIT_MS } from './delete-files';
+import { type DeleteFilesDeps, FILES_WAIT_MS, deleteFiles } from './delete-files';
 import { TRASH_DAYS } from './library';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
@@ -21,10 +19,10 @@ import { isEmailPictureKey } from './storage-keys';
 export interface DeleteForeverDeps extends OneStepDeps {
 	folders: MediaFolderRepository;
 	files: MediaBrowseRepository;
-	assets: MediaAssetRepository;
+	assets: Pick<MediaAssetRepository, 'findManyByIds' | 'hardDeleteTrashed'>;
 	stars: MediaFavouriteRepository;
 	links: Pick<ShareLinkRepository, 'removeForAssets'>;
-	queue: MediaJobQueuePort;
+	filesGo: FilesThatGo;
 	/** A stored object's public address, so the CDN forgets it too. */
 	publicUrl: (key: string) => string;
 	/** Writes the audit line (Activity), in the step of what it tells. */
@@ -35,8 +33,15 @@ export interface DeleteForeverDeps extends OneStepDeps {
 	actor?: string | null;
 }
 
+/** A photo that stays in Trash because something uses it by now, and what does. */
+export interface KeptInTrash {
+	asset: MediaAsset;
+	usedOn: string[];
+}
+
 export type DeleteForeverResult =
-	{ ok: true; done: number; files: string[]; folders: string[] } | { ok: false; reason: 'not_in_trash' };
+	| { ok: true; done: number; files: string[]; folders: string[]; inUse: KeptInTrash[] }
+	| { ok: false; reason: 'not_in_trash' };
 
 /** Every stored object of one file: its original, its picture sizes and its video files. */
 export function storedKeys(asset: MediaAsset): string[] {
@@ -66,8 +71,8 @@ export function publicKeys(asset: MediaAsset): string[] {
 }
 
 /**
- * So many photos go with one job. A photo has 30 to 60 files, each with its key and address: about 10 KB. In one job,
- * 5,000 photos were 50 MB of the queue's memory.
+ * So many photos go in one step, and their files with one job. A photo has 30 to 60 files, each with its key and address:
+ * about 10 KB. In one job, 5,000 photos were 50 MB of the queue's memory.
  */
 export const DELETE_TOGETHER = 100;
 
@@ -75,20 +80,11 @@ function* inGroups(ids: readonly string[]): Generator<string[]> {
 	for (let at = 0; at < ids.length; at += DELETE_TOGETHER) yield ids.slice(at, at + DELETE_TOGETHER);
 }
 
-/**
- * The records of these photos go, as far as they still lie in Trash as they did, with what hangs on them: stars, share
- * links, and the email pictures noted for Clean up. Runs in its caller's step, which also writes the line of what
- * `removed` names. `gone` are the photos that have no record any more: one that somebody put back meanwhile isn't among
- * them, nor one put back and moved to Trash anew. The request and the worker may both do it: the second finds none to
- * remove and writes no line.
- */
+/** The records of these photos go, with what hangs on them: stars, share links, and the email pictures noted for Clean up. */
 async function removeRecords(
 	deps: Pick<DeleteForeverDeps, 'assets' | 'stars' | 'links' | 'emailPictures'>,
-	photos: readonly DeletedMedia[],
-): Promise<{ gone: DeletedMedia[]; removed: string[] }> {
-	const stored = await deps.assets.findManyByIds(photos.map((photo) => photo.id));
-	const since = new Map(stored.map((asset) => [asset.id, asset.trashedAt ?? null]));
-	const leaving = photos.filter((photo) => since.get(photo.id) === photo.trashedAt);
+	leaving: ReadonlyArray<Pick<DeletedMedia, 'id' | 'trashedAt' | 'emailPictures'>>,
+): Promise<string[]> {
 	const removed = leaving.map((photo) => photo.id);
 	if (removed.length) {
 		await deps.assets.hardDeleteTrashed(leaving);
@@ -96,17 +92,18 @@ async function removeRecords(
 		await deps.stars.removeTargets('file', removed);
 		await deps.links.removeForAssets(removed);
 	}
-	return { gone: photos.filter((photo) => !since.has(photo.id) || removed.includes(photo.id)), removed };
+	return removed;
 }
 
 /**
  * Deletes for good what is in Trash: chosen files, and chosen folders with everything inside them that is in Trash.
  * Anything chosen that is not in Trash refuses the whole request.
  *
- * A hundred photos at a time: first the queued job that deletes their files and clears them from the CDN, then, in one
- * step, their records and the line about them; the folders go with the last hundred. Stopped anywhere, a photo is either
- * still whole in Trash or its job is in the queue, and the worker does the rest (`finishDeletion`). Pressed twice, the
- * second finds what the first has left; the same hundred asked for twice is one job.
+ * A hundred photos at a time, each hundred in one step: their records, the line about them, and the names of their files,
+ * which the worker deletes after it (`deleteFiles`); the folders go with the last hundred. Stopped anywhere, a photo is
+ * either whole in Trash or gone with its files asked for. Pressed twice, the second finds what the first has left.
+ *
+ * A photo that something uses by now (a form that was open when it went to Trash) stays there, and so does its folder.
  */
 export async function deleteMediaForever(
 	deps: DeleteForeverDeps,
@@ -124,92 +121,122 @@ export async function deleteMediaForever(
 		}
 	}
 	const chosen = new Set(asked.keys());
-	const folderIds = await withThoseInside(deps, folders);
+	const folderIds = (await withThoseInside(deps, folders)).map((folder) => folder.id);
 	// Only what is itself in Trash: a file the website uses never goes there, so it never goes here.
 	const inside = folderIds.length ? await deps.files.trashedIn(folderIds) : [];
 	for (const file of inside) asked.set(file.id, file.trashedAt);
 
-	const by = deps.actor ?? null;
-	const result = { files: [] as string[], folders: [] as string[] };
-	// In the order of their ids: a second press makes the same hundreds. Folders without a file are a group of their own.
+	const result = { files: [] as string[], folders: [] as string[], inUse: [] as KeptInTrash[] };
+	/** Folders that stay because of a photo in them; known with the last hundred. */
+	let holding = new Set<string>();
+	// In the order of their ids. Folders without a file are a group of their own.
 	const groups = asked.size ? [...inGroups([...asked.keys()].sort())] : [[]];
 	for (const [at, ids] of groups.entries()) {
-		// Read when their turn has come: what has gone or was put back since stays out.
-		const photos = (await deps.assets.findManyByIds(ids))
-			.filter((asset) => asset.trashedAt === asked.get(asset.id))
-			.map((asset) => ({
-				id: asset.id,
-				trashedAt: asked.get(asset.id) as string,
-				keys: storedKeys(asset),
-				urls: publicKeys(asset).map(deps.publicUrl),
-				emailPictures: emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), by),
-			}));
-		if (photos.length) await deps.queue.enqueue({ type: 'delete-media', photos, action, by });
-		const done = await inOneStep(deps, async () => {
-			const { gone, removed } = await removeRecords(deps, photos);
+		const done = await inOneStep(deps, async (context) => {
+			const { queue, rows } = deps.filesGo.deletionsIn(context);
+			const stored = await deps.assets.findManyByIds(ids);
+			// What was put back since stays, also when it was moved to Trash anew.
+			const inTrash = stored.filter((asset) => asset.trashedAt === asked.get(asset.id));
+			const used = await deps.files.whereUsed(inTrash.map((asset) => asset.id));
+			const inUse = inTrash.flatMap((asset) => {
+				const usedOn = used.get(asset.id);
+				return usedOn ? [{ asset, usedOn }] : [];
+			});
+			const leaving = inTrash.filter((asset) => !used.has(asset.id));
+			const removed = await removeRecords(
+				deps,
+				leaving.map((asset) => ({
+					id: asset.id,
+					trashedAt: asked.get(asset.id) as string,
+					emailPictures: emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), deps.actor ?? null),
+				})),
+			);
+			const keys = leaving.flatMap(storedKeys);
+			if (keys.length)
+				await queue.enqueue({
+					type: 'delete-objects',
+					keys,
+					urls: leaving.flatMap(publicKeys).map(deps.publicUrl),
+				});
+			const gone = new Set(removed);
+			const files = ids.filter((id) => gone.has(id) || !stored.some((asset) => asset.id === id));
 			const left: string[] = [];
+			const stay = new Set<string>();
 			if (folderIds.length && at === groups.length - 1) {
-				// Read again: a folder somebody put back meanwhile stays.
+				// Read again: a folder somebody put back meanwhile stays, and so does one with a photo that stays.
 				const still = await deps.folders.findManyByIds(selection.folderIds);
-				left.push(
-					...(await withThoseInside(
-						deps,
-						still.filter((folder) => folder.trashedAt),
-					)),
+				const rest = await withThoseInside(
+					deps,
+					still.filter((folder) => folder.trashedAt),
 				);
+				const places = new Set([...result.inUse, ...inUse].map(({ asset }) => asset.folderId));
+				for (const folder of rest)
+					if (places.has(folder.id)) for (const id of [folder.id, ...folder.ancestors]) stay.add(id);
+				left.push(...rest.map((folder) => folder.id).filter((id) => !stay.has(id)));
 			}
 			if (left.length) {
 				await deps.folders.hardDelete(left);
 				await deps.stars.removeTargets('folder', left);
 			}
 			if (removed.length + left.length) await deps.record(action, { files: removed, folders: left });
-			return { files: gone.map((photo) => photo.id), folders: left };
+			return { rows, files, inUse, folders: left, stay };
 		});
+		await deps.filesGo.send(done.rows);
 		result.files.push(...done.files);
 		result.folders.push(...done.folders);
+		result.inUse.push(...done.inUse);
+		holding = done.stay;
 	}
-	return { ok: true, done: folders.length + result.files.filter((id) => chosen.has(id)).length, ...result };
+	const foldersDone = folders.filter((folder) => !holding.has(folder.id)).length;
+	return { ok: true, done: foldersDone + result.files.filter((id) => chosen.has(id)).length, ...result };
 }
 
-/** The ids of these folders and of every folder inside them. */
+/** These folders and every folder inside them, each once. */
 async function withThoseInside(
 	deps: Pick<DeleteForeverDeps, 'folders'>,
 	folders: readonly MediaFolder[],
-): Promise<string[]> {
-	const found = new Set<string>();
-	for (const folder of folders) for (const row of await deps.folders.listSubtree(folder.id)) found.add(row.id);
-	return [...found];
+): Promise<MediaFolder[]> {
+	const found = new Map<string, MediaFolder>();
+	for (const folder of folders) for (const row of await deps.folders.listSubtree(folder.id)) found.set(row.id, row);
+	return [...found.values()];
 }
 
-/** What the worker needs for the queued half of deleting for good. */
+/** What the worker needs to finish a `delete-media` job. */
 export interface FinishDeletionDeps
-	extends OneStepDeps, Pick<DeleteForeverDeps, 'assets' | 'stars' | 'links' | 'emailPictures'> {
-	storage: Pick<StoragePort, 'deleteMany'>;
-	cdn: CdnPurgePort;
+	extends OneStepDeps, Omit<DeleteFilesDeps, 'assets' | 'emailPictures'>, Pick<DeleteForeverDeps, 'stars' | 'links'> {
+	assets: DeleteFilesDeps['assets'] & DeleteForeverDeps['assets'];
+	emailPictures: DeleteFilesDeps['emailPictures'] & Pick<EmailPictureRepository, 'keep'>;
 	/** Writes the line for who asked (null: the nightly Trash purge), in the step of what it tells. */
 	record: (action: string, metadata: Record<string, unknown>, by: string | null) => Promise<unknown>;
 }
 
 /**
- * The queued half: the records that a stopped request left behind, with their line, in one step; then the files of every
- * photo that has no record any more, and their addresses at the CDN. Files already gone are no fault, so a job tried
- * again ends well.
+ * A `delete-media` job that an earlier version left in the queue (nothing asks for one any more): the records its request
+ * had not removed yet go, with their line, in one step; then the files of every photo that has no record any more, as far
+ * as nothing names them (`deleteFiles`). A photo put back meanwhile, or used by now, keeps all. Files already gone are no
+ * fault, so a job tried again ends well.
  */
 export async function finishDeletion(
 	deps: FinishDeletionDeps,
 	job: Extract<MediaJob, { type: 'delete-media' }>,
 ): Promise<{ photos: number; files: number }> {
 	const photos = await inOneStep(deps, async () => {
-		const { gone, removed } = await removeRecords(deps, job.photos);
+		const stored = await deps.assets.findManyByIds(job.photos.map((photo) => photo.id));
+		const since = new Map(stored.map((asset) => [asset.id, asset.trashedAt ?? null]));
+		const inTrash = job.photos.filter((photo) => since.get(photo.id) === photo.trashedAt);
+		const used = await deps.assets.whereUsed(inTrash.map((photo) => photo.id));
+		const removed = await removeRecords(
+			deps,
+			inTrash.filter((photo) => !used.has(photo.id)),
+		);
 		if (removed.length)
 			await deps.record(job.action ?? 'media.delete_forever', { files: removed, folders: [] }, job.by ?? null);
-		return gone;
+		return job.photos.filter((photo) => !since.has(photo.id) || removed.includes(photo.id));
 	});
 	const keys = photos.flatMap((photo) => photo.keys);
 	const urls = photos.flatMap((photo) => photo.urls);
-	if (keys.length) await deps.storage.deleteMany(keys);
-	if (urls.length) await deps.cdn.purgeUrls(urls);
-	return { photos: photos.length, files: keys.length };
+	const { deleted } = await deleteFiles(deps, { type: 'delete-objects', keys, urls });
+	return { photos: photos.length, files: deleted };
 }
 
 /** How many Trash items one nightly run removes; the rest wait for the next night. */

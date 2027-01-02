@@ -283,8 +283,11 @@ export class ClaimsService {
 			write.payBack !== 'salary';
 		if (claim.status !== 'waiting' && !payNow)
 			throw new ConflictException(accountsRefusal('expense_claim_decided'));
-		if (claim.staffUserId === access.userId && !access.superAdmin)
+		// Two people stand behind every claim but an Administrator's: whoever spent or entered it, and whoever decides.
+		if (!access.superAdmin && claim.staffUserId === access.userId)
 			throw new ForbiddenException(accountsRefusal('claim_own_approval'));
+		if (!access.superAdmin && claim.createdBy === access.userId)
+			throw new ForbiddenException(accountsRefusal('claim_filed_approval'));
 		const at = now.toISOString();
 		const base = { ...claim, decidedAt: at, decidedBy: access.userId };
 		if (write.decision === 'reject') {
@@ -443,7 +446,7 @@ export class ClaimsService {
 	/** The run's salaries left the bank: the claims it took are paid back, by the same payment. */
 	async paidByRun(
 		run: Pick<PayrollRun, 'id' | 'month' | 'rows'>,
-		paymentVoucherId: string,
+		paymentVoucherId: string | null,
 		at: string,
 		context: TransactionContext,
 	): Promise<void> {

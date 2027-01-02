@@ -110,7 +110,6 @@ function build(penalties: unknown = null, people = PEOPLE) {
 		attendance,
 		employees as never,
 		days as never,
-		months as never,
 		locations as never,
 		null,
 		null,

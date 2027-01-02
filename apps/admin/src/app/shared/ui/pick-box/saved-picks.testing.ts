@@ -238,7 +238,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 	await settle();
 	if (options.tab) {
 		const link = [...el.querySelectorAll<HTMLElement>('a[ngbnavlink], a.nav-link')].find((one) =>
-			(one.textContent ?? '').includes(options.tab as string),
+			one.textContent.includes(options.tab as string),
 		);
 		link?.click();
 		await settle();
@@ -254,7 +254,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 		return { box: node.componentInstance as Select2, host: node.nativeElement as HTMLElement };
 	};
 	const chips = () => [...picker().host.querySelectorAll<HTMLElement>('.select2-selection__choice')];
-	const nameOn = (chip: HTMLElement) => (chip.textContent ?? '').replace(/[×\s]+/g, ' ').trim();
+	const nameOn = (chip: HTMLElement) => chip.textContent.replace(/[×\s]+/g, ' ').trim();
 	return {
 		page: fixture.componentInstance,
 		el,
@@ -272,11 +272,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 				throw new Error(
 					`${id} is not in the list: ${(box.data() as Select2Option[]).map((one) => one.value).join(', ')}`,
 				);
-			try {
-				box.select(row);
-			} catch (error) {
-				threw(error);
-			}
+			box.select(row);
 			await settle();
 		},
 		/** A press on a chip's cross. */
@@ -295,7 +291,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 				value: null,
 				search: text,
 				data: [],
-				filteredItemsCount: () => undefined,
+				filteredItemsCount: vi.fn(),
 			} as never);
 			await settle();
 		},

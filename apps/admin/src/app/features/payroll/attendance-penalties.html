@@ -31,7 +31,7 @@
 				<td>{{ takes(f.action) }}</td>
 				<td>{{ line.correction ? status(line.correction) : '—' }}</td>
 				<td class="text-end text-nowrap">
-					@if (mayCorrect() && f.action.kind !== 'warning' && !line.correction) {
+					@if (mayCorrect(line.person) && f.action.kind !== 'warning' && !line.correction) {
 					<button
 						type="button"
 						class="btn btn-sm btn-outline"
@@ -67,7 +67,7 @@
 					{{ (line.person.setName ? 'pnc_none' : 'pnc_no_rules') | transloco }}
 				</td>
 				<td class="text-end">
-					@if (mayAdd()) {
+					@if (mayAdd(line.person)) {
 					<button
 						type="button"
 						class="btn btn-sm btn-outline"
@@ -166,7 +166,7 @@
 				(ngModelChange)="setForm({ reason: $event })"
 			/>
 		</div>
-		@if (!mayEdit()) {
+		@if (!atOnce(f.person)) {
 		<div class="alert alert-warning mb-0">{{ 'pnc_will_ask' | transloco }}</div>
 		}
 	</div>
@@ -185,7 +185,7 @@
 			[disabled]="busy() || f.reason.trim().length < 3"
 			(click)="save()"
 		>
-			{{ (mayEdit() ? 'save' : 'pnc_ask') | transloco }}
+			{{ (atOnce(f.person) ? 'save' : 'pnc_ask') | transloco }}
 		</button>
 	</div>
 	}

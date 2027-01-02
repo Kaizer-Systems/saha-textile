@@ -59,6 +59,9 @@ export interface BiometricPerson {
 	name: string;
 	machineId: string;
 	shift: Shift;
+	/** Their first and last day here (null: still here): a number may pass to somebody else after them. */
+	joinedOn: string;
+	leftOn: string | null;
 }
 
 /** A day to mark from the machine. */
@@ -75,7 +78,7 @@ export function biometricPlan(input: {
 	rows: readonly PunchRow[];
 	month: string;
 	people: readonly BiometricPerson[];
-	/** Days already saved, `<employeeId>_<day>`: whether each came from the machine. */
+	/** Days somebody marked already, `<employeeId>_<day>`: whether each came from the machine. */
 	saved: ReadonlyMap<string, { biometric: boolean }>;
 	replaceHand: boolean;
 }): {
@@ -86,20 +89,20 @@ export function biometricPlan(input: {
 } {
 	type Row = BiometricPreview['people'][number];
 	const rows: Row[] = [];
-	const byId = new Map(
-		input.people.map((person) => {
-			const row: Row = {
-				employeeId: person.employeeId,
-				name: person.name,
-				machineId: person.machineId,
-				days: 0,
-				late: 0,
-				problems: [],
-			};
-			rows.push(row);
-			return [person.machineId.trim(), { person, row }] as const;
-		}),
-	);
+	const numbered = new Map<string, { person: BiometricPerson; row: Row }[]>();
+	for (const person of input.people) {
+		const row: Row = {
+			employeeId: person.employeeId,
+			name: person.name,
+			machineId: person.machineId,
+			days: 0,
+			late: 0,
+			problems: [],
+		};
+		rows.push(row);
+		const number = person.machineId.trim();
+		numbered.set(number, [...(numbered.get(number) ?? []), { person, row }]);
+	}
 	const unknown = new Map<string, number>();
 	let outsideMonth = 0;
 	// A person's day once: the earliest in and the latest out of its rows.
@@ -114,7 +117,10 @@ export function biometricPlan(input: {
 			outsideMonth += 1;
 			continue;
 		}
-		const known = byId.get(punch.machineId.trim());
+		// Whose number it was that day: nobody's, before they joined and after their last day.
+		const known = numbered
+			.get(punch.machineId.trim())
+			?.find(({ person }) => person.joinedOn <= punch.day && (!person.leftOn || person.leftOn >= punch.day));
 		if (!known) {
 			unknown.set(punch.machineId, (unknown.get(punch.machineId) ?? 0) + 1);
 			continue;

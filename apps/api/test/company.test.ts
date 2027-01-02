@@ -8,7 +8,7 @@ import {
 	type GstRegistration,
 } from '@saha-textile/contracts';
 import type { CompanyRepository, ShopDetailsRepository } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyModule } from '../src/company/company.module';
 import { CompanyService } from '../src/company/company.service';

@@ -25,8 +25,9 @@ class MemoryBooks {
 	async chart(): Promise<ChartOfAccounts> {
 		return { groups: this.groups, ledgers: this.ledgers };
 	}
-	chartIn() {
-		return this.chart();
+	/** As the step read it then: what it adds after that doesn't show in it. */
+	async chartIn(): Promise<ChartOfAccounts> {
+		return { groups: [...this.groups], ledgers: [...this.ledgers] };
 	}
 	async seedChart(chart: ChartOfAccounts) {
 		if (this.groups.length) return false;

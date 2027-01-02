@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, type Observable, Subject, defer, map, of, throwError } from 'rxjs';
+import { NEVER, type Observable, ReplaySubject, Subject, defer, map, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -304,7 +304,8 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 				[atOne, 'save', [0, 1]],
 			] as const) {
 				const places = new Subject<LocationChip>();
-				const startRead = new Subject<BooksStartState>();
+				// Kept for the save, which reads the page again.
+				const startRead = new ReplaySubject<BooksStartState>(1);
 				const { fixture, page, gateway } = setup(owned, rights, { places, startRead });
 				expect(await watched(fixture, () => startRead.next(started))).toEqual([null]);
 				expect(await watched(fixture, () => places.next(answer))).toEqual([null, says]);

@@ -20,6 +20,7 @@ import {
 	type CashBox,
 	type ChartOfAccounts,
 	type ChartTemplateContent,
+	type CompanyProfile,
 	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,

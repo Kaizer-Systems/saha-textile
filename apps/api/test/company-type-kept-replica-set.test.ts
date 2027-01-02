@@ -257,12 +257,10 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		);
 		await ledger().setUpBooks(OWNER_ID);
 		expect(read.calls()).toBeGreaterThan(1);
+		// The partnership's own, and nothing of the chart that was read first: that ledger is a proprietor's.
 		const held = await ledgers();
-		expect([await kind(), held.includes('Interest on capital'), held.includes('Rina Das capital')]).toEqual([
-			'partnership',
-			true,
-			true,
-		]);
+		const ofEach = ["Interest on partners' capital", 'Rina Das capital', 'Interest on capital'];
+		expect([await kind(), ofEach.map((name) => held.includes(name))]).toEqual(['partnership', [true, true, false]]);
 		expect(await refusal(saveAs('proprietorship'))).toBe(LOCKED);
 	});
 

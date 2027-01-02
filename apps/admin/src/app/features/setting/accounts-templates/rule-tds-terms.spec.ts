@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { starterTemplates } from '@saha-textile/core-domain';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import { speak } from '@core/accounts/cash-short.testing';
 import { PLAIN_TERMS } from './rule-columns';
 import { RuleTdsTerms } from './rule-tds-terms';
 
-import type { TaxRuleEntry, TdsTerms } from '@saha-textile/contracts';
+import type { TaxRuleEntry, TaxRuleSetContent, TdsTerms } from '@saha-textile/contracts';
 
 /** SA-05: a TDS entry's terms in the builder, each choice kept in the entry's own data. */
 
@@ -34,11 +35,35 @@ const entry = (key: string, tds?: Partial<TdsTerms>, over: Partial<TaxRuleEntry>
 });
 const BUSINESS = 'tds_deductor_turnover_business';
 const PROFESSION = 'tds_deductor_turnover_profession';
+const BUYER = 'tds_194q_buyer_turnover';
+const SELLER = 'tcs_206c1h_seller_turnover';
+const PAIR = [BUSINESS, PROFESSION];
+/** The turnover limits as RS-LIMITS holds them under both Acts; the seller's ended on 31 March 2025. */
+const ACT_1961 = { from: '2020-04-01', to: '2026-03-31' };
 const LIMITS = [
-	entry(BUSINESS, undefined, { code: 'business' }),
-	entry(BUSINESS, undefined, { code: 'business', from: '2027-04-01' }),
-	entry(PROFESSION, undefined, { code: 'profession' }),
+	entry(BUSINESS, undefined, { code: 'business', name: 'Deductor’s business turnover above', ...ACT_1961 }),
+	entry(BUSINESS, undefined, { code: 'business', name: 'Deductor’s business turnover above' }),
+	entry(PROFESSION, undefined, { code: 'profession', name: 'Deductor’s gross receipts above', ...ACT_1961 }),
+	entry(PROFESSION, undefined, { code: 'profession', name: 'Deductor’s gross receipts above' }),
+	entry(BUYER, undefined, { code: 'business', name: 'Buyer’s business turnover above', ...ACT_1961 }),
+	entry(BUYER, undefined, { code: 'business', name: 'Buyer’s business turnover above' }),
+	entry(SELLER, undefined, {
+		code: 'business',
+		name: 'Seller’s business turnover above',
+		from: '2020-10-01',
+		to: '2025-03-31',
+	}),
 	entry('einvoice_turnover', undefined, { code: '' }),
+];
+const above = (limits: string[]) => ({ test: 'prev_year_turnover_above' as const, limits });
+/** The set's other sections, as RS-TDS has them: most name the deductor's pair, goods its buyer's limit, 206C(1H) its seller's. */
+const SECTIONS = [
+	entry('goods', { test: above([BUYER]) }),
+	entry('contractor', { test: above(PAIR) }),
+	entry('rent', { test: above([PROFESSION, BUSINESS]) }),
+	entry('sale_of_goods', { test: above([SELLER]) }, { from: '2020-10-01', to: '2025-03-31' }),
+	entry('salary', { effect: 'salary' }),
+	entry('older_section'),
 ];
 
 /** What the statements are called, as RS-TDS-FORMS keeps it: two of them, under both Acts. */
@@ -86,6 +111,7 @@ async function open(
 		changes.push(change);
 		now = { ...now, ...change };
 		fixture.componentRef.setInput('entry', now);
+		fixture.componentRef.setInput('entries', [now, ...others]);
 	});
 	const settle = async () => {
 		for (let i = 0; i < 3; i += 1) {
@@ -130,26 +156,113 @@ describe('who deducts', () => {
 });
 
 describe('when they deduct', () => {
-	it('above last year’s turnover: every limit first, then the one picked', async () => {
-		const { pick, options, tds, at } = await open(entry('fees', { deductors: ['individual_huf'] }));
+	const DEDUCTOR = 'Deductor’s business turnover above · Profession turnover';
+	const ALONE = ['Deductor’s business turnover above', 'Profession turnover', 'Buyer’s business turnover above'];
+
+	it('above last year’s turnover: starts with what most sections name, each limit told apart', async () => {
+		const { pick, options, tds, at } = await open(entry('fees', { deductors: ['individual_huf'] }), SECTIONS);
 		expect(at('rs_turnover_limits')).toBeNull();
 		await pick('rs_test', 'prev_year_turnover_above');
-		expect(tds()?.test).toEqual({ test: 'prev_year_turnover_above', limits: [BUSINESS, PROFESSION] });
-		expect(options('rs_turnover_limits')).toEqual([
-			'Business turnover · Profession turnover',
-			'Business turnover',
-			'Profession turnover',
+		expect(tds()?.test).toEqual(above(PAIR));
+		// The pair, the buyer's limit, then each alone; never the seller's, which ended before this entry began.
+		expect(options('rs_turnover_limits')).toEqual([DEDUCTOR, ALONE[2], ALONE[0], ALONE[1]]);
+		expect([...at('rs_limits_named').children].map((name) => name.textContent)).toEqual([
+			'Deductor’s business turnover above',
+			'Deductor’s gross receipts above',
 		]);
 		await pick('rs_turnover_limits', PROFESSION);
-		expect(tds()?.test).toEqual({ test: 'prev_year_turnover_above', limits: [PROFESSION] });
+		expect(tds()?.test).toEqual(above([PROFESSION]));
 		await pick('rs_test', 'always');
 		expect(tds()?.test).toEqual({ test: 'always' });
 	});
 
+	it('offers the seller’s limit, and what its section names, to an entry from its years', async () => {
+		const { options, pick, tds } = await open(entry('fees', { test: above(PAIR) }, ACT_1961), SECTIONS);
+		expect(options('rs_turnover_limits')).toEqual([
+			DEDUCTOR,
+			ALONE[2],
+			'Seller’s business turnover above',
+			ALONE[0],
+			ALONE[1],
+		]);
+		await pick('rs_turnover_limits', SELLER);
+		expect(tds()?.test).toEqual(above([SELLER]));
+	});
+
+	it('takes in a limit added later with the same code, alone and by its own name', async () => {
+		const later = entry('tds_new_turnover', undefined, {
+			code: 'business',
+			name: 'A new section’s turnover above',
+		});
+		const { options, pick, tds } = await open(entry('fees'), SECTIONS, [...LIMITS, later]);
+		await pick('rs_test', 'prev_year_turnover_above');
+		expect(tds()?.test).toEqual(above(PAIR));
+		expect(options('rs_turnover_limits')).toEqual([DEDUCTOR, ALONE[2], ALONE[0], ALONE[1], later.name]);
+	});
+
+	it('starts with nothing chosen where no section names a limit, and calls a limit by its turnover when it is the only one', async () => {
+		const only = LIMITS.filter((row) => PAIR.includes(row.key));
+		const { options, pick, tds, at } = await open(entry('fees'), [entry('contractor')], only);
+		await pick('rs_test', 'prev_year_turnover_above');
+		// The API refuses to save this, in words: an entry needs its limit.
+		expect(tds()?.test).toEqual(above([]));
+		expect(at<HTMLSelectElement>('rs_turnover_limits').value).toBe('');
+		expect(options('rs_turnover_limits')).toEqual(['—', 'Business turnover', 'Profession turnover']);
+		await pick('rs_turnover_limits', BUSINESS);
+		expect(tds()?.test).toEqual(above([BUSINESS]));
+		expect(options('rs_turnover_limits')).toEqual(['Business turnover', 'Profession turnover']);
+	});
+
+	it('keeps an entry’s own choice when no section names it, last and by whole names', async () => {
+		const all = [BUSINESS, PROFESSION, BUYER, SELLER];
+		const { options, at, changes } = await open(entry('fees', { test: above(all) }), SECTIONS);
+		const box = at<HTMLSelectElement>('rs_turnover_limits');
+		expect(options('rs_turnover_limits')).toEqual([
+			DEDUCTOR,
+			ALONE[2],
+			ALONE[0],
+			ALONE[1],
+			`Seller’s business turnover above · ${ALONE[2]} · ${DEDUCTOR}`,
+		]);
+		expect(box.selectedIndex).toBe(4);
+		expect(at('rs_limits_named').querySelectorAll('small')).toHaveLength(4);
+		expect(changes).toEqual([]);
+	});
+
+	it('reads the shipped rules: repairs of 2026 are tested against the deductor’s two limits, each named whole', async () => {
+		const newest = (code: string) =>
+			starterTemplates('2026-04-01T00:00:00.000Z')
+				.find((each) => each.code === code)
+				?.versions.at(-1)?.content;
+		const [sections, limits] = [newest('RS-TDS'), newest('RS-LIMITS')] as TaxRuleSetContent[];
+		const rows = sections?.entries ?? [];
+		const own = rows.find(
+			(row) =>
+				row.key === 'contractor_other_payment' && !row.to && row.tds?.deductors?.includes('individual_huf'),
+		) as TaxRuleEntry;
+		const plain = { ...own, tds: { ...(own.tds as TdsTerms), test: { test: 'always' as const } } };
+		const { options, pick, tds, at } = await open(
+			plain,
+			rows.filter((row) => row !== own),
+			limits?.entries,
+		);
+		await pick('rs_test', 'prev_year_turnover_above');
+		expect(tds()?.test).toEqual(own.tds?.test);
+		const deductor = 'TDS by an individual or HUF: business turnover in the preceding year above';
+		const buyer = 'TDS on purchase of goods: buyer’s business turnover in the preceding year above';
+		expect(options('rs_turnover_limits')).toEqual([
+			`${deductor} · Profession turnover`,
+			buyer,
+			deductor,
+			'Profession turnover',
+		]);
+		expect(at('rs_limits_named').querySelectorAll('small')).toHaveLength(2);
+	});
+
 	it('keeps a limit the newest limits no longer hold, by its key', async () => {
-		const test = { test: 'prev_year_turnover_above', limits: ['older_limit'] } as const;
-		const { options } = await open(entry('fees', { test: { ...test, limits: ['older_limit'] } }), [], null);
+		const { options, at } = await open(entry('fees', { test: above(['older_limit']) }), [], null);
 		expect(options('rs_turnover_limits')).toEqual(['older_limit']);
+		expect(at('rs_limits_named').textContent?.trim()).toBe('older_limit');
 		expect(options('rs_test')).toEqual(['Always', 'Only above last year’s turnover limits']);
 	});
 

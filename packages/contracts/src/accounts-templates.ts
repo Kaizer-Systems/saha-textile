@@ -70,7 +70,10 @@ export type DeductorClass = z.infer<typeof DeductorClass>;
  */
 export const DeductorTest = z.discriminatedUnion('test', [
 	z.object({ test: z.literal('always') }),
-	z.object({ test: z.literal('prev_year_turnover_above'), limits: z.array(Key).min(1).max(4) }),
+	z.object({
+		test: z.literal('prev_year_turnover_above'),
+		limits: z.array(Key).min(1, 'template_entry_limit').max(4),
+	}),
 	z.object({ test: z.literal('not_liable_under'), keys: z.array(Key).min(1).max(30) }),
 ]);
 export type DeductorTest = z.infer<typeof DeductorTest>;

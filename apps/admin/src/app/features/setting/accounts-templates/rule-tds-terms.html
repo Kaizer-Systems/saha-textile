@@ -54,6 +54,14 @@
 			}
 		</select>
 	</div>
+	<div
+		class="col-md-6 align-self-end"
+		id="rs_limits_named"
+	>
+		@for (name of limitNames(); track $index) {
+		<small class="text-muted d-block">{{ name }}</small>
+		}
+	</div>
 	} @if (t.test.test === 'not_liable_under') {
 	<div
 		class="col-12"

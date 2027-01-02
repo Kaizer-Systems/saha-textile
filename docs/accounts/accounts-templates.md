@@ -112,11 +112,18 @@ review tag. Between them, by what the set lists (`rule-columns.ts` in the admin)
 
 A list the page does not know shows the name, the days and the source.
 
-The box of a selected TDS entry also has its terms: who deducts, when they deduct (always, only above the preceding year's
-turnover limits, or only when not liable under the sections it names), the turnover limits read from the newest
-`RS-LIMITS`, the statement as `RS-TDS-FORMS` calls it for the entry's days, whether it needs a TAN, when it is deducted, the rate without a PAN, whether only the part
-above the limit is taxed, and the day it is tested on. Every class ticked is kept as "every class" (`null`), and the last
-one stays ticked.
+The box of a selected TDS entry also has its terms: who deducts, when they deduct (always, only above the preceding
+year's turnover limits, or only when not liable under the sections it names), the turnover limits, the statement as
+`RS-TDS-FORMS` calls it for the entry's days, whether it needs a TAN, when it is deducted, the rate without a PAN,
+whether only the part above the limit is taxed, and the day it is tested on. Every class ticked is kept as "every class"
+(`null`), and the last one stays ticked.
+
+The turnover limits are those of the newest `RS-LIMITS` in force at some time while the entry is. The box offers each
+combination that other entries of the set name, the one most of them name first, then each limit alone. An entry's own
+choice stays, last, when it is another. Choosing the test starts with the first combination. Where no entry names one,
+nothing is chosen, and the API refuses the draft until a limit is (`template_entry_limit`). All limits together are never
+offered: the duty is owed when any named limit is crossed, so another section's limit would change who deducts. Two limits
+that measure the same turnover are shown by their own names, and the chosen ones are written out beside the box.
 
 Three lists have fields of their own in the box (`rule-value-fields.ts`), in place of the limit:
 

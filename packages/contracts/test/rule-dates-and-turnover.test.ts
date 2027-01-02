@@ -11,6 +11,7 @@ import {
 	RuleImpactAnswer,
 	TaxRuleEntry,
 	TaxRuleSetContent,
+	TemplateDraftWrite,
 	TemplatePublished,
 	TurnoverStatus,
 	YearTurnover,
@@ -54,10 +55,19 @@ describe('rule entries (F-01, MC-01)', () => {
 		expect(TaxRuleEntry.parse({ ...base, tds: { test: other, form: '26QC', tanNeeded: false } }).tds?.form).toBe(
 			'26QC',
 		);
-		expect(
-			TaxRuleEntry.safeParse({ ...base, tds: { test: { test: 'prev_year_turnover_above', limits: [] } } })
-				.success,
-		).toBe(false);
+		// A turnover test with no limit named is refused in the words of the rule editor: an entry needs its limit.
+		const noLimit = { test: { test: 'prev_year_turnover_above', limits: [] } };
+		const content = { kind: 'taxRules', list: 'tds', entries: [{ ...base, tds: noLimit }] };
+		const draft = {
+			content,
+			validFrom: '2027-01-02',
+			source: '',
+			notes: '',
+			expectedUpdatedAt: '2027-01-02T00:00:00.000Z',
+		};
+		expect(TemplateDraftWrite.safeParse(draft).error?.issues.map((issue) => issue.message)).toEqual([
+			'template_entry_limit',
+		]);
 		expect(TaxRuleEntry.safeParse({ ...base, tds: { deductors: ['trust'] } }).success).toBe(false);
 	});
 

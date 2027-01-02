@@ -20,6 +20,7 @@ import {
 	type IfscLookup,
 	type JournalVoucher,
 	type Location,
+	type LocationBanksWrite,
 	type MoneyLanding,
 } from '@saha-textile/contracts';
 import {
@@ -46,6 +47,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { maturesFacts } from '../date-rules/records-books';
+import { changedFields } from '../infra/settings-log';
 import {
 	BANK_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
@@ -56,6 +58,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { seenRows } from '../locations/location-reach.guard';
@@ -96,6 +99,7 @@ export class BanksService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		private readonly ledger: LedgerService,
 		@Inject(BANK_STATEMENT_REPOSITORY) private readonly statements: Pick<BankStatementRepository, 'summary'>,
+		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** Brief 26 B8: claims still to be paid from an account keep it from being switched off. */
 		@Optional()
 		@Inject(CASH_REPOSITORY)
@@ -342,39 +346,52 @@ export class BanksService {
 		});
 	}
 
-	/** B7: the location form's "Bank accounts": exactly these accounts are used at the location, the rest are not. */
+	/**
+	 * B7: the location form's "Bank accounts": the accounts ticked are used at the location, those unticked no longer.
+	 * Only the ticks the person changed are sent, and the accounts are read in the step, so an account somebody else
+	 * added to the location or took off it meanwhile stays as they left it. Each account turned has its line in the edit
+	 * log, in the same step.
+	 */
 	async linkLocation(
 		locationId: string,
-		bankIds: readonly string[],
+		{ ticked, unticked }: LocationBanksWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<BankAccount[]> {
 		if (!(await this.locations.list()).some((l) => l.id === locationId)) throw refuse('location_unknown');
-		const accounts = await this.repo.list();
-		const wanted = new Set(bankIds);
-		if ([...wanted].some((id) => !accounts.some((a) => a.id === id))) throw refuse('bank_account_not_found');
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
+			const accounts = await this.repo.list(context);
+			if ([...ticked, ...unticked].some((id) => !accounts.some((a) => a.id === id)))
+				throw refuse('bank_account_not_found');
 			const saved: BankAccount[] = [];
 			for (const account of accounts) {
 				const has = account.locationIds.includes(locationId);
-				if (has === wanted.has(account.id)) continue;
+				if (!(has ? unticked : ticked).includes(account.id)) continue;
 				const locationIds = has
 					? account.locationIds.filter((id) => id !== locationId)
 					: [...account.locationIds, locationId];
-				saved.push(
-					await this.repo.save(
-						{
-							...account,
-							locationIds,
-							locationId: booksLocation({ locationId: account.locationId, locationIds }),
-							updatedAt: now.toISOString(),
-							updatedBy: by,
-						},
-						account.version,
-						context,
-					),
+				const turned = await this.repo.save(
+					{
+						...account,
+						locationIds,
+						locationId: booksLocation({ locationId: account.locationId, locationIds }),
+						updatedAt: now.toISOString(),
+						updatedBy: by,
+					},
+					account.version,
+					context,
 				);
+				await this.log.append(
+					by,
+					'bank.account.locations',
+					'bankAccount',
+					account.id,
+					changedFields(account, turned),
+					{ name: account.shortName, locationId },
+					context,
+				);
+				saved.push(turned);
 			}
 			return saved;
 		});

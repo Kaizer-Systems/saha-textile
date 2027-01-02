@@ -85,7 +85,7 @@ export class GstOpeningService {
 		};
 	}
 
-	/** Records it, over the registration as read; the same figures sent twice leave one record. */
+	/** Records it with its log line, over the record the pop-up was filled from and the registration as read. */
 	async record(
 		write: GstOpeningWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -94,6 +94,8 @@ export class GstOpeningService {
 		const registration = await this.registration(write.gstRegistrationId);
 		if ((await this.approved(registration.id)).length)
 			throw new BadRequestException(accountsRefusal('gst_opening_used'));
+		if ((registration.openingCredit?.at ?? null) !== write.expectedUpdatedAt)
+			throw new ConflictException(accountsRefusal('gst_opening_changed'));
 		if (write.basis === 'last_return' && write.lastPeriod)
 			await checkDay(this.dates, 'gstOpening.lastPeriod', write.lastPeriod, principal, {
 				now,

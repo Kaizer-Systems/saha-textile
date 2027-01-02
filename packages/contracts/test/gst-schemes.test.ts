@@ -54,7 +54,7 @@ describe('returns filed and what they lock', () => {
 
 	it('keeps a filing for its month alone unless it covers more, up to twelve', () => {
 		const alone = GstReturnFiling.parse(filing);
-		expect(alone).toMatchObject({ arn: 'AA191226123456X', acknowledgement: null, by: null, months: [] });
+		expect(alone).toMatchObject({ arn: 'aa191226 123456x', acknowledgement: null, by: null, months: [] });
 		expect(filingMonths(alone)).toEqual(['2026-12']);
 		const quarter = GstReturnFiling.parse({ ...filing, months: ['2026-10', '2026-11', '2026-12'] });
 		expect(filingMonths(quarter)).toEqual(['2026-10', '2026-11', '2026-12']);
@@ -71,6 +71,14 @@ describe('returns filed and what they lock', () => {
 		const { gstin: _gstin, at: _at, ...write } = filing;
 		expect(GstReturnFilingWrite.parse({ ...write, months: ['2026-10'] })).not.toHaveProperty('months');
 		expect(GstReturnFilingWrite.parse({ ...write, returnType: 'GSTR-6' }).returnType).toBe('GSTR-6');
+	});
+
+	it('asks an ARN’s shape where it is typed, and reads a kept one as it is (SA-28)', () => {
+		const { gstin: _gstin, at: _at, ...write } = filing;
+		expect(GstReturnFilingWrite.parse(write).arn).toBe('AA191226123456X');
+		const wrong = GstReturnFilingWrite.safeParse({ ...write, arn: 'on paper' });
+		expect(wrong.error?.issues[0]).toMatchObject({ path: ['arn'], message: 'arn_shape' });
+		expect(GstReturnFiling.parse({ ...filing, arn: 'on paper' }).arn).toBe('on paper');
 	});
 });
 

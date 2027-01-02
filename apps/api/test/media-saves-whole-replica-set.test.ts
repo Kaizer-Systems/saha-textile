@@ -453,7 +453,13 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					derivatives: [picture('med_1', 'logo_keep_shape.as_is', 'logo')],
 				}),
 			async () =>
-				brand.save(BrandSettings.parse({ ...(await brand.settingsValue()), logoAssetId: 'med_1' }), ACTOR),
+				brand.save(
+					{
+						...BrandSettings.parse({ ...(await brand.settingsValue()), logoAssetId: 'med_1' }),
+						expectedUpdatedAt: (await brand.adminView()).updatedAt,
+					},
+					ACTOR,
+				),
 		],
 	];
 

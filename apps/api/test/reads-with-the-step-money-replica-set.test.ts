@@ -127,6 +127,7 @@ describe.skipIf(!canRun())('a money step reads what it judges by with itself', {
 					],
 					denominations: settings.denominations,
 					rules: settings.rules,
+					expectedUpdatedAt: settings.updatedAt,
 				}),
 				OWNER_ID,
 			);

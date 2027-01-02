@@ -67,6 +67,7 @@ const holding = (names: typeof before): Promise<number> =>
 /** As many products as are needed, each with the attribute's one value, and the last of them live. */
 async function makeProducts(api: AdminApi): Promise<{ id: string; slug: string }> {
 	await api.ok('POST', '/admin/catalog/attributes', {
+		expectedUpdatedAt: null,
 		code,
 		label: both(before.attribute),
 		defaultRole: 'filter_only',

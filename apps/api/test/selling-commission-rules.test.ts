@@ -821,10 +821,19 @@ describe('exceptions', () => {
 		// The second answer to the save that made it.
 		expect(await service.exception(made.id)).toEqual(made);
 		await expect(service.exception('cex_gone')).rejects.toMatchObject({ status: 404 });
-		memory.exceptions = [exception()];
-		const none = await service.saveException('cex_1', write({ choice: { kind: 'none' } }), null);
+		const shown = exception();
+		memory.exceptions = [shown];
+		const change = write({ choice: { kind: 'none' } });
+		// Somebody else's copy, or none at all: refused, and what is there stays.
+		for (const older of ['2026-04-01T00:00:00.000Z', null])
+			await expect(service.saveException('cex_1', change, null, older)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(memory.exceptions).toEqual([shown]);
+		const none = await service.saveException('cex_1', change, null, shown.updatedAt);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });
-		memory.exceptions = [exception({ since: undefined })];
+		memory.exceptions = [exception({ since: undefined, updatedAt: undefined })];
 		const undated = await service.saveException(
 			'cex_1',
 			write({ target: { kind: 'designation', designation: 'Sales' } }),

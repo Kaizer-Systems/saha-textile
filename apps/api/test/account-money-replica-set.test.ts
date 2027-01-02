@@ -73,7 +73,7 @@ describe.skipIf(!canRun())('a business’s account and its orders’ money', { t
 		storeId = made.storeId;
 		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);
 		await service(app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: made.bankId }),
+			MoneyLandingWrite.parse({ receivedByBank: made.bankId, expectedUpdatedAt: null }),
 			OWNER_ID,
 		);
 		// One parcel to Kolkata costs ₹2,000, whatever the shipping rules say.

@@ -38,7 +38,7 @@ import type {
 	PayrollRunView,
 	PayrollStep,
 	PayrollStepResult,
-	PayslipEditsInputValue,
+	PayslipEditsWriteInput,
 	Payslip,
 	SalaryRevisionInputValue,
 	SalaryRevisionPreview,
@@ -110,7 +110,7 @@ export class PayrollGateway {
 	}
 
 	/** Brief 26 PE2: a draft payslip's edits saved; the run comes back worked out again. */
-	editPayslip(month: string, employeeId: string, edits: PayslipEditsInputValue): Observable<PayrollRun> {
+	editPayslip(month: string, employeeId: string, edits: PayslipEditsWriteInput): Observable<PayrollRun> {
 		// Payfix (T A, bug 5): the run and payslip pages explain a refusal in their own words; no second message.
 		return this.http.put<PayrollRun>(
 			this.api(`runs/${month}/rows/${encodeURIComponent(employeeId)}/edits`),

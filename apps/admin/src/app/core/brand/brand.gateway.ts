@@ -12,7 +12,7 @@ import type {
 	BrandKitView,
 	BrandLoaderFile,
 	BrandLoaderUpload,
-	BrandSettings,
+	BrandSettingsWrite,
 	ResolvedBrandLogos,
 	StorefrontBrand,
 } from '@saha-textile/contracts';
@@ -58,8 +58,8 @@ export class BrandGateway {
 		return this.http.post<BrandLoaderFile>(`${runtimeConfig.apiUrl}/admin/settings/brand/loader-files`, body);
 	}
 
-	save(value: BrandSettings): Observable<BrandSettings> {
-		return this.http.put<BrandSettings>(`${runtimeConfig.apiUrl}/admin/settings/brand`, value);
+	save(value: BrandSettingsWrite): Observable<BrandKitView> {
+		return this.http.put<BrandKitView>(`${runtimeConfig.apiUrl}/admin/settings/brand`, value);
 	}
 
 	/** Asks Google Play or Apple whether the address is a real app's store page. */

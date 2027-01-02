@@ -636,6 +636,8 @@ describe('the LUT on a GST registration', () => {
 				},
 				true,
 				() => 'reg_1',
+				null,
+				id && (regs.get(id)?.updatedAt ?? null),
 			);
 		return { save };
 	}

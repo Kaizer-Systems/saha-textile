@@ -556,6 +556,7 @@ describe('saving Edit user', () => {
 			looksAt: ['mad'],
 			homeLocationId: 'bar',
 			everyPlace: 'none',
+			expectedUpdatedAt: null,
 		});
 		expect(gateway.switchPerson).toHaveBeenCalledWith('u1', 'disabled');
 		const order = [gateway.setName, gateway.setRole, locations.saveAdminUserLocations, gateway.switchPerson].map(

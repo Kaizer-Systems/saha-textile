@@ -49,8 +49,10 @@ describe('every list table names what each column holds', () => {
 			headings
 				.filter((heading) => {
 					const kind = /\bholds-([a-z]+)/.exec(heading)?.[1];
-					// The shared list writes its kind from the list's own columns, which must name one (ITableColumn).
-					return !heading.includes("'holds-' + columnHead.holds") && !(kind && kinds.includes(kind));
+					// Two tables write their kind from their own columns, whose type is the kinds (TableColumnKind): the shared
+					// list and a tax rule set's table.
+					const typed = /'holds-' \+ (columnHead\.holds|columnHolds\[column\])/.test(heading);
+					return !typed && !(kind && kinds.includes(kind));
 				})
 				.map((heading) => `${file}: ${heading.replace(/\s+/g, ' ')}`),
 		);

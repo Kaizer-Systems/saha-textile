@@ -8,6 +8,7 @@ import {
 	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucherWrite,
+	LedgerUpdate,
 	LedgerWrite,
 	PeriodChecksQuery,
 	PeriodLockWrite,
@@ -96,7 +97,7 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'saveLedger', summary: 'Rename, move or switch off a ledger over the copy read' })
 	saveLedger(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LedgerWrite)) body: LedgerWrite,
+		@Body(new ZodValidationPipe(LedgerUpdate)) body: LedgerUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.ledger.saveLedger(id, body, by(principal));

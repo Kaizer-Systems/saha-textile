@@ -280,6 +280,7 @@ const write = (o: Row = {}) =>
 		photoAssetIds: [],
 		lines: [{ entryLineId: 'l1', quantity: 2 }],
 		holdId: null,
+		version: 2,
 		...o,
 	}) as never;
 
@@ -340,6 +341,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 			reason: 'damaged_on_arrival',
 			lines: [{ entryLineId: 'l1', quantity: 2 }],
 			holdId: null,
+			version: 2,
 		};
 		expect(((await service.create(draft as never, 'adm_a')) as unknown as Row)['locationId']).toBe('loc_aga');
 		const manager = { userId: 'adm_main', permissions: [] } as never;

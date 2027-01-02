@@ -39,6 +39,8 @@ export type BankLayout = z.infer<typeof BankLayout>;
 
 export const BankLayoutWrite = BankLayout.omit({ id: true, updatedAt: true }).extend({
 	id: Id.nullable().default(null),
+	/** The `updatedAt` of the layout it was filled from; null for a layout being added. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
 });
 export type BankLayoutWrite = z.infer<typeof BankLayoutWrite>;
 

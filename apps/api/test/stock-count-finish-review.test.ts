@@ -68,6 +68,7 @@ function build() {
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Rina',
 		guardStale: async <T>(work: () => Promise<T>) => work(),
+		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 	};
 	const writer = { layersAt: async <T>(layers: readonly T[]) => [...layers], placeOf: async () => null };
 	const service = new StockCountsService(
@@ -95,6 +96,17 @@ describe('Done counting (S-10)', () => {
 		const counts = { finish: vi.fn(async (...args: unknown[]) => args) };
 		const controller = new StockCountsController(counts as never, {} as never);
 		expect(await controller.finish('sc_1', {}, reviewer)).toEqual(['sc_1', 'adm_1', reviewer, {}]);
+	});
+
+	it('hands the lines sent back, and who sends them, to the service from the route', async () => {
+		const counts = { recount: vi.fn(async (...args: unknown[]) => args) };
+		const controller = new StockCountsController(counts as never, {} as never);
+		expect(await controller.recount('sc_1', { variantIds: ['v1'] }, reviewer)).toEqual([
+			'sc_1',
+			['v1'],
+			'adm_1',
+			reviewer,
+		]);
 	});
 });
 

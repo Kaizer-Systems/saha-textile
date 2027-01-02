@@ -31,6 +31,29 @@ export function precedingFinancialYear(day: string, yearStartMonth: number): str
 	return yearStartMonth === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+/**
+ * SA-02: the years Settings › Company shows a turnover row for on a day, newest first: from the year before the one the
+ * books start in, or the oldest year confirmed if that is earlier, up to the year before the day's. Without a day the
+ * books start, and for books that start later than the day, the year before the day's alone.
+ */
+export function turnoverYears(
+	profile: Pick<CompanyProfile, 'yearTurnovers' | 'booksStartOn'>,
+	day: string,
+	yearStartMonth: number,
+): string[] {
+	const last = precedingFinancialYear(day, yearStartMonth);
+	const oldest = [
+		...(profile.booksStartOn ? [precedingFinancialYear(profile.booksStartOn, yearStartMonth)] : []),
+		...(profile.yearTurnovers ?? []).map((record) => record.financialYear),
+	].sort()[0];
+	const years = [last];
+	for (let on = yearStartOf(day, yearStartMonth); oldest !== undefined && (years.at(-1) as string) > oldest;) {
+		on = `${Number(on.slice(0, 4)) - 1}${on.slice(4)}`;
+		years.push(precedingFinancialYear(on, yearStartMonth));
+	}
+	return years;
+}
+
 /** MC-01: a year's confirmed turnover, or null while it is not confirmed. */
 export function turnoverOf(profile: Pick<CompanyProfile, 'yearTurnovers'>, financialYear: string): YearTurnover | null {
 	return (profile.yearTurnovers ?? []).find((record) => record.financialYear === financialYear) ?? null;

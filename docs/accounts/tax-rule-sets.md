@@ -401,7 +401,7 @@ A published version does nothing until it is installed. A release installs a new
 
 ### What a newer version would change
 
-`GET /admin/accounts/templates/:code/impact?version=` and every publish of a rule set answer a `RuleImpact`: the documents of still-open periods whose figures would differ under the version, and how many documents in filed or locked periods keep theirs. Nothing is recomputed. `ruleImpact` works it out from:
+`GET /admin/accounts/templates/:code/impact?version=` and every publish of a rule set answer a `RuleImpactAnswer` (a `RuleImpact` with each entry's name, and `listed`: whether every reader of the set reports its documents). It gives the documents of still-open periods whose figures would differ under the version, and how many documents in filed or locked periods keep theirs. Nothing is recomputed. `ruleImpact` works it out from:
 
 - `changedSpan`: the span of law dates in which the version adds, removes or changes an entry's figures;
 - the documents that read the set in that span, reported by each area through `RuleUseRegistry`;
@@ -409,10 +409,10 @@ A published version does nothing until it is installed. A release installs a new
 
 An area reports its documents by registering a `RuleUseSource` and keeping a `RuleEntryRef` on each document: the set's code, the version, the entry's position in that version, and its key, code and first day (`ruleRef`).
 
-| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept                         |
-| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved |
+| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, as the payment it was made on, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved        |
 
 A source names the sets it reports in full (`sets`). A release installs a newer version that changes days already past only for a set a source names, so a set is named only when every area that records a figure from it reports through a source.
 
@@ -424,7 +424,7 @@ A source names the sets it reports in full (`sets`). A release installs a newer 
     - for a value that was always wrong, correct the entry.
 3. Fill each new entry's source.
 4. Press **Compare with vN** and read the entries the draft adds, removes and changes.
-5. Press **Publish vN** and read the impact: the documents of open periods the version would change.
+5. Press **Publish vN** and read **Documents this would change**: the documents of open periods the version would change.
 6. Install the version, or let the next release weigh it.
 7. When the CA confirms an entry, tick **Confirmed by the CA** in a later version.
 
@@ -466,7 +466,7 @@ A line that only looks like a law value (an id, a rule set's entry key, a sample
 
 ## Limitations
 
-- Only `RS-TDS` and `RS-LABOUR` have a `RuleUseSource`. For every other set an impact lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
+- Only `RS-TDS` and `RS-LABOUR` have a `RuleUseSource`. For every other set an impact lists no documents (`listed: false`, and the screens say the documents can't be listed yet), and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
 - `RS-TDS`'s interest entries are read by no screen or posting: the interest a challan paid is typed from the challan.
 - Every starter entry is `pending` CA review.
 - `RS-LABOUR`'s days and months for wages, a leaver's dues and the bonus, `RS-TDS`'s non-filer and collection entries and `RS-CARO`'s working-capital limit are kept as data; no screen or posting reads them.

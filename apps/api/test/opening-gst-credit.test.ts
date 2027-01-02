@@ -6,6 +6,7 @@ import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 
 import { dayChecks, dayRefusal } from './day-checks';
+import { plainSteps } from './plain-steps';
 
 /** Audit V-01: the first GSTR-3B the books work out uses the input-tax credit brought into them. */
 const chart = {
@@ -130,6 +131,7 @@ describe('recording it', () => {
 		lastPeriod: '2025-03',
 		credit: portal,
 		toReclaim,
+		expectedUpdatedAt: null,
 	};
 	function opening(
 		drafts: { month: string; status: string; setOff?: object }[] = [],
@@ -168,7 +170,7 @@ describe('recording it', () => {
 			{ findById: options.person ?? (async () => ({ displayName: 'Asha' })) } as never,
 			{ append } as never,
 			{ list: async () => [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }] } as never,
-			{ withTransaction: (work) => work({ session: null }) },
+			plainSteps,
 			dayChecks(),
 		);
 		return { service, append, kept: () => kept };
@@ -214,6 +216,19 @@ describe('recording it', () => {
 		await expect(
 			opening([], {}, { unknown: true }).service.view({ gstRegistrationId: 'reg_gone', month: '2025-04' }),
 		).rejects.toMatchObject({ response: { message: 'gst_registration_unknown' } });
+	});
+
+	it('is changed only from the record as it stands, and the one of before is refused', async () => {
+		const { service, append, kept } = opening();
+		await service.record(write, by, new Date(record.at));
+		// A pop-up opened before that record was made.
+		await expect(service.record({ ...write, credit: EVE }, by)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'gst_opening_changed' },
+		});
+		expect([kept().openingCredit, append.mock.calls.length]).toEqual([record, 1]);
+		await service.record({ ...write, credit: EVE, expectedUpdatedAt: record.at }, by);
+		expect([kept().openingCredit?.credit, append.mock.calls.length]).toEqual([EVE, 2]);
 	});
 
 	it('passes any other failure to save on', async () => {

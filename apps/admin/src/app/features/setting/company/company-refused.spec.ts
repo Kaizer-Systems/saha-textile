@@ -10,9 +10,10 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { CompanyProfileSettings } from './company-profile';
 import { FeatureSwitchesSettings } from './feature-switches';
 import { GstRegistrationsSettings } from './gst-registrations';
+import { checksAnswer } from './registration-checks.testing';
 import { FirstMonthPolicy } from '../../accounts/assets/first-month-policy';
 
-import type { CompanyProfile } from '@saha-textile/contracts';
+import type { CompanyProfile, RegistrationChecksQuery } from '@saha-textile/contracts';
 
 /** A refused save of the company's settings says why, in the reader's language and in the shipped words. */
 
@@ -35,7 +36,11 @@ const COMPANY = {
 } as unknown as CompanyProfile;
 
 describe.each(['en', 'bn'] as const)('a refused save of the company’s settings, in %s', (lang) => {
-	const answers = { registrations: () => of([]), features: () => of({ rows: [], updatedAt: null }) };
+	const answers = {
+		registrations: () => of([]),
+		registrationChecks: (asked: RegistrationChecksQuery) => of(checksAnswer(asked)),
+		features: () => of({ rows: [], updatedAt: null }),
+	};
 	const setup = {
 		gateways: [
 			[CompanyGateway, answers],

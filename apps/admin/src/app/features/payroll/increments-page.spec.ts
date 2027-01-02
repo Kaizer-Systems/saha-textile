@@ -422,6 +422,7 @@ describe('Payroll › Increments (SR3)', () => {
 			bands: [{ rating: 'X', pct: 9 }],
 			pct: 6,
 			amountMonthINR: 1_500,
+			expectedUpdatedAt: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('inc_plan_saved');
 		gateway.saveIncrementPlan.mockReturnValueOnce(
@@ -429,6 +430,31 @@ describe('Payroll › Increments (SR3)', () => {
 		);
 		await page.savePlan();
 		expect(notifier.showError).toHaveBeenCalledWith('Each rating can have one band.');
+	});
+
+	it('names the copy of the plan it replaces: the one picked or saved here, else the one the page lists', async () => {
+		const { page, gateway, notifier, find, enter } = await increments();
+		const copies = () =>
+			(gateway.saveIncrementPlan.mock.calls as unknown as [{ expectedUpdatedAt: string | null }][]).map(
+				([write]) => write.expectedUpdatedAt,
+			);
+		// A name typed that a saved plan has already, whatever its case.
+		await enter(find('#inc_plan_name'), 'fy27 SHOP');
+		await page.savePlan();
+		await enter(find('#inc_plan_pick'), 'p1');
+		const own = { ...PLAN, pct: 7, updatedAt: '2026-11-21T06:00:00.000Z' };
+		const theirs = { ...PLAN, pct: 9, updatedAt: '2026-11-22T06:00:00.000Z' };
+		gateway.saveIncrementPlan.mockReturnValueOnce(of(own));
+		// Somebody else's save is in the list that is read after this one.
+		gateway.incrementPlans.mockReturnValue(of([theirs]));
+		await page.savePlan();
+		page.setPlanPct(8);
+		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
+		gateway.saveIncrementPlan.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [older] } } })));
+		await page.savePlan();
+		expect(copies()).toEqual([PLAN.updatedAt, PLAN.updatedAt, own.updatedAt]);
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect([page.planName(), page.pct()]).toEqual(['FY27 shop', 8]);
 	});
 
 	it('opens a person’s own Revise pay from their row', async () => {

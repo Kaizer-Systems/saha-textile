@@ -8,6 +8,7 @@ import {
 	type PurchaseEntry,
 	type PurchaseReturn,
 	PurchaseReturnUndoWrite,
+	PurchaseReturnUpdate,
 	PurchaseReturnWrite,
 	PurchaseReturnWriteOffWrite,
 } from '@saha-textile/contracts';
@@ -95,7 +96,7 @@ describe.skipIf(!canRun())('pieces the goods check kept out', () => {
 	const edit = (doc: PurchaseReturn, over: Record<string, unknown>) =>
 		returns().update(
 			doc.id,
-			PurchaseReturnWrite.parse({
+			PurchaseReturnUpdate.parse({
 				purchaseEntryId: doc.purchaseEntryId,
 				locationId: doc.locationId,
 				kind: doc.kind,

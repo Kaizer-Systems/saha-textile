@@ -1,11 +1,15 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { AdminNotificationsGateway } from '@core/admin-notifications/admin-notifications.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { NotificationSettings } from './notification-settings';
@@ -84,6 +88,74 @@ describe('switching a channel on', () => {
 		expect(gateway.listChannels).toHaveBeenCalledTimes(2);
 		expect(notifier.showError).not.toHaveBeenCalled();
 	});
+});
+
+/** The page as it is drawn, in one of its languages. */
+async function drawn(lang: 'en' | 'bn') {
+	const toggleChannel = vi.fn((_change: unknown) => of({}));
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [NotificationSettings, TranslocoTestingModule.forRoot({ langs: { en: {}, bn: {} } })],
+		providers: [
+			provideRouter([]),
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			{
+				provide: AdminNotificationsGateway,
+				useValue: {
+					providerStatus: () => of({ provider: 'msg91' }),
+					listChannels: () =>
+						of({
+							items: [
+								{ ...CHANNEL, id: 'sms' },
+								{ ...CHANNEL, id: 'whatsapp', channel: 'whatsapp', planPeriod: 'day' },
+							],
+						}),
+					listTemplates: () => of({ items: [] }),
+					toggleChannel,
+				},
+			},
+			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(['setting.index', 'setting.edit']) } },
+		],
+	});
+	speak(lang);
+	const fixture = TestBed.createComponent(NotificationSettings);
+	const settle = async () => {
+		for (let i = 0; i < 5; i += 1) {
+			fixture.detectChanges();
+			await new Promise((done) => setTimeout(done, 5));
+		}
+	};
+	await settle();
+	const lists = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLSelectElement>('[id^=plan_period_]')];
+	return { lists, toggleChannel, settle };
+}
+
+describe('how often a channel’s count starts again', () => {
+	it.each([
+		['en', 'Count starts again sms marketing', ['Every day', 'Every Monday', 'Every month']],
+		['bn', 'গোনা আবার শুরু sms marketing', ['রোজ', 'প্রতি সোমবার', 'প্রতি মাসে']],
+	] as const)(
+		'is the browser’s own list, named and filled in %s, and keeps what is picked',
+		async (lang, name, words) => {
+			const { lists, toggleChannel, settle } = await drawn(lang);
+			expect(lists.map((list) => [list.tagName, list.value])).toEqual([
+				['SELECT', 'month'],
+				['SELECT', 'day'],
+			]);
+			const [list] = lists as [HTMLSelectElement];
+			expect(list.getAttribute('aria-label')).toBe(name);
+			expect([...list.options].map((option) => option.text.trim())).toEqual(words);
+			list.value = 'week';
+			list.dispatchEvent(new Event('change'));
+			await settle();
+			expect(toggleChannel).toHaveBeenCalledExactlyOnceWith({
+				channel: 'sms',
+				category: 'marketing',
+				planPeriod: 'week',
+			});
+		},
+	);
 });
 
 describe('the day a limit starts again', () => {

@@ -76,13 +76,18 @@
 						</td>
 						<td>{{ row.usedThisPeriod }}</td>
 						<td>
-							<select2
-								class="custom-select d-block"
+							<!-- The browser's own list: the theme's is cut off by the table's edge in the last rows. -->
+							<select
+								class="form-select"
 								[id]="'plan_period_' + row.id"
-								[data]="periods()"
-								[value]="row.planPeriod"
-								(update)="setPeriod(row, $event.value)"
-							/>
+								[attr.aria-label]="('ntpl_count_starts' | transloco) + ' ' + row.channel + ' ' + row.category"
+								[ngModel]="row.planPeriod"
+								(ngModelChange)="setPeriod(row, $event)"
+							>
+								@for (period of periods; track period) {
+								<option [value]="period">{{ 'ntpl_period_' + period | transloco }}</option>
+								}
+							</select>
 							@if (row.periodResetAt) {
 							<small class="text-muted text-nowrap">
 								{{ 'ntpl_next_start' | transloco: { date: day(row.periodResetAt) } }}

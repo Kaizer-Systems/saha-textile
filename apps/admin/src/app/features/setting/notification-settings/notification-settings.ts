@@ -1,5 +1,5 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { messageSavedAt, NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
@@ -80,6 +80,7 @@ const placeOf = (key: string, category: NotificationTemplate['category']) =>
 	templateUrl: './notification-settings.html',
 	imports: [
 		PageWrapper,
+		FormsModule,
 		ReactiveFormsModule,
 		FormFields,
 		Button,
@@ -106,9 +107,7 @@ export class NotificationSettings {
 	readonly templates = computed(() => this.templatesQuery.data()?.items ?? []);
 
 	readonly badges = TEMPLATE_STATUS_BADGES;
-	readonly periods = translatedOptions(() =>
-		NOTIFICATION_PLAN_PERIODS.map((value) => ({ value, key: `ntpl_period_${value}` })),
-	);
+	readonly periods = NOTIFICATION_PLAN_PERIODS;
 
 	/** The table: one row per message, in the groups and order of `NOTIFICATION_MESSAGES`. */
 	readonly messageGroups = computed(() => {

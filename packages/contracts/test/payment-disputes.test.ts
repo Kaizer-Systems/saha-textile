@@ -5,6 +5,7 @@ import {
 	ChargebackWriteOffWrite,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
+	PaymentDisputeDiscardWrite,
 	PaymentDisputeOpenWrite,
 	WalletView,
 } from '../src/index';
@@ -26,6 +27,15 @@ describe('payment dispute contracts', () => {
 		expect(message({ moneyFrom: 'bank' })).toBe('dispute_bank_ledger');
 		expect(message({ moneyFrom: 'bank', bankLedgerId: 'led_hdfc', kind: 'chargeback' })).toBeUndefined();
 		expect(PaymentDisputeConfirmWrite.safeParse({ version: 0, heldINR: 10_300 }).success).toBe(true);
+	});
+
+	it('discards a draft with the copy it was read from and a reason', () => {
+		expect(PaymentDisputeDiscardWrite.parse({ version: 1, reason: '  Not our payment ' })).toEqual({
+			version: 1,
+			reason: 'Not our payment',
+		});
+		for (const write of [{ reason: 'Not our payment' }, { version: 1, reason: ' no ' }, { version: 1 }])
+			expect(PaymentDisputeDiscardWrite.safeParse(write).success).toBe(false);
 	});
 
 	it('closes won with what came back, or lost with an optional credit note', () => {

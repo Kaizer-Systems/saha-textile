@@ -659,7 +659,7 @@ function ObservatoryArt({ mode }: { mode: 'live' | 'launch' }) {
  * them (23 Dec 2026). They are written here by hand, so a model change means updating them. */
 const OBSERVED_COLLECTIONS = [
 	{ name: 'orders', facts: '38 fields · 17 indexes', x: 600, y: 61 },
-	{ name: 'customers', facts: '21 fields · 6 indexes', x: 618, y: 162 },
+	{ name: 'customers', facts: '22 fields · 6 indexes', x: 618, y: 162 },
 	{ name: 'payments', facts: '13 fields · 5 indexes', x: 930, y: 84 },
 	{ name: 'products', facts: '57 fields · 13 indexes', x: 772, y: 52 },
 	{ name: 'shipments', facts: '8 fields · 5 indexes', x: 944, y: 176 },
@@ -693,7 +693,7 @@ function SchemaObservatoryScene() {
 		{ x: 326, y: 76, name: 'orders', facts: '38 fields · 17 indexes' },
 		{ x: 350, y: 154, name: 'payments', facts: '13 fields · 5 indexes' },
 		{ x: 280, y: 218, name: 'shipments', facts: '8 fields · 5 indexes' },
-		{ x: 190, y: 208, name: 'customers', facts: '21 fields · 6 indexes' },
+		{ x: 190, y: 208, name: 'customers', facts: '22 fields · 6 indexes' },
 		{ x: 132, y: 138, name: 'productVariants', facts: '27 fields · 6 indexes' },
 	];
 

@@ -100,6 +100,16 @@ describe('the link that turns on an account staff made', () => {
 		await nothingGoes(() => (customer = { ...CUSTOMER, status: 'active' }));
 		await nothingGoes(() => (customer = { ...CUSTOMER, status: 'deleted' }));
 		await nothingGoes(() => (customer = { ...CUSTOMER, email: 'corrected@example.test' }));
+		// Staff disabled the account, which ends every link its customer holds.
+		await nothingGoes(() => made.links.end('cus_1'));
+	});
+
+	it('reads "expired" once it is ended, and so does "verify your email"', async () => {
+		await link();
+		await made.links.end('cus_1');
+		const now = new Date().toISOString();
+		expect([...made.rows.values()]).toMatchObject([{ consumedAt: null, usableUntil: now }]);
+		expect(made.verifications.expireAllForUser).toHaveBeenCalledExactlyOnceWith('cus_1', now);
 	});
 
 	it('stays on the list while another copy sends it', async () => {

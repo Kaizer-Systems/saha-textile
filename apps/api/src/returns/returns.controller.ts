@@ -427,7 +427,14 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundUndoWrite)) body: CreditNoteRefundUndoWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.undoRefund(id, body, principal?.userId ?? null, new Date(), datePersonOf(principal));
+		return this.returns.undoRefund(
+			id,
+			body,
+			principal?.userId ?? null,
+			new Date(),
+			datePersonOf(principal),
+			principal,
+		);
 	}
 
 	@AtPlace('creditNote', 'act')
@@ -440,7 +447,14 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CourierClaimWrite)) body: CourierClaimWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.courierClaim(id, body, principal?.userId ?? null, new Date(), mayPostWhenClosed(principal));
+		return this.returns.courierClaim(
+			id,
+			body,
+			principal?.userId ?? null,
+			new Date(),
+			mayPostWhenClosed(principal),
+			principal,
+		);
 	}
 
 	@AtPlace('creditNote', 'act')

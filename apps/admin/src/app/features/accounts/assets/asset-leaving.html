@@ -111,6 +111,9 @@
 			noResultMessage="{{ 'no_data_found' | transloco }}"
 			(update)="pick('receivedIn', $event)"
 		/>
+		@if (noBoxHere()) {
+		<small class="text-muted d-block mb-2">{{ 'cash_problem_cash_box_none_here' | transloco }}</small>
+		}
 		<label
 			class="form-label-title"
 			for="asset_gst_rate"

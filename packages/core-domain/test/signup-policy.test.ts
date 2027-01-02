@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	credentialsAfterRemoval,
+	finishedSigningUp,
 	isAccountEnterable,
 	mayDiscloseExistence,
 	mayRemoveCredential,
@@ -34,6 +35,18 @@ describe('account enterability', () => {
 		expect(isAccountEnterable('disabled')).toBe(false);
 		expect(isAccountEnterable('locked')).toBe(false);
 		expect(isAccountEnterable('deleted')).toBe(false);
+	});
+});
+
+describe('finishing the sign-up', () => {
+	it('is the customer’s own moment; an active account counts as finished without it', () => {
+		const activatedAt = '2027-01-02T05:00:00.000Z';
+		for (const status of ['pending', 'disabled', 'locked', 'deleted'] as const) {
+			expect(finishedSigningUp({ status })).toBe(false);
+			expect(finishedSigningUp({ status, activatedAt: null })).toBe(false);
+			expect(finishedSigningUp({ status, activatedAt })).toBe(true);
+		}
+		expect(finishedSigningUp({ status: 'active' })).toBe(true);
 	});
 });
 

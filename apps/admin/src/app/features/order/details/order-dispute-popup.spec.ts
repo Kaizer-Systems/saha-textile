@@ -58,7 +58,7 @@ const preview = {
 /** What the date box of a step holds. */
 const DAY = '2026-12-18';
 
-function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string } = {}) {
+function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string; onlyTills?: boolean } = {}) {
 	const close = vi.fn();
 	const answer = () => (options.fail ? throwError(() => options.fail) : of({ id: 'pdp_1' }));
 	const orders = {
@@ -71,8 +71,16 @@ function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string }
 	};
 	const chart = vi.fn(() =>
 		of({
-			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
-			ledgers: [{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true }],
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+				{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			],
+			ledgers: [
+				...(options.onlyTills ? [] : [{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true }]),
+				{ id: 'led_till', name: 'Till at Baranagar', groupId: 'g_cash', active: true },
+			],
+			// R4-18: a cash box of a location the person doesn't work at.
+			othersCashBoxes: ['led_till'],
 		}),
 	);
 	const documents = [
@@ -306,6 +314,18 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		await down.start('close', detail(), dispute());
 		await down.chooseOutcome('lost');
 		expect([down.preview(), down.error()]).toEqual([null, 'ord_action_failed']);
+	});
+
+	it('offers no other location’s cash box for money paid back, and says so when nothing else is left (R4-18)', async () => {
+		const lost = dispute({ status: 'lost', close: { receivableINR: 5_500, on: '2026-12-18' }, recoveries: [] });
+		for (const onlyTills of [false, true]) {
+			const { popup } = setup({ onlyTills });
+			await popup.start('recovery', detail(), lost);
+			expect([popup.ledgersOf().map((l) => l.id), popup.noBoxHere()]).toEqual([
+				onlyTills ? [] : ['led_hdfc'],
+				onlyTills,
+			]);
+		}
 	});
 
 	it('takes a payment back into a cash or bank ledger, never more than is owed, and asks a write-off with a reason', async () => {

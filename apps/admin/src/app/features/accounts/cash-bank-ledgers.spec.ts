@@ -79,13 +79,13 @@ describe('cash and bank ledgers', () => {
 			expect(named(ledgersToPayFrom(undefined))).toEqual([[], [], [], false]);
 		});
 
-		it('tells a pop-up why it has no cash, and keeps every ledger for money that comes in', async () => {
+		it('tells a pop-up why it has no cash, and offers another location’s box for no money at all', async () => {
 			const read = async (reply: unknown, held = ['refund.action']) => {
-				const { all, cash, why, whyCash } = await readPayingLedgers({ chart: () => reply } as never, held);
-				return [all.length, cash.length, why, whyCash];
+				const { payFrom, cash, why, whyCash } = await readPayingLedgers({ chart: () => reply } as never, held);
+				return [payFrom.length, cash.length, why, whyCash];
 			};
-			expect(await read(of(chart(['led_bar', 'led_gar'])))).toEqual([3, 0, 'none', 'none_here']);
-			expect(await read(of(chart(['led_gar'])))).toEqual([3, 1, 'none', 'none']);
+			expect(await read(of(chart(['led_bar', 'led_gar'])))).toEqual([1, 0, 'none', 'none_here']);
+			expect(await read(of(chart(['led_gar'])))).toEqual([2, 1, 'none', 'none']);
 			expect(await read(of(chart([], ['led_hdfc'])))).toEqual([1, 0, 'none', 'none']);
 			expect(await read(throwError(() => new Error('down')))).toEqual([0, 0, 'failed', 'failed']);
 			expect(await read(of(chart()), ['order.index'])).toEqual([0, 0, 'not_allowed', 'not_allowed']);

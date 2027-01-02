@@ -554,6 +554,10 @@ describe('credit note routes', () => {
 			['refund', 'cn_1', { how: 'gateway' }, 'adm_1', expect.any(Date), principal],
 			['refund', 'cn_1', { how: 'gateway' }, null, expect.any(Date), undefined],
 		]);
+		expect(calls.filter(([name]) => name === 'courierClaim').map((call) => call.at(-1))).toEqual([
+			principal,
+			undefined,
+		]);
 		expect(await routes.getDebitNote('dn_1')).toEqual(debit);
 		expect(calls.map((c) => c[0])).toEqual([
 			'listCreditNotes',

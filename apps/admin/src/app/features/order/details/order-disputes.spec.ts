@@ -144,6 +144,22 @@ describe('the dispute blocks (wallet brief W13–W17)', () => {
 		]);
 	});
 
+	it('words a discarded draft: the case, and who discarded it, when and why', () => {
+		const card = setup();
+		const discard = { at: '2026-12-01T05:35:00.000Z', by: 'adm_1', reason: 'Not our payment' };
+		const earlier = { ...discard, by: null, reason: 'Told twice' };
+		const gone = of({ status: 'discarded', walletHeldINR: 0, discards: [earlier, discard] });
+		expect(card.pill(gone)).toBe('cancelled');
+		const facts = card.facts(gone);
+		expect(facts.map((f) => f.label)).toEqual(['dsp_fact_case', 'dsp_fact_discarded']);
+		expect(facts[1]?.value).toMatch(/^dsp_by_line\(.+\|Meera\): “Not our payment”$/);
+		// One that came back with news is a draft like any other.
+		expect(card.facts(of({ discards: [discard] })).map((f) => f.label)).not.toContain('dsp_fact_discarded');
+		expect(card.facts(of({ status: 'discarded', walletHeldINR: 0 })).map((f) => f.label)).toEqual([
+			'dsp_fact_case',
+		]);
+	});
+
 	it('words an open case: what PayPal holds and from where, its fee, and who confirmed it', () => {
 		const card = setup();
 		const open = of({

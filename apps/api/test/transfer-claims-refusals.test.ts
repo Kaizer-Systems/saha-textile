@@ -2,6 +2,7 @@ import { StockTransfer, TransferClaimPaidWrite, TransferClaimReasonWrite } from 
 import { describe, expect, it, vi } from 'vitest';
 
 import { TransferClaimsService } from '../src/transfers/transfer-claims.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { cashChart } from './cash-memory';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 
@@ -46,8 +47,18 @@ const lost = (over: Record<string, unknown> = {}) =>
 		...over,
 	});
 
-function setup(options: { transfer?: StockTransfer; reach?: string[]; noVoucher?: boolean; nobody?: boolean } = {}) {
-	const principal = options.nobody ? undefined : owner;
+function setup(
+	options: {
+		transfer?: StockTransfer;
+		reach?: string[];
+		noVoucher?: boolean;
+		nobody?: boolean;
+		/** The location whose cash box `led_cash` is. */
+		box?: string;
+		by?: ReturnType<typeof person>;
+	} = {},
+) {
+	const principal = options.nobody ? undefined : (options.by ?? owner);
 	const first = options.transfer ?? lost();
 	const store = new Map([[first.id, first]]);
 	const posted: Record<string, unknown>[] = [];
@@ -83,6 +94,7 @@ function setup(options: { transfer?: StockTransfer; reach?: string[]; noVoucher?
 		{ scope: async () => ({ all: !options.reach, ids: options.reach ?? [] }) } as never,
 		{ refuseOver: async (received: { cashINR: number }) => void inCash.push(received) } as never,
 		dateRulesOver(),
+		cashPaymentsOver(async () => (options.box ? [{ ledgerId: 'led_cash', locationId: options.box }] : [])),
 	);
 	const paid = (over: Record<string, unknown> = {}, id = first.id) =>
 		service.paid(
@@ -118,6 +130,21 @@ describe('a claim on the carrier: what is refused before anything is posted', ()
 		await expect(all.paid({}, 'tr_none')).rejects.toMatchObject(refused('transfer_not_found', 404));
 		await expect(all.paid({ version: 4 })).rejects.toMatchObject(refused('transfer_changed', 409));
 		expect([...s.posted, ...all.posted]).toEqual([]);
+	});
+
+	it('goes into a cash box only at a location the person works at, and into a bank by anybody (R4-18)', async () => {
+		const at = (by: ReturnType<typeof person>) => setup({ box: 'loc_bar', by });
+		const elsewhere = at(person('adm_gar'));
+		await expect(elsewhere.paid({ ledgerId: 'led_cash' })).rejects.toMatchObject({
+			status: 403,
+			response: { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] },
+		});
+		expect([elsewhere.posted, elsewhere.inCash, elsewhere.now().claimEntries]).toEqual([[], [], []]);
+		expect((await elsewhere.paid()).claimEntries).toHaveLength(1);
+		for (const by of [person('adm_bar'), person('adm_owner', true)])
+			expect((await at(by).paid({ ledgerId: 'led_cash' })).claimEntries).toMatchObject([
+				{ ledgerId: 'led_cash' },
+			]);
 	});
 
 	it('takes money into a bank or cash ledger only, more than nothing, and never more than is open', async () => {

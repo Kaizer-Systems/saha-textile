@@ -408,7 +408,7 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields; a changed sign-in email or mobile is its own audited step              |
 | `DELETE` | `/admin/customers/:customerId`                         | `customer.destroy`              | Soft-delete a customer: ends sessions, revokes links and codes, releases Google/Facebook (audited)    |
 | `POST`   | `/admin/customers/:customerId/restore`                 | `customer.restore`              | Restore a soft-deleted customer to its previous status; refused if the email/phone is taken (audited) |
-| `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`               | Remint activation token and send on selected channels                                                 |
+| `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`               | New activation links for a customer who never finished signing up; the account waits for them again   |
 | `POST`   | `/admin/customers/:customerId/addresses`               | `customer.update`               | Add a saved address, checked against the country rules                                                |
 | `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Change some fields of a saved address; the whole address is checked again                             |
 | `DELETE` | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Remove a saved address                                                                                |
@@ -1087,21 +1087,22 @@ Returns, credit notes, refund vouchers and PayPal refunds.
 
 ## Admin payment dispute routes
 
-| Method | Route                                           | Access           | Purpose                                                        |
-| ------ | ----------------------------------------------- | ---------------- | -------------------------------------------------------------- |
-| `GET`  | `/admin/orders/:id/disputes`                    | `order.index`    | An order’s payment disputes and chargebacks                    |
-| `GET`  | `/admin/customers/:id/owed`                     | `customer.index` | What a customer still owes after lost payment disputes         |
-| `GET`  | `/admin/businesses/:id/owed`                    | `business.index` | What a business account still owes after lost disputes         |
-| `GET`  | `/admin/disputes/open`                          | `accounts.index` | Drafts and open payment disputes, oldest first                 |
-| `POST` | `/admin/orders/:id/disputes`                    | `accounts.post`  | Record a dispute or chargeback the gateway opened              |
-| `GET`  | `/admin/disputes/:id/lost-preview`              | `accounts.post`  | What recording a lost dispute would settle, before it is saved |
-| `POST` | `/admin/disputes/:id/confirm`                   | `accounts.post`  | Confirm a draft dispute with the gateway’s figures             |
-| `POST` | `/admin/disputes/:id/close`                     | `accounts.post`  | Record how a dispute ended: won or lost                        |
-| `POST` | `/admin/disputes/:id/let-go`                    | `accounts.post`  | Let an order go on although a dispute holds it, with why       |
-| `POST` | `/admin/disputes/:id/recoveries`                | `accounts.post`  | Record money a customer paid back after a lost dispute         |
-| `GET`  | `/admin/disputes/:id/recoveries/:index/receipt` | `order.index`    | The receipt of a payment back after a lost dispute (PDF)       |
-| `POST` | `/admin/disputes/:id/write-off`                 | `accounts.post`  | Ask to write off what a customer still owes                    |
-| `POST` | `/admin/disputes/:id/write-off/approve`         | `accounts.post`  | Approve a write-off (super admin)                              |
+| Method | Route                                           | Access           | Purpose                                                                              |
+| ------ | ----------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------ |
+| `GET`  | `/admin/orders/:id/disputes`                    | `order.index`    | An order’s payment disputes and chargebacks                                          |
+| `GET`  | `/admin/customers/:id/owed`                     | `customer.index` | What a customer still owes after lost payment disputes                               |
+| `GET`  | `/admin/businesses/:id/owed`                    | `business.index` | What a business account still owes after lost disputes                               |
+| `GET`  | `/admin/disputes/open`                          | `accounts.index` | Drafts and open payment disputes, oldest first                                       |
+| `POST` | `/admin/orders/:id/disputes`                    | `accounts.post`  | Record a dispute or chargeback the gateway opened                                    |
+| `GET`  | `/admin/disputes/:id/lost-preview`              | `accounts.post`  | What recording a lost dispute would settle, before it is saved                       |
+| `POST` | `/admin/disputes/:id/confirm`                   | `accounts.post`  | Confirm a draft dispute with the gateway’s figures                                   |
+| `POST` | `/admin/disputes/:id/discard`                   | `accounts.post`  | Discard a draft dispute, with why: the order and the wallet money it held are let go |
+| `POST` | `/admin/disputes/:id/close`                     | `accounts.post`  | Record how a dispute ended: won or lost                                              |
+| `POST` | `/admin/disputes/:id/let-go`                    | `accounts.post`  | Let an order go on although a dispute holds it, with why                             |
+| `POST` | `/admin/disputes/:id/recoveries`                | `accounts.post`  | Record money a customer paid back after a lost dispute                               |
+| `GET`  | `/admin/disputes/:id/recoveries/:index/receipt` | `order.index`    | The receipt of a payment back after a lost dispute (PDF)                             |
+| `POST` | `/admin/disputes/:id/write-off`                 | `accounts.post`  | Ask to write off what a customer still owes                                          |
+| `POST` | `/admin/disputes/:id/write-off/approve`         | `accounts.post`  | Approve a write-off (super admin)                                                    |
 
 ## Wallet routes
 

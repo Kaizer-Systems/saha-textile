@@ -22,8 +22,14 @@ export function activationLinksInMemory(
 			return row;
 		}),
 		endActivations: vi.fn(async () => 0),
+		expireAllForUser: vi.fn(async (userId: string, at: string) => {
+			const open = [...rows.values()].filter((row) => row.userId === userId && !row.consumedAt);
+			for (const row of open) row.usableUntil = at;
+			return open.length;
+		}),
 		findByHash: vi.fn(async (hash: string) => rows.get(hash) ?? null),
 	};
+	const verifications = { expireAllForUser: vi.fn(async () => 0) };
 	/** The server's keys for messages, today's first. */
 	const keys = ['today'];
 	const auth = {
@@ -39,6 +45,7 @@ export function activationLinksInMemory(
 		stores.notifications,
 		resets,
 		stores.customers as never,
+		verifications,
 	);
-	return { links, waiting, rows, resets, keys };
+	return { links, waiting, rows, resets, verifications, keys };
 }

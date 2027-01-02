@@ -1093,12 +1093,37 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
 		// Its entry not read: no ledger to open on.
 		expect(closed.started[0]?.[3]).toBeNull();
+		expect([started[0]?.[5], closed.started[0]?.[5]]).toEqual([false, false]);
 		// Without refund.action, or before its entry is read: no button, and the row waits for its entry.
 		const looker = setup({ current: issued(paidRefund), permissions: [] });
 		looker.fixture.detectChanges();
 		await vi.waitFor(() => expect(looker.page.note.data()).toBeTruthy());
 		expect(looker.page.canReverse()).toBe(false);
 		expect(looker.page.refundRow()).toMatchObject({ key: 'cn_refund_paid', entry: null });
+	});
+
+	it('tells the pop-up that the refund was paid from a cash box of another location, and leaves that box out (R4-18)', async () => {
+		const fromTill = {
+			...voucher,
+			lines: voucher.lines.map((l) => (l.creditPaise ? { ...l, ledgerId: 'led_till' } : l)),
+		};
+		for (const elsewhere of [true, false]) {
+			const { fixture, page, started } = setup({
+				current: issued(paidRefund),
+				voucher: fromTill,
+				...(elsewhere ? { cashElsewhere: true } : { ownTill: true }),
+			});
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.refundFrom()).toBe('Till'));
+			await page.openReverse(issued(paidRefund));
+			const [, from, into, ledgerId, , other] = started[0] ?? [];
+			expect([from, (into as { id: string }[]).map((l) => l.id), ledgerId, other]).toEqual([
+				'Till',
+				elsewhere ? ['led_hdfc'] : ['led_hdfc', 'led_till'],
+				'led_till',
+				elsewhere,
+			]);
+		}
 	});
 
 	it('reads the refund due again after it was reversed, or after the money came back into a ledger', async () => {

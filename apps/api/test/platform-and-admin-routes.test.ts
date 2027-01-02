@@ -64,7 +64,8 @@ describe('admin customer routes', () => {
 			{ expectedUpdatedAt: null, save: expect.any(Function) },
 		);
 		expect(customers.update).toHaveBeenCalledWith('c', { displayName: 'Asha' }, 'adm_1');
-		expect(await controller.resend('c', {} as never)).toBe('resent');
+		expect(await controller.resend('c', {} as never, principal, request())).toBe('resent');
+		expect(customers.resendActivation).toHaveBeenCalledWith('c', {}, 'adm_1');
 		expect(await controller.addAddress('c', {} as never, principal, request())).toBe('added');
 		expect(await controller.updateAddress('c', 'a', {} as never, principal, request())).toBe('changed');
 		expect(await controller.deleteAddress('c', 'a', principal, request())).toBe('gone');

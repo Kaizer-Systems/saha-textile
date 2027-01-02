@@ -608,6 +608,12 @@ describe('what an asset can be paid from, and its monthly charge', () => {
 			{ id: 'od', name: 'Ledger od' },
 			{ id: 'nadia', name: 'Ledger nadia' },
 		]);
+		// R4-18: another location's cash box is not offered.
+		expect(payingLedgers({ ...CHART, othersCashBoxes: ['cash'] } as never).map((l) => l.id)).toEqual([
+			'hdfc',
+			'od',
+			'nadia',
+		]);
 	});
 
 	it('spreads cost less residual over the life, and charges nothing with no life', () => {

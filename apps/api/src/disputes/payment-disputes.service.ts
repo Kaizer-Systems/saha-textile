@@ -28,6 +28,7 @@ import {
 	PaymentDispute,
 	type PaymentDisputeCloseWrite,
 	type PaymentDisputeConfirmWrite,
+	type PaymentDisputeDiscardWrite,
 	type PaymentDisputeKind,
 	type PaymentDisputeOpenWrite,
 	type PaymentDisputeSource,
@@ -38,6 +39,8 @@ import {
 import {
 	type AdminOrderRepository,
 	bankLanding,
+	caseAnswered,
+	casesToldTwice,
 	casesWaiting,
 	cashBuyerOf,
 	chargebackRecoveryPosting,
@@ -76,6 +79,7 @@ import {
 
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments } from '../cash/cash-payments';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -97,6 +101,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { refuseOthersCashBox } from '../returns/refund-cash-box';
 import { refuseWhileRefundIsSent, ReturnsService } from '../returns/returns.service';
 import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
@@ -111,6 +116,10 @@ interface RecoveryLanding {
 	used: string[];
 }
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
+/** Somebody else saved the order between a step's reading and its writing: said as a dispute that changed. */
+const orderMoved = (error: unknown): never => {
+	throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
+};
 /** W19: how many lost cases a customer's page looks through; lost disputes are few, this is only a ceiling. */
 const LOST_CASES_SCANNED = 500;
 /** W20: a currency's sign for a worklist row ("£" for GBP): zero in that currency, without its digits. */
@@ -182,6 +191,9 @@ export class PaymentDisputesService {
 		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** R4-18: the cash boxes a person may use. The app always wires it: a missing provider stops the start. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -209,10 +221,12 @@ export class PaymentDisputesService {
 		const stamp = await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
 		const money = await this.moneyOf(write, payment.gateway.id, actorId);
-		const id = `pdp_${randomUUID()}`;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
 			this.refuseSecond(payment, await this.records.listForOrder(orderId), write.amount);
+			// A case of this payment that staff discarded as a draft and now record themselves: the same record again.
+			const before = await this.discardedOf(payment.id, payment.gateway.id, write.caseId);
+			const id = before?.id ?? `pdp_${randomUUID()}`;
 			const voucher = await this.postOpen(
 				id,
 				write.caseId,
@@ -238,6 +252,7 @@ export class PaymentDisputesService {
 					currency: payment.currency,
 					openVoucherId: voucher,
 					locationId,
+					discards: before?.discards,
 					createdAt: at,
 					createdBy: actorId,
 					confirmedAt: at,
@@ -246,7 +261,7 @@ export class PaymentDisputesService {
 				}),
 				context,
 			);
-			await this.insert(record, context);
+			const saved = await this.keep(record, before, context);
 			await this.noteOnOrder(
 				order,
 				record,
@@ -267,40 +282,43 @@ export class PaymentDisputesService {
 				{ caseId: write.caseId },
 				context,
 			);
-			return record;
+			return saved;
 		});
 	}
 
 	/**
 	 * A case a gateway notice or the scheduled check found: a draft on its order, with what is in the wallet of the
 	 * disputed payment held, for staff to confirm against the gateway's figures. Once per case, so a later notice of the
-	 * same case changes nothing; null when no payment of ours matches. One chargeback can come as two cases (a dispute and
+	 * same case changes nothing, and one staff discarded comes back only when the gateway says something new of it (core
+	 * `caseAnswered`); null when no payment of ours matches. One chargeback can come as two cases (a dispute and
 	 * a reversed payment), so another case of a payment whose case still stands, or whose lost cases took all of it, is
 	 * kept on that case and makes no second draft (audit A-44); one about another part of the payment has its turn when
 	 * that case closes (`nextWaiting`).
 	 */
 	async draft(notice: DisputeNotice, now = new Date()): Promise<PaymentDispute | null> {
+		const told = { ...notice, gatewayReason: notice.reason.slice(0, 120) };
 		const known = await this.records.findByCase(notice.gateway, notice.caseId);
-		if (known) return known;
+		if (known && caseAnswered([known], told)) return known;
 		const payment = await this.payments.findByGatewayReference(notice.gateway, notice.paymentReference);
 		const order = payment ? await this.orders.findById(payment.orderId) : null;
-		if (!payment || !order) return null;
+		if (!payment || !order) return known;
 		const locationId = await this.locationOf(order);
 		return this.tx.withTransaction(async (context) => {
 			const cases = (await this.records.listForOrder(order.id)).filter((one) => one.paymentId === payment.id);
-			const told = cases.find((one) => one.otherCases?.some(({ caseId }) => caseId === notice.caseId));
-			if (told) return told;
+			const answered = caseAnswered(cases, told);
+			if (answered) return answered;
 			const left = disputableLeft(payment, cases);
 			const taken = left > 0 ? undefined : cases.findLast((one) => one.status === 'lost');
 			const same = standingDispute(cases, payment.id) ?? taken;
 			if (same) return this.alsoNamed(order, same, notice, context);
-			const gatewayReason = notice.reason.slice(0, 120);
-			const made = { ...notice, gatewayReason, paymentId: payment.id, locationId };
-			return this.makeDraft(order, made, left, now, context);
+			return this.makeDraft(order, { ...told, paymentId: payment.id, locationId }, left, now, context);
 		});
 	}
 
-	/** A draft as it is saved. It is never for more than its payment has left, so that it can be confirmed (A-44). */
+	/**
+	 * A draft as it is saved. It is never for more than its payment has left, so that it can be confirmed (A-44). A case
+	 * staff discarded and its gateway has news of is a draft again on its own record, which keeps who discarded it and why.
+	 */
 	private async makeDraft(
 		order: Order,
 		told: NonNullable<PaymentDispute['otherCases']>[number] &
@@ -310,34 +328,40 @@ export class PaymentDisputesService {
 		context: TransactionContext,
 	): Promise<PaymentDispute> {
 		const at = now.toISOString();
+		const before = await this.discardedOf(told.paymentId, told.gateway, told.caseId);
 		const record = await this.withHold(
 			order,
 			PaymentDispute.parse({
 				...told,
-				id: `pdp_${randomUUID()}`,
+				id: before?.id ?? `pdp_${randomUUID()}`,
 				orderId: order.id,
 				orderNumber: order.orderNumber,
 				status: 'draft',
 				amount: Math.min(told.amount, left),
+				reportedAmount: told.amount > left ? told.amount : undefined,
+				discards: before?.discards,
 				createdAt: at,
 				updatedAt: at,
 			}),
 			context,
 		);
-		await this.insert(record, context);
+		const saved = await this.keep(record, before, context);
 		await this.noteOnOrder(order, record, 'draft', { amount: record.amount }, null, at, context, null, 'draft');
 		const about = { caseId: record.caseId };
 		await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], about, context);
-		return record;
+		return saved;
 	}
 
 	/**
 	 * In the step that closes a case: the oldest case that waited for it, about another part of the payment, becomes the
-	 * payment's draft, and the others wait for that one. None does when lost cases took the whole payment.
+	 * payment's draft, and the others wait for that one. None does when lost cases took the whole payment. One that was
+	 * discarded before has its turn for the news it waited with.
 	 */
 	private async nextWaiting(closed: PaymentDispute, now: Date, context: TransactionContext): Promise<void> {
 		const [next, ...otherCases] = casesWaiting(closed);
-		if (!next || (await this.records.findByCase(closed.gateway, next.caseId))) return;
+		if (!next) return;
+		const known = await this.records.findByCase(closed.gateway, next.caseId);
+		if (known && caseAnswered([known], next)) return;
 		const { orderId, paymentId, gateway, locationId } = closed;
 		const payment = (await this.payments.listByOrder(orderId)).find(({ id }) => id === paymentId) as OrderPayment;
 		const left = disputableLeft(payment, await this.records.listForOrder(orderId));
@@ -420,6 +444,43 @@ export class PaymentDisputesService {
 			);
 			await this.noteOnOrder(order, next, 'open', { heldINR: write.heldINR }, actorId, at, context);
 			return this.save(next, write.version, context);
+		});
+	}
+
+	/**
+	 * A draft that is no dispute of ours (developer, 2 Jan 2027), discarded with why. What it held is let go in the same
+	 * step: the order, the customer's wallet money, and its line in the Worklist, which lists the drafts. Nothing was
+	 * posted for it, so nothing is taken back in the books. A second press finds it discarded and changes nothing. The case
+	 * stays on record, so that the same notice again makes no new draft; a case that waited for this one has its turn.
+	 */
+	async discard(id: string, write: PaymentDisputeDiscardWrite, actorId: string | null, now = new Date()) {
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const record = await this.get(id, context);
+			if (record.status === 'discarded') return record;
+			if (record.status !== 'draft') throw refuse('payment_dispute_discard_not_draft');
+			if (record.version !== write.version) throw refuse('payment_dispute_changed');
+			const { orderId, caseId } = record;
+			const { reason } = write;
+			const order = await this.order(orderId);
+			const customerId = walletOwner(order.buyer);
+			if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
+			await this.noteOnOrder(order, record, 'discarded', {}, actorId, at, context, reason, 'discarded').catch(
+				orderMoved,
+			);
+			const about = { caseId, reason };
+			await this.log.append(actorId, 'paymentDispute.discard', 'order', orderId, [], about, context);
+			const told = [{ ...record, amount: record.reportedAmount ?? record.amount }, ...casesToldTwice(record)];
+			const discards = [...(record.discards ?? []), ...told.map((one) => ({ ...one, at, by: actorId, reason }))];
+			const saved = await this.save(
+				{ ...record, status: 'discarded', walletHeldINR: 0, discards },
+				record.version,
+				context,
+			);
+			await this.nextWaiting(saved, now, context);
+			// Another open case of the order may hold what this one let go of.
+			if (customerId) await this.wallet.settleHolds(customerId, orderId, context);
+			return saved;
 		});
 	}
 
@@ -579,9 +640,7 @@ export class PaymentDisputesService {
 				context,
 				null,
 				'lost',
-			).catch((error: unknown) => {
-				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
-			});
+			).catch(orderMoved);
 			if (customerId) {
 				const held = await this.wallet.holdFor(customerId, record, context);
 				if (toPaise(held) !== toPaise(walletLeftINR)) throw refuse('payment_dispute_changed');
@@ -668,14 +727,21 @@ export class PaymentDisputesService {
 	}
 
 	/** What the customer pays back on a lost dispute: into a bank or cash ledger, off the receivable. */
-	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
+	async recover(
+		id: string,
+		write: ChargebackRecoveryWrite,
+		actorId: string | null,
+		now = new Date(),
+		/** The person at the screen, for whose cash box the money lands in (R4-18). */
+		principal?: AuthenticatedPrincipal,
+	) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
 		const stamp = await this.checkStep('dispute.paidBackOn', write.on, record, now);
 		const { buyer } = await this.order(record.orderId);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
-			: await this.listedLanding(write.ledgerId as string);
+			: await this.listedLanding(write.ledgerId as string, actorId, principal);
 		const recovered = async (context: TransactionContext) => {
 			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
 			// day and the order's cash of any day, before anything of it is written.
@@ -757,9 +823,7 @@ export class PaymentDisputesService {
 			const order = await this.order(record.orderId);
 			if (!order.disputeHolds?.some((hold) => hold.disputeId === id)) throw refuse('payment_dispute_no_hold');
 			await this.noteOnOrder(order, record, 'letGo', {}, actorId, at, context, write.reason, 'letGo').catch(
-				(error: unknown) => {
-					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
-				},
+				orderMoved,
 			);
 			await this.log.append(
 				actorId,
@@ -797,12 +861,17 @@ export class PaymentDisputesService {
 	}
 
 	/** A screen with no payment methods set up: a cash or bank ledger from the books' list. */
-	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
+	private async listedLanding(
+		ledgerId: string,
+		actorId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<RecoveryLanding> {
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === ledgerId);
 		const kind = into ? ledgerClass(into, chart.groups) : 'other';
 		if (!into || kind === 'other')
 			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
+		await refuseOthersCashBox(this.cash, chart, into.id, actorId, principal);
 		// Cash is cash whichever list it was picked from: its receipt says so, and the limit on cash counts it.
 		return { ledgerId: into.id, facts: kind === 'cash' ? { method: 'cash' } : {}, used: [] };
 	}
@@ -1114,7 +1183,8 @@ export class PaymentDisputesService {
 			| 'writeOffAsked'
 			| 'writtenOff'
 			| 'writeOffDeclined'
-			| 'letGo',
+			| 'letGo'
+			| 'discarded',
 		detail: Record<string, number>,
 		by: string | null,
 		at: string,
@@ -1295,10 +1365,24 @@ export class PaymentDisputesService {
 		return order;
 	}
 
-	async get(id: string): Promise<PaymentDispute> {
-		const record = await this.records.get(id);
+	async get(id: string, context?: TransactionContext): Promise<PaymentDispute> {
+		const record = await this.records.get(id, context);
 		if (!record) throw new NotFoundException(accountsRefusal('payment_dispute_not_found'));
 		return record;
+	}
+
+	/**
+	 * The record of a payment's case that staff discarded, read in the step: a case has one record, so it is used again
+	 * when the case comes back or staff record it themselves.
+	 */
+	private async discardedOf(paymentId: string, gateway: string, caseId: string): Promise<PaymentDispute | null> {
+		const known = await this.records.findByCase(gateway, caseId);
+		return known?.status === 'discarded' && known.paymentId === paymentId ? known : null;
+	}
+
+	/** A case as it stands now: on a record of its own, or on the one it had when it was discarded (`before`). */
+	private keep(record: PaymentDispute, before: PaymentDispute | null, context: TransactionContext) {
+		return before ? this.save(record, before.version, context) : this.insert(record, context);
 	}
 
 	private insert(record: PaymentDispute, context: TransactionContext): Promise<PaymentDispute> {

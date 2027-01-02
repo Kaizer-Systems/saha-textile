@@ -52,6 +52,7 @@ import type {
 	PaymentDispute,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
+	PaymentDisputeDiscardWrite,
 	PaymentDisputeOpenWrite,
 	PaymentRequest,
 	PaymentRequestCheck,
@@ -319,6 +320,11 @@ export class OrdersGateway {
 
 	confirmDispute(disputeId: string, body: PaymentDisputeConfirmWrite): Observable<PaymentDispute> {
 		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/confirm'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** A draft that is no dispute of ours, discarded with the reason. */
+	discardDispute(disputeId: string, body: PaymentDisputeDiscardWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/discard'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	lostPreview(disputeId: string, creditNoteId: string | null): Observable<DisputeLostPreview> {

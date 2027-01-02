@@ -319,6 +319,7 @@ export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] 
 		phone: doc.phone ?? null,
 		phoneVerified: doc.phoneVerified ?? false,
 		status: (doc.status as Customer['status']) ?? 'active',
+		activatedAt: isoOrNull(doc.activatedAt),
 		displayName: doc.displayName,
 		identities,
 		addresses: ((doc.addresses ?? []) as Customer['addresses']).map(savedAddressOf),

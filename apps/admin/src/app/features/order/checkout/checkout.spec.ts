@@ -343,14 +343,13 @@ describe('AddCustomerModal', () => {
 		const { page, gateway, modal } = create();
 		const created = vi.fn();
 		page.created.subscribe(created);
-		page.form.patchValue({ ...valid, channelSms: true, channelWhatsapp: true, status: 'active' });
+		page.form.patchValue({ ...valid, channelSms: true, channelWhatsapp: true });
 		page.submit();
 		await settle();
 		expect(gateway.create).toHaveBeenCalledWith({
 			displayName: 'Asha',
 			email: 'a@b.co',
 			phone: '+919000000000',
-			status: 'active',
 			activationChannels: ['email', 'sms', 'whatsapp'],
 		});
 		expect(created).toHaveBeenCalledOnce();
@@ -370,19 +369,17 @@ describe('AddCustomerModal', () => {
 		}
 	});
 
-	it('falls back for an unknown dial code, a blank status and blank text', () => {
+	it('falls back for an unknown dial code and blank text', () => {
 		const { page, gateway } = create();
 		page.form.patchValue({ ...valid, country_code: '0000', channelEmail: false, channelSms: true });
-		page.form.controls['status']?.clearValidators();
 		page.form.controls['name']?.clearValidators();
 		page.form.controls['email']?.clearValidators();
-		page.form.patchValue({ status: '', name: null, email: null });
+		page.form.patchValue({ name: null, email: null });
 		page.submit();
 		expect(gateway.create).toHaveBeenCalledWith({
 			displayName: '',
 			email: '',
 			phone: '+00009000000000',
-			status: 'pending',
 			activationChannels: ['sms'],
 		});
 	});

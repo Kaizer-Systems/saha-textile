@@ -33,6 +33,7 @@ const customersHarness = () => {
 	const customers = {
 		list: vi.fn(async () => 'page'),
 		findById: vi.fn(async () => customer() as unknown),
+		hold: vi.fn((id: string): Promise<unknown> => (customers.findById as (id: string) => Promise<unknown>)(id)),
 		findByEmail: vi.fn(async () => null as unknown),
 		create: vi.fn(async (row: unknown) => row),
 		update: vi.fn(async () => customer() as unknown),
@@ -202,7 +203,9 @@ describe('AdminCustomersService', () => {
 
 	describe('updating', () => {
 		it('sends only what changed', async () => {
-			h.customers.findById.mockResolvedValue(customer({ status: 'disabled' }));
+			h.customers.findById.mockResolvedValue(
+				customer({ status: 'disabled', activatedAt: '2026-11-01T00:00:00.000Z' }),
+			);
 			await h.service.update('cus_1', {} as never, 'adm_1');
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
 			await h.service.update(
@@ -234,14 +237,15 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('resends activation unless already active', async () => {
-			await h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never);
+			const asked = { activationChannels: ['email' as const], expectedUpdatedAt: null };
+			await h.service.resendActivation('cus_1', asked, 'adm_1');
 			expect(h.notifications.send).toHaveBeenCalledTimes(1);
 			const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
 			expect(sent.variables.activate_url).toBe(`/auth/activate?token=${sent.variables.token}`);
 			h.customers.findById.mockResolvedValue(customer({ status: 'active' }));
-			await expect(
-				h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never),
-			).rejects.toMatchObject({ response: { issues: [{ code: 'customer_already_active' }] } });
+			await expect(h.service.resendActivation('cus_1', asked, 'adm_1')).rejects.toMatchObject({
+				response: { issues: [{ code: 'customer_already_active' }] },
+			});
 		});
 	});
 

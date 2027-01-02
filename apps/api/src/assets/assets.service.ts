@@ -76,6 +76,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
+import { CashPayments } from '../cash/cash-payments';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { BooksViewDays } from '../date-rules/books-view-days';
@@ -95,6 +96,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
+import { refuseOthersCashBox } from '../returns/refund-cash-box';
 import {
 	carriesRun,
 	chargedInBooks,
@@ -200,6 +202,8 @@ export class AssetsService {
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 		/** A day only looked at: not after today, nor before the books and their oldest entry. */
 		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
+		/** R4-18: an asset is bought out of, and sold into, only a cash box of a location the person works at. */
+		@Inject(CashPayments) private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	/** The day the company's books start (Settings › Company), when set. */
@@ -489,6 +493,8 @@ export class AssetsService {
 			throw refuse('asset_earlier_depreciation_needed', { tag: write.name });
 		if (opening.depreciatedThrough && !write.acquisition.ledgerId) throw refuse('asset_cost_ledger_needed');
 		const by = principal?.userId ?? null;
+		if (write.acquisition.kind === 'post')
+			await refuseOthersCashBox(this.cash, await this.ledger.chart(), write.acquisition.ledgerId, by, principal);
 		const assetLedgerId =
 			write.acquisition.kind === 'books' && write.acquisition.ledgerId
 				? await this.fixedAssetLedger(write.acquisition.ledgerId)
@@ -637,22 +643,25 @@ export class AssetsService {
 	}
 
 	/**
-	 * The GST side of a sale: money goes with a price and into a cash box or a bank; GST (and any more payable on the
-	 * sale) needs a registration the asset's location falls under, not on composition that day, and a rate in force
-	 * that day. Another State than the registration's means IGST.
+	 * The GST side of a sale: money goes with a price and into a bank or a cash box, a box only of a location the person
+	 * works at (R4-18). GST (and any more payable on the sale) needs a registration the asset's location falls under,
+	 * not on composition that day, and a rate in force that day. Another State than the registration's means IGST.
 	 */
 	private async saleOf(
 		asset: FixedAsset,
 		write: AssetDisposal,
+		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ sale: { gstRatePct: number; interState: boolean } | null; gstRegistrationId: string | null }> {
 		const priced = write.proceedsINR > 0;
 		if (priced && !write.receivedInLedgerId) throw refuse('asset_sale_ledger_needed');
 		if (!priced && (write.sale || write.receivedInLedgerId)) throw refuse('asset_sale_without_price');
-		if (
-			write.receivedInLedgerId &&
-			!payingChart(await this.ledger.chart()).ledgers.some((l) => l.id === write.receivedInLedgerId)
-		)
-			throw refuse('asset_sale_ledger_not_money');
+		if (write.receivedInLedgerId) {
+			const chart = await this.ledger.chart();
+			if (!payingChart(chart).ledgers.some((l) => l.id === write.receivedInLedgerId))
+				throw refuse('asset_sale_ledger_not_money');
+			const by = principal?.userId ?? null;
+			await refuseOthersCashBox(this.cash, chart, write.receivedInLedgerId, by, principal);
+		}
 		if (!write.sale && !write.extraGst) return { sale: null, gstRegistrationId: null };
 		const registrationId = (await this.gstPlaces?.registrationOf(asset.locationId)) ?? null;
 		const registration = registrationId ? await this.company?.getRegistration(registrationId) : null;
@@ -721,7 +730,7 @@ export class AssetsService {
 			monthsBehind(asset, write.on).filter((month) => chargedByRun(current.run, month, yearStart)),
 		);
 		if (first) throw refuse('asset_disposal_month_first', { month: first });
-		const { sale, gstRegistrationId } = await this.saleOf(current, write);
+		const { sale, gstRegistrationId } = await this.saleOf(current, write, principal);
 		const depreciation = depreciationToDay(asset, write.on, yearStart);
 		const figures = disposalFigures({
 			costPaise: asset.costPaise,

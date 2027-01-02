@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { DisputeHoldReleaseWrite, PaymentDisputeDiscardWrite } from '@saha-textile/contracts';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,7 @@ import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testin
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { MIN_REASON } from '@features/purchasing/shared/reason-popup';
 
 import { Details } from './details';
 
@@ -26,6 +28,8 @@ const h = vi.hoisted(() => ({
 	/** The day the person picks in a reason window that asks one, and what the window was given for it. */
 	day: '',
 	dayAsked: null as unknown,
+	/** The last reason window's words. */
+	asked: null as { body?: string; params?: Record<string, unknown>; least?: number } | null,
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
@@ -55,8 +59,10 @@ vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (
 		_modals: unknown,
-		{ act, day }: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+		ask: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
 	) => {
+		const { act, day } = ask;
+		h.asked = ask;
 		h.dayAsked = day;
 		day?.value.set(h.day);
 		return typeof h.reason === 'string' ? act(h.reason) : h.reason;
@@ -151,6 +157,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 	const gateway = {
 		approveDisputeWriteOff: vi.fn(() => of({})),
 		letDisputeHoldGo: vi.fn(() => of({})),
+		discardDispute: vi.fn(() => of({})),
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
@@ -1126,6 +1133,8 @@ describe('the order page: actions', () => {
 		await page.onDisputeAction({ kind: 'letGo', dispute: draft as never });
 		expect(gateway.letDisputeHoldGo).toHaveBeenCalledWith('d1', { reason: 'The buyer is closing the case' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_let_go_done');
+		// The button opens at the length the API takes, and not before.
+		expect(h.asked?.least).toBe(DisputeHoldReleaseWrite.shape.reason.minLength);
 		// Pressed again by someone else meanwhile: said in the page's language, inside the reason pop-up.
 		gateway.letDisputeHoldGo.mockReturnValueOnce(
 			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
@@ -1146,6 +1155,42 @@ describe('the order page: actions', () => {
 		h.reason = 'Called the buyer';
 	});
 
+	it('discards a draft dispute with a reason, naming the other number of the same chargeback', async () => {
+		const draft = { id: 'd1', status: 'draft', kind: 'dispute', caseId: 'PP-D-1', amount: 60, version: 2 };
+		data.set(detail());
+		const { page, notifier, gateway } = render();
+		h.reason = 'PayPal closed the case';
+		const discard = (over: Record<string, unknown> = {}) =>
+			page.onDisputeAction({ kind: 'discard', dispute: { ...draft, ...over } as never });
+		await discard();
+		expect(gateway.discardDispute).toHaveBeenCalledWith('d1', { version: 2, reason: 'PayPal closed the case' });
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_discarded');
+		expect(h.asked?.body).toBe('dsp_discard_text');
+		expect(h.asked?.least ?? MIN_REASON).toBe(PaymentDisputeDiscardWrite.shape.reason.minLength);
+		const otherCases = [
+			{ caseId: '8AB-REV', amount: 60 },
+			{ caseId: 'PP-D-2', amount: 40 },
+		];
+		await discard({ otherCases });
+		expect([h.asked?.body, h.asked?.params?.['others']]).toEqual(['dsp_discard_text_others', '8AB-REV']);
+		// A draft for less than PayPal named, as lost cases left no more: its other number is known by what PayPal named.
+		await discard({ amount: 25, reportedAmount: 60, otherCases });
+		expect(h.asked?.params?.['others']).toBe('8AB-REV');
+		// Confirmed by someone else meanwhile: said in the page's language, inside the reason pop-up.
+		const code = 'payment_dispute_discard_not_draft';
+		gateway.discardDispute.mockReturnValueOnce(
+			throwError(() => ({ status: 409, error: { issues: [{ code, message: '' }] } })),
+		);
+		await expect(discard()).rejects.toThrow(ORDER_REFUSALS.en[`ret_problem_${code}`]);
+		// Closed without a word: nothing is sent, and the page reads the order again.
+		const sent = gateway.discardDispute.mock.calls.length;
+		h.reason = null;
+		await discard();
+		expect(gateway.discardDispute).toHaveBeenCalledTimes(sent);
+		expect(h.invalidate).toHaveBeenCalled();
+		h.reason = 'Called the buyer';
+	});
+
 	it('words each dispute stage in History (W15, W17)', () => {
 		data.set(detail());
 		const { page } = render();
@@ -1163,6 +1208,8 @@ describe('the order page: actions', () => {
 			line('open', { heldINR: 10_291, caseId: 'PP-D-1' }).text,
 		]).toEqual(['ord_hist_dispute_open', 'ord_hist_dispute_held(₹10,291|PP-D-1)']);
 		expect(line('draft', { caseId: 'PP-D-1' }).text).toBe('ord_hist_dispute_case(PP-D-1)');
+		const gone = line('discarded', { caseId: 'PP-D-1' });
+		expect([gone.lead, gone.text]).toEqual(['ord_hist_dispute_discarded', 'ord_hist_dispute_case(PP-D-1)']);
 		expect(line('won', { backINR: 10_228 }).text).toBe('ord_hist_dispute_back(₹10,228)');
 		expect(line('lost', { owedINR: 5_500, walletINR: 4_680 }).text).toBe(
 			'ord_hist_dispute_owed(₹5,500) · ord_hist_dispute_wallet(₹4,680)',

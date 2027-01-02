@@ -99,6 +99,7 @@ import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-o
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
 import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
 import { listPhotosOfDrafts } from '../migrations/photos-of-product-drafts';
+import { markCustomersWhoFinished } from '../migrations/customers-who-finished';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { nameShopDetailsPlaces } from '../migrations/shop-details-from-their-places';
@@ -944,5 +945,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Product drafts (2 Jan 2027): a draft keeps the form as it is, with the pictures of its variants in places no lookup could name, so Media said that such a photo is used nowhere, and it could go to the Trash and be deleted for good. A draft lists the photos it holds beside its form now, in the same save. This step writes the list for the drafts saved before. Nothing else of a draft changes, not even the day it was saved, and no photo is touched: one that lies in the Trash already stays there and is no longer deleted for good while a draft names it. Safe to run twice: a list that is right is left alone',
 		half: 'expand',
 		up: () => listPhotosOfDrafts(),
+	},
+	{
+		id: '0160-customers-who-finished',
+		description:
+			'Customers who finished signing up (2 Jan 2027): staff could set an account to Disabled and then to Active although its customer never opened the activation link, and so never accepted the terms. An account keeps the moment its customer finished now, and staff make only such an account active. This step writes the moment for the accounts from before: the day of their answer to the terms, or else of the password they set, the Google or Facebook account they came with, or a sign-in. An account that is active with none of them counts as finished on the day it was made, so nobody who can sign in is locked out. It says how many there are of each kind, and how many never finished; they get a new link before they can be active. Nothing else of an account changes, not its status either. Safe to run twice: an account with a moment is left alone',
+		half: 'expand',
+		up: () => markCustomersWhoFinished(),
 	},
 ];

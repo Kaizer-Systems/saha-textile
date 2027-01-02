@@ -240,6 +240,7 @@ async function main(): Promise<void> {
 				phoneVerified: true,
 				displayName: shape.displayName,
 				status: 'active',
+				activatedAt: new Date().toISOString(),
 				identities: identitiesFor(shape, email),
 				addresses: addressesFor(shape, index),
 				contacts: [],

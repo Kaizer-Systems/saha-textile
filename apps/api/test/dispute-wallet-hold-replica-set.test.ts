@@ -19,6 +19,7 @@ import {
 	PaymentDispute,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
+	PaymentDisputeDiscardWrite,
 	PaypalRefundWrite,
 	PriceAdjustmentWrite,
 } from '@saha-textile/contracts';
@@ -208,6 +209,13 @@ describe.skipIf(!canRun())('the wallet money of a disputed payment', { timeout: 
 			OWNER_ID,
 		);
 
+	const discarded = (id_: string, version: number) =>
+		disputes().discard(
+			id_,
+			PaymentDisputeDiscardWrite.parse({ version, reason: 'PayPal closed the case before it took money' }),
+			OWNER_ID,
+		);
+
 	/** The wallet as it stands, and what each of the order's cases holds of it, the oldest first. */
 	const wallet = async () => ({
 		balance: await wallets.balance(customerId),
@@ -327,6 +335,33 @@ describe.skipIf(!canRun())('the wallet money of a disputed payment', { timeout: 
 			expect(await wallet()).toEqual({ balance: 500, held: 0, cases: [0] });
 			await refund(await lowered(2, 200));
 			expect(await wallet()).toEqual({ balance: 700, held: 0, cases: [0] });
+		});
+
+		it('is free again once the draft is discarded, and a later refund of the payment stays free', async () => {
+			const draft = await notice();
+			await refund(await lowered(1, 500));
+			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [500] });
+			// The refund changed what the case holds, so a pop-up opened before it is refused.
+			expect(await refusal(discarded(draft.id, draft.version))).toBe('payment_dispute_changed');
+			await discarded(draft.id, (await caseNow(draft.id)).version);
+			expect(await wallet()).toEqual({ balance: 500, held: 0, cases: [0] });
+			await refund(await lowered(2, 200));
+			expect(await wallet()).toEqual({ balance: 700, held: 0, cases: [0] });
+			// Told again by the hourly check: nothing is held. With news, the payment's money in the wallet is.
+			await notice('a', { source: 'scheduled' });
+			expect(await wallet()).toEqual({ balance: 700, held: 0, cases: [0] });
+			await notice('a', { kind: 'chargeback' });
+			expect(await wallet()).toEqual({ balance: 700, held: 700, cases: [700] });
+		});
+
+		it('is held when it lands while the draft is being discarded, and free once that is pressed again', async () => {
+			const draft = await notice();
+			const note = await lowered(1, 500);
+			meanwhile(MongoPaymentDisputeRepository.prototype, 'get', 'after', () => refund(note));
+			expect(await refusal(discarded(draft.id, draft.version))).toBe('payment_dispute_changed');
+			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [500] });
+			await discarded(draft.id, (await caseNow(draft.id)).version);
+			expect(await wallet()).toEqual({ balance: 500, held: 0, cases: [0] });
 		});
 
 		it('goes first when the case is lost, and only the rest is owed by the customer', async () => {

@@ -204,7 +204,10 @@ Activation links (one per channel, 48 hours) and "verify your email" links (24 h
 stop working, so a late tap is told `link_expired` rather than `link_invalid`; a spent link is `link_used`. Activating
 claims the link and ends the account's other activation links in one transaction, turns the account active only if it
 was waiting (an account staff blocked stays blocked), marks only the address the link came to as proven, and writes the
-terms row, both offer switches when ticked, and the password when one was typed. Staff-created accounts always start waiting for activation.
+terms row, both offer switches when ticked, and the password when one was typed. Staff-created accounts always start
+waiting for activation. The account keeps the moment of it (`activatedAt`), and staff can't make an account active
+without it. When staff disable or lock an account, every link its customer still holds ends in the same step and reads
+`link_expired` ([Customers](/admin/customers#finished-signing-up)).
 
 ## Coupons
 

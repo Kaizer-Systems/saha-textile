@@ -41,6 +41,8 @@ export type CustomerUpdateInput = {
 	email?: string;
 	phone?: string | null;
 	status?: CustomerStatus;
+	/** Only for an account that is active and has no moment kept, from before it was. */
+	activatedAt?: string;
 };
 
 /**

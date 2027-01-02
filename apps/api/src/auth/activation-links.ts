@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Customer, NotificationChannel, PasswordResetToken } from '@saha-textile/contracts';
 import {
 	type CustomerRepository,
+	type EmailVerificationTokenRepository,
 	greetingName,
 	type NotificationPort,
 	type PasswordResetTokenRepository,
@@ -11,7 +12,12 @@ import {
 	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
-import { CUSTOMER_REPOSITORY, NOTIFICATION_PORT, PASSWORD_RESET_TOKEN_REPOSITORY } from '../infra/tokens';
+import {
+	CUSTOMER_REPOSITORY,
+	EMAIL_VERIFICATION_TOKEN_REPOSITORY,
+	NOTIFICATION_PORT,
+	PASSWORD_RESET_TOKEN_REPOSITORY,
+} from '../infra/tokens';
 import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
 import { holdsTheAddress, linkProblem } from './activation.service';
 import { AuthService, LINK_ROW_KEPT_MS } from './auth.service';
@@ -37,8 +43,13 @@ export class ActivationLinks {
 		private readonly waiting: WaitingMessages,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: Pick<NotificationPort, 'send'>,
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY)
-		private readonly resets: Pick<PasswordResetTokenRepository, 'create' | 'endActivations' | 'findByHash'>,
+		private readonly resets: Pick<
+			PasswordResetTokenRepository,
+			'create' | 'endActivations' | 'expireAllForUser' | 'findByHash'
+		>,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findById'>,
+		@Inject(EMAIL_VERIFICATION_TOKEN_REPOSITORY)
+		private readonly verifications: Pick<EmailVerificationTokenRepository, 'expireAllForUser'>,
 	) {
 		waiting.onSend('customer_activation', (message) => this.message(message));
 	}
@@ -85,6 +96,16 @@ export class ActivationLinks {
 			messages.push(message);
 		}
 		return messages;
+	}
+
+	/**
+	 * Every link the customer still holds ends, in the caller's step, as staff disable or lock the account: the activation,
+	 * a new password and "verify your email". Each reads "expired", and a message still waiting with one is not sent.
+	 */
+	async end(customerId: string): Promise<void> {
+		const now = new Date().toISOString();
+		await this.resets.expireAllForUser(customerId, now);
+		await this.verifications.expireAllForUser(customerId, now);
 	}
 
 	/** Sends them now. The links stand whatever happens here; staff can send new ones from the customer's page. */

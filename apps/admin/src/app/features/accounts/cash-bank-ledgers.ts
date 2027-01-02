@@ -35,9 +35,9 @@ export function cashLedgers(chart: ChartOfAccounts | undefined): Ledger[] {
 }
 
 /**
- * The accounts this person may pay money back from, cash and bank apart: a cash box of a location they don't work at is
- * left out, as the server refuses it on save (R4-18). `cashElsewhere`: every cash ledger of the books is such a box.
- * Money that comes in may go to any of them, so those pop-ups list `cashAndBankLedgers`.
+ * The accounts this person may pay money from, or put money into that comes in, cash and bank apart: a cash box of a
+ * location they don't work at is left out, as the server refuses it on save (R4-18). `cashElsewhere`: every cash ledger
+ * of the books is such a box.
  */
 export function ledgersToPayFrom(chart: PersonChart | undefined): {
 	payFrom: Ledger[];
@@ -90,14 +90,13 @@ export const NO_LEDGERS_WORDS: Readonly<Record<NoCash, string>> = {
 /**
  * The accounts money is given back from, for every pop-up that gives it back: cash ledgers for cash, bank and overdraft
  * ledgers for the other ways, `payFrom` for both, and what to say where a way has none (`NO_LEDGERS_WORDS`): `why`, and
- * `whyCash` for cash. Someone who may not read them is told so without asking the server. `all`: every cash and bank
- * ledger, for money that comes in.
+ * `whyCash` for cash. Money that comes in goes to the same ones. Someone who may not read them is told so without asking
+ * the server.
  */
 export async function readPayingLedgers(
 	gateway: Pick<LedgerGateway, 'chart'>,
 	held: readonly string[],
 ): Promise<{
-	all: Ledger[];
 	payFrom: Ledger[];
 	cash: Ledger[];
 	bank: Ledger[];
@@ -105,9 +104,9 @@ export async function readPayingLedgers(
 	whyCash: NoCash;
 }> {
 	if (!mayReadPayingLedgers(held))
-		return { all: [], payFrom: [], cash: [], bank: [], why: 'not_allowed', whyCash: 'not_allowed' };
+		return { payFrom: [], cash: [], bank: [], why: 'not_allowed', whyCash: 'not_allowed' };
 	const chart = await firstValueFrom(gateway.chart()).catch(() => undefined);
 	const { cashElsewhere, ...own } = ledgersToPayFrom(chart);
 	const why = chart ? 'none' : 'failed';
-	return { all: cashAndBankLedgers(chart), ...own, why, whyCash: cashElsewhere ? 'none_here' : why };
+	return { ...own, why, whyCash: cashElsewhere ? 'none_here' : why };
 }

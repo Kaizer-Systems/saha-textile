@@ -24,6 +24,13 @@ describe.each(['en', 'bn'] as const)('a refused step on a transfer, in %s', (lan
 		return said(lang, key, params);
 	};
 
+	it('asks for another cash box when the carrier’s money was to go into another location’s (R4-18)', () => {
+		expect(sentence(refusedStep('location_out_of_scope', { cashBox: 1 }))).toBe(
+			said(lang, 'payroll_problem_location_out_of_scope'),
+		);
+		expect(sentence(refusedStep('location_out_of_scope'))).toBe(said(lang, 'cash_problem_location_out_of_scope'));
+	});
+
 	it('has words for every code, with the piece it is about', () => {
 		for (const code of TRANSFER_CODES) {
 			const words = sentence(refusedStep(`${code}:ST-KAT-0901`, {}, `${code}:ST-KAT-0901`));

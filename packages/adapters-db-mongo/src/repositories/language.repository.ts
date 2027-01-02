@@ -71,7 +71,7 @@ export class MongoLanguageRepository implements LanguageRepository {
 		return new MongoTransactionManager().withTransaction(
 			async (context) => {
 				const session = sessionFrom(context);
-				if (await LanguageModel.exists({}).session(session ?? null)) return false;
+				if (await LanguageModel.findOne({}, { _id: 1 }, { session }).lean()) return false;
 				const rows = records.map((record) => LanguageRecord.parse(record));
 				await LanguageModel.insertMany(
 					rows.map((row) => ({ _id: row.code, ...toDoc(row) })),

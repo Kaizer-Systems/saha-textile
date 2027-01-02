@@ -83,7 +83,9 @@ describe.skipIf(!canRun())('gift card money past its last day', { timeout: 240_0
 	const expired = async (lot: GiftCardLot) =>
 		(await cards.entriesOfCard(lot.cardId))
 			.filter((entry) => entry.kind === 'expired' && entry.lotId === lot.id)
-			.map((entry) => [entry.key, entry.amountINR]);
+			.map((entry) => [entry.key, entry.amountINR] as const)
+			// Both rounds here have the same moment, and the card's lines of one moment stand in any order.
+			.sort(([a], [b]) => (a < b ? -1 : 1));
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);

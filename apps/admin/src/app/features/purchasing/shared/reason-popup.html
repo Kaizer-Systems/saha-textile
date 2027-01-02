@@ -1,6 +1,11 @@
 @if (ask(); as asking) {
 <div class="modal-header">
-	<h2 id="reason_popup_title">{{ asking.title | transloco: asking.params ?? {} }}</h2>
+	<h2
+		id="reason_popup_title"
+		class="pe-5"
+	>
+		{{ asking.title | transloco: asking.params ?? {} }}
+	</h2>
 	<button
 		type="button"
 		class="btn btn-close"

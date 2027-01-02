@@ -544,6 +544,55 @@
 		{
 			"in": ["GiftCardsService.sweep"],
 			"reason": "The round's parts save by themselves, each card, order, day or lot in a step of its own, and the next round finds again what a stopped one left."
+		},
+		{
+			"in": ["CreditRemindersService.sendClaimed"],
+			"reason": "The invoice's claim and its row on the waiting list are one step. The email goes after it under its own key, a claim whose email did not go is given back, and a copy that stops in between leaves the row: the round asks the send record and gives the claim back unless the email went."
+		},
+		{
+			"in": ["CreditReminderRound.sweep"],
+			"reason": "One invoice at a time, each finished by its own write or its own claim. After a stop the next round reads the rest again, and an invoice marked as settled is read again once its money is taken back."
+		},
+		{
+			"in": ["PaymentRequestSweep.sweep"],
+			"reason": "One request at a time. Each is asked about at its gateway and ends in a step of its own with its order; one left over by a stop is read again by the next round."
+		},
+		{
+			"in": ["OrderNoticesService.send"],
+			"reason": "The order's messages go one by one, each under its own key, and stay on the waiting list until all are done. A stop leaves the rest to the round."
+		},
+		{
+			"in": [
+				"PaymentRequestsService.ask",
+				"PaymentRequestsService.create",
+				"PaymentRequestsService.finish",
+				"PaymentRequestsService.settleMaking"
+			],
+			"reason": "The request is saved as being made before its gateway is asked, with the moment it is looked up again. What the gateway made is then kept, and the order changed, in one step. A stop in between leaves the saved request to the round, which finds the gateway's by our number and makes it the order's or stops it."
+		},
+		{
+			"in": ["PaymentRequestsService.stopAtGateway", "PaymentRequestsService.askAgain"],
+			"reason": "A link that no longer counts has ended in the step that replaced it, with the moment its gateway is asked again. Stopping it at the gateway follows, one link at a time, and the round repeats what a stop leaves over."
+		},
+		{
+			"in": ["PaymentRequestsService.apply"],
+			"reason": "The payments, the request, the order, the late refund's voucher and the messages' rows are one step. What follows repeats itself: the messages wait on their list, and the refund round sends a voucher that was not answered."
+		},
+		{
+			"in": ["PaymentRequestsService.sendRefund"],
+			"reason": "The voucher holds what went back and is sent again by the refund round under its own reference; the message waits on its list. A stop in between leaves out only the order's history line, which a refund the gateway answers later does not have either."
+		},
+		{
+			"in": ["PaymentRequestsService.cancel"],
+			"reason": "One copy claims the cancel, which runs out by itself. The gateway cancels first; the request and its order follow in one step. Pressed again after a stop, a request the gateway holds as over ends here as well."
+		},
+		{
+			"in": ["RupeeOrderService.switch"],
+			"reason": "The first order is cancelled and the new one made under its key in one step, with the moment the old links are asked about again. Stopping those links at their gateway follows, and the round repeats it after a stop."
+		},
+		{
+			"in": ["PayPageWalletService.pay", "PayPageWalletService.payOnce"],
+			"reason": "The link is claimed on the database's clock and the claim runs out by itself. The rest to pay is saved as being made before its gateway is asked; the wallet's money, the link's end and the order are one step; the receipt waits on its list and the round stops the old link. Pressed again, a payment already made is answered as made."
 		}
 	],
 	"each": [
@@ -796,6 +845,10 @@
 		{
 			"in": ["GiftCardsService.lapse"],
 			"reason": "Each last day is one step: its lots emptied, their lines and the day's journal. A round that stops goes on with the days that are left."
+		},
+		{
+			"in": ["OrderNoticesService.deliver"],
+			"reason": "One message for each way to reach the buyer, each under its own key in the send record: sent again after a stop, the ones that went are not sent twice."
 		}
 	],
 	"toDo": {
@@ -810,24 +863,10 @@
 				"AdminOrdersService.raise": 2,
 				"AdminOrdersService.recordPayment": 3,
 				"BusinessReceiptsService.record": 2,
-				"CreditReminderRound.sweep": 4,
-				"CreditRemindersService.sendClaimed": 4,
 				"OpenOrdersService.close": 2,
-				"OrderNoticesService.send": 2,
-				"PaymentRequestSweep.sweep": 3,
-				"PaymentRequestsService.apply": 5,
-				"PaymentRequestsService.ask": 2,
-				"PaymentRequestsService.askAgain": 2,
-				"PaymentRequestsService.cancel": 3,
-				"PaymentRequestsService.create": 2,
-				"PaymentRequestsService.finish": 2,
-				"PaymentRequestsService.sendMessage": 3,
-				"PaymentRequestsService.sendRefund": 2,
-				"PaymentRequestsService.settleMaking": 2,
-				"PaymentRequestsService.stopAtGateway": 2,
-				"RupeeOrderService.switch": 3
+				"PaymentRequestsService.sendMessage": 3
 			},
-			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
+			"each": ["AdminOrderCreateService.saveNewAddresses"]
 		},
 		"api/delivery-bills": {
 			"several": {
@@ -875,8 +914,6 @@
 		},
 		"api/shop-checkout": {
 			"several": {
-				"PayPageWalletService.pay": 3,
-				"PayPageWalletService.payOnce": 5,
 				"ShopCheckoutService.create": 4,
 				"ShopCheckoutService.firstFree": 2,
 				"ShopCheckoutService.place": 4,

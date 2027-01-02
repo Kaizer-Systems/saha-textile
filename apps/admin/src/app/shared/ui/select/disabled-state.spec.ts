@@ -156,7 +156,7 @@ describe('a theme dropdown that is disabled', () => {
 		const { page, settle, listOf } = await drawn();
 		const many = listOf('many');
 		const enter = () => {
-			many.hoveringOption.set(page.rows[1] as never);
+			many['hoveringOption'].set(page.rows[1] as never);
 			many.keyDown(new KeyboardEvent('keydown', { key: 'Enter' }));
 		};
 		const chosen = () => [many.selectedOption].flat().map((row) => row?.value);

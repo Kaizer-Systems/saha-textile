@@ -4,6 +4,8 @@ import { todayInIndia } from '../packages/core-domain/src/days/days';
 
 import {
 	AdminApi as Api,
+	ensureBooksTakeLastMonth,
+	ensureMoneyLands,
 	ensurePounds,
 	ensureSahaTextileShipping,
 	ensureShopMakesTaxInvoices,
@@ -218,6 +220,9 @@ test.describe('The whole business, end to end', () => {
 		// (the demo catalogue has none). Its cost stays the one its purchase below records.
 		await ensureShopMakesTaxInvoices(api);
 		await giveHsn([PRODUCT]);
+		// The books are set up by whichever spec comes first; from then on money that arrives needs the account it came to.
+		await ensureBooksTakeLastMonth(api);
+		await ensureMoneyLands(api);
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({

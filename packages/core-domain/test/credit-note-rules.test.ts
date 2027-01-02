@@ -16,6 +16,8 @@ import {
 	inputTaxReversalPosting,
 	keepsPieces,
 	keptPieceLines,
+	linesByWhatIsLeft,
+	linesOverTheirInvoice,
 	moneyTakenBefore,
 	oppositePosting,
 	writeOffInputTax,
@@ -106,7 +108,12 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 			totalINR: 4_680,
 			outcome: 'restock',
 		});
-		const rest = creditLinesFor(invoice, [{ lineId: 'a', quantity: 2 }], new Map([['a', 1]]));
+		const rest = creditLinesFor(
+			invoice,
+			[{ lineId: 'a', quantity: 2 }],
+			new Map([['a', 1]]),
+			moneyTakenBefore([{ lines: first }]),
+		);
 		expect(rest[0]).toMatchObject({
 			quantity: 2,
 			taxableINR: 8_914.29,
@@ -134,10 +141,10 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 		expect(taken.has('delivery')).toBe(false);
 		// One of three pieces: a third of what is left; then the last two take the rest, to the paisa.
 		const first = creditLinesFor(invoice, [{ lineId: 'a', quantity: 1 }], new Map(), taken);
-		expect(first[0]).toMatchObject({ taxableINR: 4_361.91, cgstINR: 109.05, sgstINR: 109.05, totalINR: 4_580 });
+		expect(first[0]).toMatchObject({ taxableINR: 4_361.91, cgstINR: 109.05, sgstINR: 109.04, totalINR: 4_580 });
 		const after = moneyTakenBefore([{ lines: lowered }, { lines: first }]);
 		const rest = creditLinesFor(invoice, [{ lineId: 'a', quantity: 2 }], new Map([['a', 1]]), after);
-		expect(rest[0]).toMatchObject({ taxableINR: 8_723.81, cgstINR: 218.09, sgstINR: 218.09, totalINR: 9_160 });
+		expect(rest[0]).toMatchObject({ taxableINR: 8_723.81, cgstINR: 218.09, sgstINR: 218.1, totalINR: 9_160 });
 		// Tax head by tax head the three notes add up to the invoice line exactly.
 		const sum = (field: 'taxableINR' | 'sgstINR') =>
 			Math.round((lowered[0]![field] + first[0]![field] + rest[0]![field]) * 100) / 100;
@@ -153,13 +160,15 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 
 	it('takes the tax out of a price adjustment at the line’s own rate, and skips lines not lowered', () => {
 		const lowered = priceAdjustmentLines(
-			[line({ quantity: 1, totalINR: 4_680 }), line({ lineId: 'b' })],
+			[
+				line({ quantity: 1, taxableINR: 4_457.14, cgstINR: 111.43, sgstINR: 111.43, totalINR: 4_680 }),
+				line({ lineId: 'b' }),
+			],
 			[
 				{ lineId: 'a', lowerByINR: 500 },
 				{ lineId: 'b', lowerByINR: 0 },
 				{ lineId: 'x', lowerByINR: 100 },
 			],
-			false,
 		);
 		expect(lowered).toHaveLength(1);
 		// Audit F-13: CGST and SGST are the same figure; the value takes the odd paisa.
@@ -220,7 +229,7 @@ describe('a faulty or wrong piece the buyer keeps (owner, 30 Nov Q8)', () => {
 	it('takes an earlier price cut off, and counts the piece as gone for every later note', () => {
 		const cut = {
 			kind: 'price_adjustment' as const,
-			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }], false),
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }]),
 		};
 		expect(kept(3, piecesGoneBefore([cut]), moneyTakenBefore([cut]))[0]?.totalINR).toBe(13_740);
 		const first = { kind: 'price_adjustment' as const, lines: kept(1) };
@@ -617,10 +626,88 @@ describe('the delivery charge given back', () => {
 	});
 });
 
+describe('a draft by what its invoice has left (2 Jan 2027)', () => {
+	const none = new Map<string, number>();
+	/** Sent back in one piece after the other, both drafted while nothing was credited yet. */
+	const piece = (quantity = 1) => creditLinesFor([line()], [{ lineId: 'a', quantity, outcome: 'restock' }]);
+	const inForce = (...lines: ReturnType<typeof piece>[]) => {
+		const notes = lines.map((own) => ({ kind: 'goods_returned' as const, lines: own }));
+		return [piecesGoneBefore(notes), moneyTakenBefore(notes)] as const;
+	};
+
+	it('takes the rest of the line once the other pieces are gone, and is as it was when they are not', () => {
+		const draft = {
+			kind: 'goods_returned' as const,
+			lines: [...piece(2), deliveryShareLine({ shippingINR: 0 })],
+		};
+		expect(linesByWhatIsLeft([line()], draft, none, new Map())).toEqual(draft.lines);
+		const [goods, delivery] = linesByWhatIsLeft([line()], draft, ...inForce(piece()));
+		expect(goods).toMatchObject({ quantity: 2, outcome: 'restock', taxableINR: 8_914.29, totalINR: 9_360 });
+		expect(delivery).toEqual(draft.lines[1]);
+	});
+
+	it('keeps the amount of a price cut, its tax by what the line has left; and a line its invoice lacks as it is', () => {
+		const cut = (lowerByINR: number) => ({
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR }]),
+		});
+		const before = inForce(piece(2));
+		expect(linesByWhatIsLeft([line()], cut(4_680), ...before)[0]).toMatchObject({
+			unitPriceINR: 1_560,
+			totalINR: 4_680,
+			taxableINR: 4_457.15,
+		});
+		// More than the line has left stays as it was agreed, for its refusal to name what is left.
+		expect(linesByWhatIsLeft([line()], cut(5_000), ...before)).toEqual(cut(5_000).lines);
+		const elsewhere = { ...cut(100), lines: cut(100).lines.map((row) => ({ ...row, lineId: 'z' })) };
+		expect(linesByWhatIsLeft([line()], elsewhere, ...before)).toEqual(elsewhere.lines);
+	});
+
+	it('says again how much a piece is lowered by when the pieces an older note cancels are worth less', () => {
+		const older = {
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 1, piecesCancelled: 1 }]),
+		};
+		const cut = {
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }]),
+		};
+		const [lowered] = linesByWhatIsLeft([line()], older, piecesGoneBefore([cut]), moneyTakenBefore([cut]));
+		expect(lowered).toMatchObject({ piecesCancelled: 1, totalINR: 4_580, unitPriceINR: 1_526.67 });
+	});
+
+	it('two lines of one note for the same invoice line follow each other', () => {
+		const twice = creditLinesFor(
+			[line()],
+			[
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'a', quantity: 2 },
+			],
+		);
+		expect(twice.map((row) => row.taxableINR)).toEqual([4_457.14, 8_914.29]);
+		expect(twice.map((row) => row.totalINR)).toEqual([4_680, 9_360]);
+	});
+
+	it('a price cut above what its own line has left is named with what is left, whatever the other lines have', () => {
+		const invoice = [line(), line({ lineId: 'b', sku: 'KAT-1' })];
+		const over = (lowerByINR: number, ...before: ReturnType<typeof piece>[]) =>
+			linesOverTheirInvoice(
+				priceAdjustmentLines(invoice, [{ lineId: 'a', lowerByINR }]),
+				invoice,
+				moneyTakenBefore(before.map((lines) => ({ lines }))),
+			);
+		expect(over(14_040)).toEqual([]);
+		expect(over(14_040.01)).toEqual([{ sku: 'BAN-3', leftINR: 14_040 }]);
+		expect(over(9_360.01, piece())).toEqual([{ sku: 'BAN-3', leftINR: 9_360 }]);
+		expect(linesOverTheirInvoice([deliveryShareLine({ shippingINR: 0 })], invoice, new Map())).toEqual([]);
+	});
+});
+
 describe('a price lowered for pieces that never went', () => {
-	it('says how many pieces the note cancels', () => {
+	it('says how many pieces the note cancels, and gives back their share of the line as for pieces that came back', () => {
+		// The pieces decide, not the amount they were asked for with.
 		expect(
-			priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 105, piecesCancelled: 1 }], false),
-		).toMatchObject([{ lineId: 'a', totalINR: 105, piecesCancelled: 1 }]);
+			priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 4_679.99, piecesCancelled: 1 }]),
+		).toMatchObject([{ lineId: 'a', quantity: 3, unitPriceINR: 1_560, totalINR: 4_680, piecesCancelled: 1 }]);
 	});
 });

@@ -83,6 +83,7 @@ import {
 	debitNotePosting,
 	type DebitNoteRepository,
 	deliveryShareLine,
+	formatRupees,
 	fromPaise,
 	gatewayRefundReference,
 	gaveBackINR,
@@ -93,6 +94,9 @@ import {
 	istDay,
 	ledgerClass,
 	type LedgerRepository,
+	type LineMoney,
+	linesByWhatIsLeft,
+	linesOverTheirInvoice,
 	moneyTakenBefore,
 	noteGaveBack,
 	noteLeftINR,
@@ -280,6 +284,26 @@ const NOTES_TO = '9999-12-31';
 
 /** Notes still in force against an invoice: issued, not cancelled and not undone by a debit note. */
 const inForce = (note: CreditNote): boolean => note.status === 'issued' && !note.debitNoteId;
+
+/** What the notes in force on an invoice took: pieces and money of each line, and what the notes come to together. */
+interface Credited {
+	pieces: Map<string, number>;
+	money: number;
+	notes: readonly CreditNote[];
+	taken: Map<string, LineMoney>;
+}
+
+/** Every amount on a note, to tell whether working it out again changed it. */
+const figuresOf = (note: CreditNote): string =>
+	[note, ...note.lines]
+		.flatMap(({ taxableINR, cgstINR, sgstINR, igstINR, totalINR }) => [
+			taxableINR,
+			cgstINR,
+			sgstINR,
+			igstINR,
+			totalINR,
+		])
+		.join(' ');
 
 /** B7-ED5: how many times a credit note's paid refund was undone; the next refund is the next round. */
 const refundUndos = (note: Pick<CreditNote, 'refund'>): number => note.refund?.undone?.length ?? 0;
@@ -902,7 +926,7 @@ export class ReturnsService {
 	}
 
 	/** Pieces and money already given back on an invoice by notes in force. */
-	private async credited(invoiceId: string, skip: string | null, context?: TransactionContext) {
+	private async credited(invoiceId: string, skip: string | null, context?: TransactionContext): Promise<Credited> {
 		const notes = (await this.notes.listForInvoice(invoiceId, context)).filter((n) => inForce(n) && n.id !== skip);
 		return {
 			// NA-30: pieces that came back, never arrived or were lost, and pieces a price-adjustment note cancelled.
@@ -927,6 +951,7 @@ export class ReturnsService {
 	 */
 	private async draft(
 		invoice: TaxInvoice,
+		credited: Credited,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
 			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays' | 'fault' | 'stockLocationId'>>,
 		lines: CreditNoteLine[],
@@ -938,8 +963,6 @@ export class ReturnsService {
 			input.kind === 'price_adjustment' || input.kind === 'not_sent'
 				? lines
 				: [...lines, deliveryShareLine(invoice)];
-		// OS-15 (audit verdict, 23 Dec 2026): a note that takes everything its invoice has left takes exactly that.
-		const before = await this.credited(invoice.id, null);
 		const date = istDay(now);
 		return CreditNote.parse({
 			id: `cn_${randomUUID()}`,
@@ -958,7 +981,8 @@ export class ReturnsService {
 			placeOfSupply: invoice.placeOfSupply,
 			interState: invoice.interState,
 			lines: all,
-			...noteTotals(all, invoiceLeft(invoice, before.notes)),
+			// OS-15 (audit verdict, 23 Dec 2026): a note that takes everything its invoice has left takes exactly that.
+			...noteTotals(all, invoiceLeft(invoice, credited.notes)),
 			...(await this.kindOn(invoice, date, null)),
 			ratesPendingCa: invoice.ratesPendingCa,
 			createdAt: now.toISOString(),
@@ -966,11 +990,7 @@ export class ReturnsService {
 		});
 	}
 
-	private refuseIfProblems(
-		note: CreditNote,
-		invoice: TaxInvoice,
-		credited: { pieces: Map<string, number>; money: number; notes: readonly CreditNote[] },
-	) {
+	private refuseIfProblems(note: CreditNote, invoice: TaxInvoice, credited: Credited) {
 		const [problem] = creditNoteProblems({
 			lines: note.lines,
 			invoice,
@@ -981,7 +1001,36 @@ export class ReturnsService {
 			creditedPieces: credited.pieces,
 			kind: note.kind,
 		});
+		// Each line gives back at most what it has left: what one line has no room for is never another line's money.
+		const over = linesOverTheirInvoice(note.lines, invoice.lines, credited.taken);
+		if (over.length) {
+			const left = namesInWords(over.map(({ sku, leftINR }) => `${sku} ${formatRupees(leftINR)}`));
+			throw new BadRequestException(accountsRefusal(`credit_note_problem:more_than_the_line:${left}`));
+		}
 		if (problem) throw new BadRequestException(accountsRefusal(`credit_note_problem:${problem}`));
+	}
+
+	/**
+	 * The other drafts of an invoice, worked out again in the step that issued, cancelled or undid a note on it. A draft's
+	 * figures are a copy of what its invoice had left when it was made; this is how they follow it. One whose figures
+	 * change moves on a version, so somebody who has the old ones open is told, and its edit log says what it came to
+	 * before and after. Runs before the order's money is worked out, which counts the draft for cancelled pieces.
+	 */
+	private async draftsFollow(invoice: TaxInvoice, context: TransactionContext): Promise<void> {
+		const credited = await this.credited(invoice.id, null, context);
+		const left = invoiceLeft(invoice, credited.notes);
+		for (const draft of await this.notes.listForInvoice(invoice.id, context)) {
+			if (draft.status !== 'draft') continue;
+			const lines = linesByWhatIsLeft(invoice.lines, draft, credited.pieces, credited.taken);
+			const next = CreditNote.parse({ ...draft, lines, ...noteTotals(lines, left) });
+			if (figuresOf(next) === figuresOf(draft)) continue;
+			await this.saveNote(next, draft.version, context);
+			const diffs = [
+				{ field: 'total', before: draft.totalINR, after: next.totalINR },
+				{ field: 'taxable', before: draft.taxableINR, after: next.taxableINR },
+			].filter(({ before, after }) => before !== after);
+			await this.log(null, 'creditNote.save', 'creditNote', draft.id, { lines: lines.length }, context, diffs);
+		}
 	}
 
 	/** Make the credit note (B3 → B4): a draft from the checked return, at the pieces' own cost. */
@@ -1006,6 +1055,7 @@ export class ReturnsService {
 		);
 		const note = await this.draft(
 			invoice,
+			credited,
 			{
 				kind: 'goods_returned',
 				reason: REASON_WORDS[entry.reason],
@@ -1055,9 +1105,10 @@ export class ReturnsService {
 		if (fault) await this.refuseKeptPieces(orderId, fault.pieces, istDay(now));
 		const lines = fault
 			? keptPieceLines(invoice.lines, fault.pieces, before.pieces, before.taken)
-			: priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
+			: priceAdjustmentLines(invoice.lines, write.lines, before.pieces, before.taken);
 		const note = await this.draft(
 			invoice,
+			before,
 			{
 				kind: 'price_adjustment',
 				reason: write.reason,
@@ -1163,6 +1214,7 @@ export class ReturnsService {
 		);
 		const note = await this.draft(
 			invoice,
+			credited,
 			{ kind: 'not_sent', reason: NOT_SENT_REASON, refundTo: write.refundTo, returnId: null, shipmentId: null },
 			lines,
 			actorId,
@@ -1334,6 +1386,7 @@ export class ReturnsService {
 			const note = {
 				...(await this.draft(
 					invoice,
+					credited,
 					{
 						kind: input.kind,
 						reason: input.reason,
@@ -1494,33 +1547,19 @@ export class ReturnsService {
 		if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
 		const invoice = await this.invoice(note.invoiceId);
 		const credited = await this.credited(invoice.id, note.id);
-		let lines = note.lines;
-		if (note.kind !== 'price_adjustment' && write.lines.length) {
-			const goods = note.lines
-				.filter((l) => !l.delivery)
-				.map((l) => ({
-					...l,
-					quantity: Math.min(
-						l.quantity,
-						write.lines.find((w) => w.lineId === l.lineId)?.quantity ?? l.quantity,
-					),
-				}));
-			lines = [
-				...creditLinesFor(
-					invoice.lines,
-					goods.map((l) => ({
-						lineId: l.lineId,
-						quantity: l.quantity,
-						outcome: l.outcome,
-						unitCostINR: l.unitCostINR,
-						note: l.note,
-					})),
-					credited.pieces,
-					credited.taken,
-				),
-				deliveryShareLine(invoice),
-			];
-		}
+		// Fewer pieces where the person said so; then the whole draft by what the invoice has left.
+		const asked = note.lines.map((line) => {
+			const typed = write.lines.find((row) => row.lineId === line.lineId)?.quantity;
+			return note.kind === 'price_adjustment' || line.delivery || typed === undefined
+				? line
+				: { ...line, quantity: Math.min(line.quantity, typed) };
+		});
+		const lines = linesByWhatIsLeft(
+			invoice.lines,
+			{ kind: note.kind, lines: asked.filter((line) => line.quantity > 0) },
+			credited.pieces,
+			credited.taken,
+		);
 		const next = CreditNote.parse({
 			...note,
 			lines,
@@ -1779,12 +1818,18 @@ export class ReturnsService {
 		const at = now.toISOString();
 		const date = istDay(now);
 		const issued = await this.tx.withTransaction(async (context) => {
-			const note = await this.notes.get(id, context);
-			if (!note) throw new NotFoundException(accountsRefusal('credit_note_not_found'));
-			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
-			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
-			const invoice = await this.invoice(note.invoiceId);
-			const credited = await this.credited(invoice.id, note.id, context);
+			const drafted = await this.notes.get(id, context);
+			if (!drafted) throw new NotFoundException(accountsRefusal('credit_note_not_found'));
+			if (drafted.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
+			if (drafted.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
+			const invoice = await this.invoice(drafted.invoiceId);
+			const credited = await this.credited(invoice.id, drafted.id, context);
+			// Worked out once more by the notes in force now: what it takes is what its invoice has left, whatever the draft
+			// said when it was made.
+			const note = {
+				...drafted,
+				lines: linesByWhatIsLeft(invoice.lines, drafted, credited.pieces, credited.taken),
+			};
 			this.refuseIfProblems(note, invoice, credited);
 			const kind = await this.kindOn(invoice, date, note.deadline);
 			if (seen !== undefined && seen !== kind.commercial)
@@ -1849,6 +1894,7 @@ export class ReturnsService {
 				note.version,
 				context,
 			);
+			await this.draftsFollow(invoice, context);
 			// Kept on the account: only the money received above what the order is now worth moves there; the rest of the
 			// note has lowered what the buyer owes on this order. Read with the note in force, in this transaction.
 			const next =
@@ -1990,6 +2036,7 @@ export class ReturnsService {
 				note.version,
 				context,
 			);
+			await this.draftsFollow(await this.invoice(note.invoiceId), context);
 			await this.moneyFollows(next, actorId, now, context);
 			const promo = await this.takePromoOff(note, `creditNoteCancel:${note.id}`, actorId, context, now);
 			// S7: the sale stands again, so the commission this note took back is given back.
@@ -2579,6 +2626,7 @@ export class ReturnsService {
 			await this.debits.insert(debit, context);
 			const undone = CreditNote.parse({ ...note, debitNoteId: debit.id });
 			await this.saveNote(undone, note.version, context);
+			await this.draftsFollow(await this.invoice(note.invoiceId), context);
 			await this.moneyFollows(undone, actorId, now, context);
 			// The promotional gift card money given back for its pieces goes off the card again, as far as it is still there: a
 			// debit note is a tax paper and is never refused for what the buyer has spent. The money refunded stands, and

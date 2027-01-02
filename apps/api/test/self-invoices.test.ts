@@ -264,7 +264,7 @@ function setup(
 			dayChecks(),
 		),
 	);
-	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger };
+	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger, suppliers };
 }
 
 const issueOne = async (s: ReturnType<typeof setup>, patch: Record<string, unknown> = {}, now = NOW) => {
@@ -410,6 +410,29 @@ describe('a reverse-charge supply (D2)', () => {
 		expect(s.invoices.has(draft.id)).toBe(false);
 		s.invoices.set('si_gone', { ...draft, id: 'si_gone' });
 		await expect(s.service.remove('si_gone', owner)).rejects.toBeInstanceOf(ConflictException);
+	});
+
+	it('takes the supplier’s details of the moment it is issued, whatever the draft was saved with', async () => {
+		const s = setup();
+		const draft = await s.service.create(write() as never, owner, NOW);
+		s.invoices.set(draft.id, { ...draft, supplierGstin: '19AAAPB1234C1Z5' });
+		const now = vi.spyOn(s.suppliers, 'findById');
+		const issue = () => s.service.issue(draft.id, draft.version, owner, NOW);
+		// Registered since: this service from them takes their own bill, as the form would say.
+		now.mockResolvedValueOnce(supplier('sup_bose', { gstin: '19AAAPB1234C1Z5' }));
+		await expect(issue()).rejects.toThrow('supplier_has_gstin');
+		now.mockResolvedValueOnce(null);
+		await expect(issue()).rejects.toMatchObject(gone('supplier_not_found'));
+		expect(s.post).not.toHaveBeenCalled();
+		const address = { line: '4 Example Road', city: 'Patna', pin: '800001' };
+		now.mockResolvedValueOnce(supplier('sup_bose', { legalName: 'Bose Estates', stateCode: '10', address }));
+		const issued = await issue();
+		expect(issued).toMatchObject({
+			...{ supplierName: 'Bose Estates', supplierAddress: '4 Example Road, Patna 800001' },
+			...{ supplierStateCode: '10', interState: true, cgstINR: 0, sgstINR: 0, igstINR: 10_800, totalINR: 70_800 },
+		});
+		expect(issued).not.toHaveProperty('supplierGstin');
+		expect(s.post.mock.calls).toMatchObject([[{ about: { party: 'Bose Estates' } }]]);
 	});
 
 	it('issues it with an SI number, posts through roles, and flags one made after the 30 days', async () => {
@@ -686,6 +709,8 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 			supplierPaymentId: 'pay_1',
 			reverseChargeTaxINR: null,
 			journalVoucherId: null,
+			// As the supplier's record says now; the entry was made under another name.
+			payeeName: 'Bose Properties',
 			payeeAddress: 'KB Basu Road, Barasat 700124',
 		});
 		const unknown = await s.service.payPurchaseEntry(
@@ -694,7 +719,7 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 			undefined,
 			NOW,
 		);
-		expect([unknown.voucher.payeeAddress, unknown.voucher.createdBy]).toEqual(['', null]);
+		expect(unknown.voucher).toMatchObject({ payeeName: 'Nadia Weavers Co-op', payeeAddress: '', createdBy: null });
 		await expect(
 			s.service.payPurchaseEntry(
 				'pe_lost',

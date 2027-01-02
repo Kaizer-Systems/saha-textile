@@ -112,8 +112,8 @@ export class SupplierPrepaymentsService {
 		return locationId;
 	}
 
-	private async supplier(id: string): Promise<Supplier> {
-		const supplier = await this.suppliers.findById(id);
+	private async supplier(id: string, context?: TransactionContext): Promise<Supplier> {
+		const supplier = await this.suppliers.findById(id, context);
 		if (!supplier) throw new NotFoundException(accountsRefusal('supplier_unknown'));
 		return supplier;
 	}
@@ -195,7 +195,7 @@ export class SupplierPrepaymentsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<PaymentVoucher> {
-		const supplier = await this.supplier(supplierId);
+		await this.supplier(supplierId);
 		const stamp = await checkDay(this.dates, 'supplierAdvance.paidOn', write.paidOn, principal, { now });
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
@@ -208,6 +208,8 @@ export class SupplierPrepaymentsService {
 			await this.suppliers.claimPrepayments(supplierId, context);
 			const earlier = await this.vouchers.get(voucherId, context);
 			if (earlier) return { voucher: earlier, made: false };
+			// Their name and address of the moment the voucher is made: read in this step, which a save of them meets.
+			const supplier = await this.supplier(supplierId, context);
 			const cashOverLimit =
 				write.mode === 'cash' && this.cashPayments
 					? await this.cashPayments.answerFor(

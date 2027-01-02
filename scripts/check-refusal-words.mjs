@@ -717,7 +717,7 @@ export const ELSEWHERE = {
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
 	'returns/refund-vouchers.service.ts#answer': { codes: ['refund_voucher_changed'] },
 	'returns/returns.service.ts#deleteDraft': { codes: ['credit_note_not_draft'] },
-	'self-invoices/self-invoices.service.ts#build': {
+	'self-invoices/self-invoices.service.ts#suppliedBy': {
 		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceProblems`],
 	},
 	'self-invoices/self-invoices.service.ts#pay': {

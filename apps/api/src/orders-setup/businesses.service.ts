@@ -269,8 +269,8 @@ export class BusinessesService {
 		};
 	}
 
-	async get(id: string): Promise<Business> {
-		const business = await this.businesses.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Business> {
+		const business = await this.businesses.findById(id, context);
 		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}

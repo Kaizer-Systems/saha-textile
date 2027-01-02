@@ -158,7 +158,7 @@ export class PaymentDisputesController {
 		@Body(new ZodValidationPipe(ChargebackRecoveryWrite)) body: ChargebackRecoveryWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.disputes.recover(id, body, principal?.userId ?? null);
+		return this.disputes.recover(id, body, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('paymentDispute', 'see')

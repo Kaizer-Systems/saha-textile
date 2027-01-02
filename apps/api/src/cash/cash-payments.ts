@@ -67,7 +67,8 @@ export class CashPayments {
 
 	/**
 	 * The cash a payment leaves: the ledger named, a cash box of a location the person works at or another active ledger
-	 * under Cash in hand; else the one playing "cash".
+	 * under Cash in hand; else the one playing "cash". A box of another location is refused marked `cashBox`, so the
+	 * screen says it is the box, not the record, that the person can't use.
 	 */
 	async leaves(
 		ledgerId: string | null | undefined,
@@ -78,7 +79,7 @@ export class CashPayments {
 			throw refuse('payment_needs_a_cash_ledger');
 		const { all, locationIds } = await this.cash.access(principal);
 		if (othersBoxLedgers(await this.repo.boxes(), { all, ids: locationIds }).includes(ledgerId))
-			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope', { cashBox: 1 }));
 		return { id: ledgerId };
 	}
 

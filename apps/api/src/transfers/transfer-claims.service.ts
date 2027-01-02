@@ -29,6 +29,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { addingOnce } from '../common/once/adding-once';
+import { CashPayments } from '../cash/cash-payments';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -65,6 +66,7 @@ export class TransferClaimsService {
 		@Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'>,
 		@Inject(CashReceiptLimit) private readonly cash: Pick<CashReceiptLimit, 'refuseOver'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
+		@Inject(CashPayments) private readonly boxes: Pick<CashPayments, 'leaves'>,
 	) {}
 
 	/** The transfer as it stands, for a step on its claim by this person. */
@@ -83,14 +85,21 @@ export class TransferClaimsService {
 		return transfer;
 	}
 
-	/** Which of these ledgers are cash; the ledger the money lands in must be cash or a bank. */
-	private async landing(ledgerId: string): Promise<{ cash: (id: string | null) => boolean }> {
+	/**
+	 * Which of these ledgers are cash; the ledger the money lands in must be cash or a bank, and a cash box only one of a
+	 * location the person works at (R4-18).
+	 */
+	private async landing(
+		ledgerId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ cash: (id: string | null) => boolean }> {
 		const chart = await this.ledger.chart();
 		const classOf = (id: string | null) => {
 			const ledger = chart.ledgers.find((row) => row.id === id);
 			return ledger ? ledgerClass(ledger, chart.groups) : 'other';
 		};
 		if (classOf(ledgerId) === 'other') throw refuse('transfer_claim_needs_cash_or_bank');
+		if (classOf(ledgerId) === 'cash') await this.boxes.leaves(ledgerId, principal);
 		return { cash: (id) => classOf(id) === 'cash' };
 	}
 
@@ -106,7 +115,7 @@ export class TransferClaimsService {
 	): Promise<StockTransfer> {
 		const amountINR = roundMoney(write.amountINR);
 		if (amountINR <= 0) throw refuse('transfer_claim_amount');
-		const { cash } = await this.landing(write.ledgerId);
+		const { cash } = await this.landing(write.ledgerId, principal);
 		const pay = async (context: TransactionContext): Promise<StockTransfer> => {
 			const transfer = await this.claimed(id, write.version, principal, context);
 			const problem = carrierClaimProblem(carrierClaimOf(transfer), amountINR);

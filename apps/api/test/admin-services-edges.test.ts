@@ -219,14 +219,15 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('resends activation unless already active', async () => {
-			await h.service.resendActivation('cus_1', { activationChannels: ['email'] }, 'adm_1');
+			const asked = { activationChannels: ['email' as const], expectedUpdatedAt: null };
+			await h.service.resendActivation('cus_1', asked, 'adm_1');
 			expect(h.notifications.send).toHaveBeenCalledTimes(1);
 			const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
 			expect(sent.variables.activate_url).toBe(`/auth/activate?token=${sent.variables.token}`);
 			h.customers.findById.mockResolvedValue(customer({ status: 'active' }));
-			await expect(
-				h.service.resendActivation('cus_1', { activationChannels: ['email'] }, 'adm_1'),
-			).rejects.toMatchObject({ response: { issues: [{ code: 'customer_already_active' }] } });
+			await expect(h.service.resendActivation('cus_1', asked, 'adm_1')).rejects.toMatchObject({
+				response: { issues: [{ code: 'customer_already_active' }] },
+			});
 		});
 	});
 

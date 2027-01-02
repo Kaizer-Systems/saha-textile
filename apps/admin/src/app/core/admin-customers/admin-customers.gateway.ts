@@ -103,6 +103,8 @@ export interface UpdateCustomerAddressInput {
 
 export interface ResendCustomerActivationInput {
 	activationChannels: NotificationChannel[];
+	/** `updatedAt` of the customer as staff saw them: an account somebody else disabled since is not put back to waiting. */
+	expectedUpdatedAt: string | null;
 }
 
 export interface CustomerOrder {

@@ -502,7 +502,10 @@ describe('FormCustomer.resendActivation', () => {
 		const { page, gateway } = ready();
 		page.resendActivation();
 		await settle();
-		expect(gateway.resendActivation).toHaveBeenCalledWith('c1', { activationChannels: ['email'] });
+		expect(gateway.resendActivation).toHaveBeenCalledWith('c1', {
+			activationChannels: ['email'],
+			expectedUpdatedAt: null,
+		});
 	});
 });
 
@@ -588,7 +591,10 @@ describe('Active for a customer who never finished signing up', () => {
 		answers(Promise.resolve(['sms']));
 		await choose('active');
 		await settle();
-		expect(gateway.resendActivation).toHaveBeenCalledExactlyOnceWith('c1', { activationChannels: ['sms'] });
+		expect(gateway.resendActivation).toHaveBeenCalledExactlyOnceWith('c1', {
+			activationChannels: ['sms'],
+			expectedUpdatedAt: FIRST,
+		});
 		expect(notification.showSuccess).toHaveBeenCalledExactlyOnceWith('cust_new_link_sent Asha');
 		expect(client.invalidateQueries.mock.calls.map(([asked]) => asked.queryKey)).toEqual([
 			['admin-customers'],

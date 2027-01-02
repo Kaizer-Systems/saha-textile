@@ -291,9 +291,16 @@ export class FormCustomer {
 	}));
 
 	private readonly resendMutation = injectMutation(() => ({
-		mutationFn: (vars: { customerId: string; activationChannels: NotificationChannel[] }) =>
+		mutationFn: (vars: {
+			customerId: string;
+			activationChannels: NotificationChannel[];
+			expectedUpdatedAt: string | null;
+		}) =>
 			lastValueFrom(
-				this.gateway.resendActivation(vars.customerId, { activationChannels: vars.activationChannels }),
+				this.gateway.resendActivation(vars.customerId, {
+					activationChannels: vars.activationChannels,
+					expectedUpdatedAt: vars.expectedUpdatedAt,
+				}),
 			),
 		onSuccess: (customer) => {
 			// The account waits for its customer now, also one that was disabled or locked; what was typed in Details stays.
@@ -613,7 +620,14 @@ export class FormCustomer {
 				none: 'at_least_one_channel_required',
 			},
 		});
-		if (activationChannels) this.resendMutation.mutate({ customerId: customer.id, activationChannels });
+		if (activationChannels) this.sendNewLink(customer, activationChannels);
+	}
+
+	private sendNewLink(
+		{ id: customerId, updatedAt }: Pick<AdminCustomer, 'id' | 'updatedAt'>,
+		activationChannels: NotificationChannel[],
+	): void {
+		this.resendMutation.mutate({ customerId, activationChannels, expectedUpdatedAt: updatedAt ?? null });
 	}
 
 	/** What Details shows now, in the order it is filled in. */
@@ -688,7 +702,7 @@ export class FormCustomer {
 			return;
 		}
 
-		this.resendMutation.mutate({ customerId: id, activationChannels: channels });
+		this.sendNewLink({ id, updatedAt: this.customer()?.updatedAt }, channels);
 	}
 
 	/**

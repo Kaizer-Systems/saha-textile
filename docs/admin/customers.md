@@ -71,7 +71,7 @@ Only the customer can finish their sign-up: by registering on the shop (with a p
 
 - **Active** is refused for an account without that moment, whether it is **Pending**, **Disabled** or **Locked** (`customer_activation_needed`). An account that is active always counts as finished. An account from before 2 January 2027 got its moment from a [release step](/deployment/release-steps).
 - When staff pick **Active** for such a customer, the page reads the customer again. If they still haven't finished, the **Status** box goes back to what it was and a pop-up offers **Send a new link**, by email, by SMS or both, to the email and phone saved on the account.
-- A new link sets the account to **Pending** and ends the older links, in one step. What is typed on the form and not saved stays.
+- A new link sets the account to **Pending** and ends the older links, in one step. If somebody else changed a **Disabled** or **Locked** account since the page read it, no link goes and the account stays as it is (`stale_revision`). What is typed on the form and not saved stays.
 - Setting an account to **Disabled** or **Locked** ends every link its customer still holds (activation, a new password, "verify your email"), in the same step.
 - A customer who finished can be set to any status, and back to **Active**. A new activation link is refused for them (`customer_already_active`, or `customer_signed_up_before` when the account isn't active).
 

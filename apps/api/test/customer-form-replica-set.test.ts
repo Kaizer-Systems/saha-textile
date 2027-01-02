@@ -110,7 +110,12 @@ function copy(sent: NotificationMessage[] = []) {
 	return {
 		open: (id: string) => route.get(id),
 		save: (id: string, form: UpdateCustomerRequest) => route.update(id, form, staff, { id: 'req-1' } as never),
-		sendLink: (id: string) => route.resend(id, { activationChannels: ['email'] }, staff, {} as never),
+		/** A new link, pressed on the page as `seen` shows the customer, or as they stand now. */
+		sendLink: async (id: string, seen?: Customer) => {
+			const { updatedAt } = seen ?? (await route.get(id));
+			const asked = { activationChannels: ['email' as const], expectedUpdatedAt: updatedAt ?? null };
+			return route.resend(id, asked, staff, {} as never);
+		},
 		/** The customer opens the link of this message and accepts the terms: what turns the account on. */
 		openLink: async ({ variables }: NotificationMessage) => {
 			const now = new Date().toISOString();
@@ -291,8 +296,9 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 
 		it('keeps one link open when a new one is sent twice at the same moment', async () => {
 			for (let round = 0; round < 4; round += 1) {
-				const { id } = await customer({ status: 'disabled' });
-				const sends = await raceAtOnce(2, () => copy().sendLink(id));
+				const opened = await customer({ status: 'disabled' });
+				const { id } = opened;
+				const sends = await raceAtOnce(2, () => copy().sendLink(id, opened));
 				expect(sends.map(({ ok }) => ok)).toEqual([true, true]);
 				expect(await standing(id)).toEqual(['pending', false, 1]);
 				expect(await lines(id)).toEqual(['customer.update']);
@@ -303,16 +309,14 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 			for (let round = 0; round < 6; round += 1) {
 				const opened = await waits();
 				const [link, save] = await raceAtOnce(2, (index) =>
-					index ? copy().save(opened.id, form(opened, { status: 'disabled' })) : copy().sendLink(opened.id),
+					index
+						? copy().save(opened.id, form(opened, { status: 'disabled' }))
+						: copy().sendLink(opened.id, opened),
 				);
-				expect(link?.ok).toBe(true);
-				// Sent after the save, the link puts the account back to waiting; sent before it, it ended with it.
-				const [status, finished, open] = await standing(opened.id);
-				expect([finished, save?.ok]).toEqual([false, true]);
-				expect([
-					['disabled', 0],
-					['pending', 1],
-				]).toContainEqual([status, open]);
+				expect(save?.ok).toBe(true);
+				// Sent before the save, the link ended with it; sent after it, it would undo what staff didn't see.
+				expect(await standing(opened.id)).toEqual(['disabled', false, 0]);
+				if (link && !link.ok) expect(link.error).toMatchObject(OLDER);
 			}
 		});
 

@@ -33,7 +33,7 @@ import {
 
 import { customerChanges, customerLine } from '../addresses/address-book.service';
 import { ActivationLinks } from '../auth/activation-links';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
@@ -273,7 +273,7 @@ export class AdminCustomersService {
 						),
 					);
 				this.assertActivationDestinations(body.activationChannels, held.email, held.phone);
-				const customer = await this.waitingAgain(held, staff);
+				const customer = await this.waitingAgain(held, body.expectedUpdatedAt, staff);
 				return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
 			},
 			({ messages }) => messages,
@@ -282,9 +282,13 @@ export class AdminCustomersService {
 		return customer;
 	}
 
-	/** In the caller's step: an account staff disabled or locked is set to wait for its customer, with its line in the log. */
-	private async waitingAgain(held: Customer, staff: string): Promise<Customer> {
+	/**
+	 * In the caller's step: an account staff disabled or locked is set to wait for its customer, with its line in the log.
+	 * Only as they saw it: one somebody else disabled meanwhile stays so, and the press is refused.
+	 */
+	private async waitingAgain(held: Customer, seen: string | null, staff: string): Promise<Customer> {
 		if (held.status === 'pending') return held;
+		refuseOlderCopy(seen, held.updatedAt ?? null);
 		return this.log.step(customerLine('customer.update', held.id, staff), async () => {
 			const waiting = (await this.customers.update(held.id, { status: 'pending' })) as Customer;
 			return { result: waiting, entityId: held.id, diffs: customerChanges(held, waiting) };

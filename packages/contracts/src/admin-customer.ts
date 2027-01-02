@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { SavedAddressWrite } from './address-book';
-import { EnglishName, Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
+import { EnglishName, filledFrom, Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
 import { AddressInput, Customer, CustomerStatus } from './customer';
 import { NotificationChannel } from './notification';
 
@@ -129,12 +129,15 @@ export type UpdateCustomerAddressRequest = z.infer<typeof UpdateCustomerAddressR
 
 /**
  * Re-send activation (`POST /admin/customers/:customerId/activation/resend`). Only for a customer who never finished
- * signing up; one staff disabled or locked waits for activation again with it, or the link could never open.
+ * signing up; one staff disabled or locked waits for activation again with it, or the link could never open. Only then
+ * is `expectedUpdatedAt` compared, the customer's own `updatedAt` as staff saw it: an account somebody else disabled
+ * since is left as it is.
  *
  * Channels are optional on resend: omit to reuse the last set the service remembered
  * is not persisted yet, so callers should restate them. Min 1 when provided.
  */
 export const ResendCustomerActivationRequest = z.object({
 	activationChannels: z.array(NotificationChannel).min(1),
+	...filledFrom,
 });
 export type ResendCustomerActivationRequest = z.infer<typeof ResendCustomerActivationRequest>;

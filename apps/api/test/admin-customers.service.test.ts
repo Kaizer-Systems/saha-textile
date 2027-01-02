@@ -335,8 +335,9 @@ describe('AdminCustomersService', () => {
 	});
 
 	describe('a new link for a customer who never finished', () => {
-		const resend = (log?: SettingsSteps) =>
-			service(log).resendActivation('cus_test_1', { activationChannels: ['email'] }, 'adm_1');
+		const SEEN = '2027-01-02T05:00:00.000Z';
+		const resend = (log?: SettingsSteps, expectedUpdatedAt: string | null = SEEN) =>
+			service(log).resendActivation('cus_test_1', { activationChannels: ['email'], expectedUpdatedAt }, 'adm_1');
 
 		it('puts an account staff disabled or locked back to waiting, with its line in the edit log', async () => {
 			const lines: [SettingsLine, SavedSetting<unknown>][] = [];
@@ -346,7 +347,7 @@ describe('AdminCustomersService', () => {
 				return saved.result;
 			};
 			for (const status of ['disabled', 'locked'] as const) {
-				customers.findById.mockResolvedValue(customerFixture({ status }));
+				customers.findById.mockResolvedValue(customerFixture({ status, updatedAt: SEEN }));
 				customers.update.mockImplementation(async (_id: string, patch: Partial<Customer>) => {
 					customers.findById.mockResolvedValue(customerFixture(patch));
 					return customerFixture(patch);
@@ -362,6 +363,17 @@ describe('AdminCustomersService', () => {
 			// One that waits already is not written again.
 			expect(await resend({ step })).toMatchObject({ status: 'pending' });
 			expect([customers.update.mock.calls.length, lines]).toEqual([2, []]);
+		});
+
+		it('leaves an account that somebody else disabled since staff saw it, and minds nothing else they saved', async () => {
+			const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+			customers.findById.mockResolvedValue(customerFixture({ status: 'disabled', updatedAt: SEEN }));
+			await expect(resend(undefined, '2027-01-02T04:00:00.000Z')).rejects.toMatchObject(OLDER);
+			customers.findById.mockResolvedValue(customerFixture({ status: 'locked', updatedAt: undefined }));
+			await expect(resend()).rejects.toMatchObject(OLDER);
+			expect([customers.update.mock.calls, notifications.send.mock.calls]).toEqual([[], []]);
+			customers.findById.mockResolvedValue(customerFixture({ status: 'pending', updatedAt: SEEN }));
+			expect(await resend(undefined, null)).toMatchObject({ status: 'pending' });
 		});
 
 		it('is refused for a customer who finished, whatever the account stands at, and for one who is gone', async () => {

@@ -31,8 +31,10 @@ import type {
 	CreateLayoutRequest,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	SaveLayoutDraft,
 	WordsMap,
 	WordsMapBand,
@@ -70,8 +72,10 @@ export type {
 	CreateLayoutRequest,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	SaveLayoutDraft,
 };
 
@@ -98,7 +102,7 @@ export class PageBuilderGateway {
 	}
 
 	/** P3: refused (400, issues `page_settings_incomplete` [field, locale]) until every shop language is filled. */
-	saveSettings(type: string, body: PageSettings): Observable<AdminBuilderPage> {
+	saveSettings(type: string, body: PageSettingsUpdate): Observable<AdminBuilderPage> {
 		return this.http.put<AdminBuilderPage>(
 			this.url(`/pages/${encodeURIComponent(type)}/settings`),
 			body,
@@ -212,11 +216,11 @@ export class PageBuilderGateway {
 		);
 	}
 
-	/** SG-15: bring back the layout that showed before the one showing now. */
-	putBack(type: string): Observable<AdminBuilderPage> {
+	/** SG-15: bring back the layout that showed before the one showing now, named as the page offered it. */
+	putBack(type: string, revisionId: string): Observable<AdminBuilderPage> {
 		return this.http.post<AdminBuilderPage>(
 			this.url(`/pages/${encodeURIComponent(type)}/put-back`),
-			{},
+			{ revisionId },
 			PAGE_EXPLAINS_ERRORS,
 		);
 	}
@@ -266,7 +270,7 @@ export class PageBuilderGateway {
 		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, saidByPage(context));
 	}
 
-	updateBlock(id: string, body: SaveBlockRequest): Observable<AdminSavedBlockRow> {
+	updateBlock(id: string, body: UpdateBlockRequest): Observable<AdminSavedBlockRow> {
 		return this.http.put<AdminSavedBlockRow>(this.url(`/blocks/${encodeURIComponent(id)}`), body);
 	}
 

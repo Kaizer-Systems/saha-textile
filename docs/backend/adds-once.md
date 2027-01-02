@@ -21,6 +21,9 @@ source_of_truth:
     - apps/api/test/accuracy/saves-once.ts
     - scripts/check-adds-once.mjs
     - scripts/adds-once.json
+    - apps/api/src/common/coded-refusal.ts
+    - scripts/check-forms-carry-copy.mjs
+    - scripts/forms-carry-copy.json
 ---
 
 # Saves that add something once
@@ -154,3 +157,34 @@ node scripts/check-adds-once.mjs --list    # every route that writes, with its m
 
 A script, seed or test that posts to a marked route sends a key too. The header passes CORS for both apps and is never
 written to a log.
+
+## A save that writes over a record
+
+It adds nothing, so it needs no key. It has another danger: two people open the same record, and the second save writes its
+whole form over the first one's. A permission that was taken away comes back, and nobody is told. So the form names the copy
+it was made from, and the API refuses an older one:
+
+1. **The contract asks for the copy**: `expectedUpdatedAt`, the record's `updatedAt` as the form read it, or null when
+   nobody has saved one yet. It can't be left out. A record that counts its saves sends its `revision` or `version` instead.
+   A list put in another order sends `expectedIds`: its rows as they stood before one was moved. A photo's words and web
+   file name send `asRead`, the words as the form read them: the photo's `updatedAt` also moves while its sizes are made.
+   So do a mailbox's vacation reply and signature: Gmail keeps them and doesn't say when they were changed.
+2. **The service compares it in its step**, with the record as that step reads it:
+   `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`, or `refuseOlderOrder` for a list's order and
+   `refuseOlderText` for words. Of two saves at the same moment, the second reads what the
+   first one wrote. It answers 409 `stale_revision` and says nothing of what the record holds.
+3. **The form remembers what it was filled from.** A newer copy that arrives fills it again only while nothing was changed.
+   After that what was typed stays, and the save is refused with "Someone else saved this first. Reload to see their
+   changes." (`saidRefusalKey`, the same on every page).
+4. **A replica-set test has two people open the record**: the first saves, the second is refused, and what the first one
+   saved stands.
+
+A save that sends one switch or one choice needs none of it: nothing older goes back with it.
+
+`pnpm check:forms-carry-copy` (in `pnpm lint`) reads every admin route that writes over a record. One that names no
+copy, or may leave it out, stands in `scripts/forms-carry-copy.json` with its reason, or under `toDo` while its form
+still has to follow.
+
+```sh
+node scripts/check-forms-carry-copy.mjs --list    # every such route, with the field or the reason
+```

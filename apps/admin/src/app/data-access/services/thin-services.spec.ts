@@ -206,7 +206,8 @@ describe('AddonTemplateService', () => {
 		const service = TestBed.inject(AddonTemplateService);
 		service.list();
 		expect(lastUrl(http.get)).toMatch(/\/admin\/catalog\/addon-templates$/);
-		service.save({ code: 'fall', label: { en: 'Fall' }, priceINR: 100, fields: [], sizeGuide: [] });
+		const fall = { code: 'fall', label: { en: 'Fall' }, priceINR: 100, fields: [], sizeGuide: [] };
+		service.save({ ...fall, expectedUpdatedAt: null });
 		expect(http.post.mock.lastCall?.[1]).toMatchObject({ code: 'fall' });
 		service.remove('fall pico');
 		expect(lastUrl(http.delete)).toMatch(/addon-templates\/fall%20pico$/);
@@ -218,7 +219,7 @@ describe('RedirectService', () => {
 		const service = TestBed.inject(RedirectService);
 		service.list();
 		expect(lastUrl(http.get)).toMatch(/\/admin\/catalog\/redirects$/);
-		service.save({ sourcePath: '/a', statusCode: 301, targetPath: '/b', reason: 'x' });
+		service.save({ sourcePath: '/a', statusCode: 301, targetPath: '/b', reason: 'x', expectedUpdatedAt: null });
 		expect(http.post.mock.lastCall?.[1]).toMatchObject({ sourcePath: '/a' });
 		service.remove('/a');
 		expect(http.delete.mock.lastCall?.[1]).toEqual({ params: { sourcePath: '/a' } });
@@ -241,7 +242,7 @@ describe('FaqService', () => {
 		http.get.mockReturnValue(
 			of({
 				items: [
-					row,
+					{ ...row, updatedAt: '2027-01-01T04:30:00.000Z' },
 					{ ...row, id: 'f0', question: { en: 'Q' }, answer: { en: 'A', bn: 'উ' }, status: 'draft' },
 				],
 				total: 2,
@@ -252,11 +253,13 @@ describe('FaqService', () => {
 		// Its own id, never its place: the place moves when another question is added or deleted.
 		expect(page.data[0]).toMatchObject({ id: 'f1', titleBn: 'প্র', descriptionBn: '', status: true });
 		expect(page.data[1]).toMatchObject({ id: 'f0', titleBn: '', descriptionBn: 'উ', status: false });
+		expect(page.data.map((one) => one.updatedAt)).toEqual(['2027-01-01T04:30:00.000Z', undefined]);
 	});
 
 	it('saves a full row', () => {
 		service().save({
-			id: 'f1',
+			id: 'f 1',
+			updatedAt: '2027-01-01T04:30:00.000Z',
 			title: 'Q',
 			description: 'A',
 			titleBn: 'প্র',
@@ -266,8 +269,9 @@ describe('FaqService', () => {
 			categoryIds: ['c'],
 			productIds: ['p'],
 		});
+		expect(lastUrl(http.post)).toMatch(/\/admin\/catalog\/faq\/f%201$/);
 		expect(http.post.mock.lastCall?.[1]).toEqual({
-			id: 'f1',
+			expectedUpdatedAt: '2027-01-01T04:30:00.000Z',
 			question: { en: 'Q', bn: 'প্র' },
 			answer: { en: 'A', bn: 'উ' },
 			scope: 'product',
@@ -277,8 +281,15 @@ describe('FaqService', () => {
 		});
 	});
 
-	it('fills the defaults for a minimal row', () => {
+	it('names no copy for a saved question that has no time of its own', () => {
+		service().save({ id: 'f1', title: 'Q', description: 'A', status: false });
+		expect(http.post.mock.lastCall?.[1]).toMatchObject({ expectedUpdatedAt: null });
+	});
+
+	it('fills the defaults for a minimal row, a new question without a copy', () => {
 		service().save({ title: 'Q', description: 'A', status: false });
+		expect(lastUrl(http.post)).toMatch(/\/admin\/catalog\/faq$/);
+		expect(http.post.mock.lastCall?.[1]).not.toHaveProperty('expectedUpdatedAt');
 		expect(http.post.mock.lastCall?.[1]).toMatchObject({
 			question: { en: 'Q', bn: undefined },
 			scope: 'global',

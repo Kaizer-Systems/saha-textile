@@ -64,6 +64,7 @@ describe.each(['en', 'bn'] as const)('a refused step in Page Builder, in %s', (l
 			['cancel_switch', 'switch_not_found'],
 			['cancel_waiting', 'go_live_not_waiting'],
 			['put_back', 'nothing_to_put_back'],
+			['put_back', 'put_back_changed'],
 			['put_back', 'page_go_live_not_allowed'],
 			['safe_on', 'safe_mode_super_admin_only'],
 		] as const)

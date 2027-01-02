@@ -32,6 +32,7 @@ import {
 	attributesPickedAnew,
 	isShownOnShop,
 	optionGroupsAsSaved,
+	picturesOfForm,
 	quoteBundle,
 	withCorrections,
 	type ProductBundleRepository,
@@ -111,7 +112,7 @@ import {
 } from '../infra/tokens';
 import type { SalePriceBook } from '../events/sale-price-book';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
@@ -445,14 +446,20 @@ export class CatalogService {
 	}
 
 	/**
-	 * Saves by source path, so editing a row updates it. Rows that pointed at this source
-	 * are repointed, which keeps every old address one hop from its page.
+	 * Saves by source path, so editing a row updates it: over the copy its form was filled from, an older one is refused,
+	 * and so is a new row for an address that has one. Rows that pointed at this source are repointed, which keeps every
+	 * old address one hop from its page.
 	 */
-	async saveRedirect(input: SeoRedirectWrite, actorUserId: string | null = null): Promise<SeoRedirect> {
+	async saveRedirect(
+		{ expectedUpdatedAt, ...input }: SeoRedirectWrite,
+		actorUserId: string | null = null,
+	): Promise<SeoRedirect> {
 		const sourcePath = normaliseSourcePath(input.sourcePath);
 		let saved: SeoRedirect | undefined;
 		try {
 			await this.inTransaction(async (context) => {
+				const stored = await this.redirects.findBySource(sourcePath, context);
+				refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
 				const row = await saveOldAddress(this.redirects, { ...input, sourcePath }, context);
 				await this.record(
 					actorUserId,
@@ -814,11 +821,19 @@ export class CatalogService {
 		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
 		await this.attributes.hold(held(stored), context);
 		const codes = asked.map((group) => group.attributeCode);
-		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+		const gone = await this.picturesGone(picturesOfForm(asked, stored));
+		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context), gone);
 		// A changed attribute's products follow it part by part. One that is saved before its turn has come takes the new
 		// names here, so it takes the corrected shades, pictures and second lines too: never one without the other.
 		const waiting = (await this.attributeChanges?.corrections(codes, context)) ?? [];
 		return { ...named, groups: withCorrections(named.groups, waiting) };
+	}
+
+	/** Those of these pictures that Media no longer has, in the running step. */
+	private async picturesGone(ids: readonly string[]): Promise<Set<string>> {
+		if (!ids.length || !this.media) return new Set();
+		const there = (await this.media.findManyByIds(ids)).filter((asset) => !asset.deletedAt).map(({ id }) => id);
+		return new Set(ids.filter((id) => !there.includes(id)));
 	}
 
 	/**
@@ -1410,10 +1425,12 @@ export class CatalogService {
 		return this.addons?.list() ?? Promise.resolve([]);
 	}
 
-	async saveAddonTemplate(input: AddonTemplateWrite, actorUserId: string | null = null) {
+	/** Adds a template or saves one, by its code: over the copy its form was filled from, an older one is refused. */
+	async saveAddonTemplate({ expectedUpdatedAt, ...input }: AddonTemplateWrite, actorUserId: string | null = null) {
 		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
 		const addons = this.addons;
 		return this.inTransaction(async (context) => {
+			refuseOlderCopy(expectedUpdatedAt, (await addons.findByCode(input.code))?.updatedAt ?? null);
 			const saved = await addons.save(input);
 			await this.record(
 				actorUserId,

@@ -24,6 +24,7 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type MailboxAccessRepository,
+	type MailboxNews,
 	type MailboxPort,
 	type MailboxRepository,
 	type MailboxTokenStore,
@@ -308,15 +309,24 @@ export class MailboxesAdminService {
 		return this.getAccess(mailboxId);
 	}
 
-	/** Where Contact Us messages go; null stops delivery (messages wait in the database). */
-	async setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
-		if (mailboxId) {
-			const mailbox = await this.require(mailboxId);
-			if (mailbox.status !== 'connected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
-		}
-		await this.settings.set('mailboxes.contact', { mailboxId });
-		await this.books.record(actor, 'mailbox.contact_target_changed', mailboxId, {});
-		return { mailboxId };
+	/**
+	 * Where Contact Us messages go; null stops delivery (messages wait in the database). The choice and its line are one
+	 * step; the one that is saved already leaves no second line.
+	 */
+	setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
+		return this.transactions.withTransaction(async (context) => {
+			if (mailboxId) {
+				const mailbox = await this.require(mailboxId);
+				if (mailbox.status !== 'connected')
+					throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
+			}
+			const current = (await this.settings.get('mailboxes.contact', context))?.mailboxId ?? null;
+			if (current !== mailboxId) {
+				await this.settings.set('mailboxes.contact', { mailboxId }, context);
+				await this.books.record(actor, 'mailbox.contact_target_changed', mailboxId, {}, context);
+			}
+			return { mailboxId };
+		});
 	}
 
 	/**
@@ -324,15 +334,17 @@ export class MailboxesAdminService {
 	 * withdraw the grant. When Google confirms, the token is forgotten. When it does not, the
 	 * encrypted token is kept only so the withdrawal can be tried again, and the screen says so.
 	 * Until Google has answered the withdrawal reads as failed, so a stop in between leaves it to be tried again.
-	 * Who may open it is kept for a reconnect.
+	 * Who may open it is kept for a reconnect. Pressed again, it changes nothing that is done.
 	 */
 	async disconnect(mailboxId: string, actor: string | null): Promise<Mailbox> {
-		const mailbox = await this.require(mailboxId);
-		await this.transactions.withTransaction(async (context) => {
-			await this.mailboxes.save({ ...mailbox, status: 'disconnected', sendAs: [], revocation: 'failed' });
-			await this.books.record(actor, 'mailbox.disconnected', mailboxId, { address: mailbox.address }, context);
+		const off = await this.transactions.withTransaction(async (context) => {
+			const mailbox = await this.require(mailboxId);
+			if (mailbox.status === 'disconnected') return mailbox;
+			const { address } = mailbox;
+			await this.books.record(actor, 'mailbox.disconnected', mailboxId, { address }, context);
+			return this.mailboxes.save({ ...mailbox, status: 'disconnected', sendAs: [], revocation: 'failed' });
 		});
-		return this.withdraw(mailboxId, actor);
+		return off.revocation === 'failed' ? this.withdraw(off, actor) : off;
 	}
 
 	/** Tries the withdrawal at Google again after it failed. */
@@ -341,7 +353,7 @@ export class MailboxesAdminService {
 		if (mailbox.status !== 'disconnected' || mailbox.revocation !== 'failed') {
 			throw new BadRequestException(accountsRefusal('nothing_to_withdraw'));
 		}
-		return this.withdraw(mailboxId, actor);
+		return this.withdraw(mailbox, actor);
 	}
 
 	/** Re-reads the aliases after someone adds or verifies one in Gmail. */
@@ -349,15 +361,19 @@ export class MailboxesAdminService {
 		const mailbox = await this.require(mailboxId);
 		if (mailbox.status === 'disconnected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
 		const refreshToken = await this.tokens.get(mailboxId);
-		if (!refreshToken) return this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+		// Switched off or connected again while Google was asked: that stands, and is the answer.
+		const change = async (news: MailboxNews) =>
+			(await this.mailboxes.change(mailbox, news)) ?? this.require(mailboxId);
+		if (!refreshToken) return change({ status: 'needs_reconnect' });
 		const sendAs = await this.books.guard(mailbox, () =>
 			this.gmail.listSendAs({ address: mailbox.address, refreshToken }),
 		);
-		return this.mailboxes.save({ ...mailbox, sendAs, lastSyncAt: new Date().toISOString() });
+		return change({ sendAs, lastSyncAt: new Date().toISOString() });
 	}
 
-	private async withdraw(mailboxId: string, actor: string | null): Promise<Mailbox> {
-		const mailbox = await this.require(mailboxId);
+	/** Asks Google to withdraw the grant of a mailbox that is switched off here, then saves what it answered. */
+	private async withdraw(mailbox: Mailbox, actor: string | null): Promise<Mailbox> {
+		const mailboxId = mailbox.id;
 		const refreshToken = await this.tokens.get(mailboxId);
 		let revocation: 'done' | 'failed' = 'done';
 		if (refreshToken) {
@@ -368,10 +384,13 @@ export class MailboxesAdminService {
 			}
 		}
 		return this.transactions.withTransaction(async (context) => {
+			// Connected again while Google was asked, or withdrawn by another press: that stands, with the key it has now.
+			const now = await this.require(mailboxId);
+			if (now.status !== 'disconnected' || now.connectedAt !== mailbox.connectedAt || now.revocation !== 'failed')
+				return now;
 			if (revocation === 'done') await this.tokens.remove(mailboxId);
-			const saved = await this.mailboxes.save({ ...mailbox, revocation });
 			await this.books.record(actor, 'mailbox.access_withdrawn', mailboxId, { outcome: revocation }, context);
-			return saved;
+			return this.mailboxes.save({ ...now, revocation });
 		});
 	}
 

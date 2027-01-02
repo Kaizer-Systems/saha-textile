@@ -34,7 +34,7 @@ const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]
 /** Sticky first, then newest, then id, so pages never shuffle. */
 const ORDER = { sticky: -1, publishedAt: -1, _id: 1 } as const;
 
-/** Reads by id, saves and deletes join the running step: a post and its old addresses are saved together. */
+/** Reads by id or address, saves and deletes join the running step: a post and its old addresses are saved together. */
 export class MongoBlogPostRepository implements BlogPostRepository {
 	async findById(id: string): Promise<BlogPost | null> {
 		const doc = await BlogPostModel.findById(id)
@@ -45,7 +45,10 @@ export class MongoBlogPostRepository implements BlogPostRepository {
 	}
 
 	async findBySlug(slug: string): Promise<BlogPost | null> {
-		const doc = await BlogPostModel.findOne({ slug }).lean<BlogPostDoc>().exec();
+		const doc = await BlogPostModel.findOne({ slug })
+			.session(sessionFrom() ?? null)
+			.lean<BlogPostDoc>()
+			.exec();
 		return doc ? toPost(doc) : null;
 	}
 
@@ -124,7 +127,7 @@ export class MongoBlogPostRepository implements BlogPostRepository {
 
 	async detachTerm(kind: 'category' | 'tag', id: string): Promise<void> {
 		const field = kind === 'category' ? 'categoryIds' : 'tagIds';
-		await BlogPostModel.updateMany({ [field]: id }, { $pull: { [field]: id } }).exec();
+		await BlogPostModel.updateMany({ [field]: id }, { $pull: { [field]: id } }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -153,12 +156,20 @@ class MongoBlogTermRepository<T extends BlogCategory | BlogTag> implements BlogT
 	}
 
 	async findById(id: string): Promise<T | null> {
-		const doc = await this.termModel.findById(id).lean<BlogTermDoc>().exec();
+		const doc = await this.termModel
+			.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<BlogTermDoc>()
+			.exec();
 		return doc ? toTerm<T>(doc, this.ordered) : null;
 	}
 
 	async findBySlug(slug: string): Promise<T | null> {
-		const doc = await this.termModel.findOne({ slug }).lean<BlogTermDoc>().exec();
+		const doc = await this.termModel
+			.findOne({ slug })
+			.session(sessionFrom() ?? null)
+			.lean<BlogTermDoc>()
+			.exec();
 		return doc ? toTerm<T>(doc, this.ordered) : null;
 	}
 
@@ -166,6 +177,7 @@ class MongoBlogTermRepository<T extends BlogCategory | BlogTag> implements BlogT
 		if (!ids.length) return [];
 		const docs = await this.termModel
 			.find({ _id: { $in: [...ids] } })
+			.session(sessionFrom() ?? null)
 			.lean<BlogTermDoc[]>()
 			.exec();
 		return docs.map((doc) => toTerm<T>(doc, this.ordered));
@@ -173,13 +185,24 @@ class MongoBlogTermRepository<T extends BlogCategory | BlogTag> implements BlogT
 
 	async save(term: T): Promise<T> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = term;
-		await this.termModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
+		await this.termModel.updateOne({ _id: id }, { $set: rest }, { upsert: true, session: sessionFrom() }).exec();
 		// Just written by the upsert above.
 		return (await this.findById(id)) as T;
 	}
 
+	async hold(ids: readonly string[]): Promise<string[]> {
+		const asked = [...new Set(ids)];
+		if (!asked.length) return [];
+		// The term itself did not change, so the time of its last change stays.
+		await this.termModel
+			.updateMany({ _id: { $in: asked } }, { $inc: { claims: 1 } }, { session: sessionFrom(), timestamps: false })
+			.exec();
+		const there = new Set((await this.findManyByIds(asked)).map((term) => term.id));
+		return asked.filter((id) => there.has(id));
+	}
+
 	async remove(id: string): Promise<void> {
-		await this.termModel.deleteOne({ _id: id }).exec();
+		await this.termModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }
 

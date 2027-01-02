@@ -67,6 +67,7 @@ describe('the address of a question', () => {
 		scope: 'global',
 		categoryIds: [],
 		productIds: [],
+		updatedAt: '2027-01-01T04:30:00.000Z',
 	});
 	/** The edit page as a person has it in front of them, over a list that has these questions by now. */
 	const open = async (id: string, items: object[]) => {
@@ -86,7 +87,10 @@ describe('the address of a question', () => {
 		expect(el.querySelector<HTMLInputElement>('#title, [name=title]')?.value).toBe('Do you ship?');
 		page.submit();
 		await settle();
-		expect(shop.saved('catalog/faq')).toMatchObject({ id: 'f1', question: { en: 'Do you ship?' } });
+		expect(shop.saved('catalog/faq/f1')).toMatchObject({
+			question: { en: 'Do you ship?' },
+			expectedUpdatedAt: '2027-01-01T04:30:00.000Z',
+		});
 	});
 
 	it.each(['f_gone', '1'])('says that nobody has it, and saves nothing, at %s', async (id) => {

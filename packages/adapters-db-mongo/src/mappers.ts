@@ -59,6 +59,7 @@ export function toCategory(doc: CategoryDoc): Category {
 		description: doc.description ?? {},
 		seo: doc.seo as Category['seo'],
 		media: doc.media as Category['media'],
+		updatedAt: iso(doc.updatedAt),
 	};
 }
 

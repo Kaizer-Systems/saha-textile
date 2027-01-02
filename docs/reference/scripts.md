@@ -51,6 +51,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                                                                  |
 | `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                                                       |
 | `scripts/check-adds-once.mjs`           | `pnpm check:adds-once`, with its register `scripts/adds-once.json`; `--list`, every route that writes, with its mark or its reason                            |
+| `scripts/check-forms-carry-copy.mjs`    | `pnpm check:forms-carry-copy`, with its register `scripts/forms-carry-copy.json`; `--list`, every save over a record                                          |
 | `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing                                     |
 | `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                                                                                  |
 

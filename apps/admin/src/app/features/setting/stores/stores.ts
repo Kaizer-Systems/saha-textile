@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { EMPTY, type Observable, Subject, catchError, concatMap, tap } from 'rxjs';
 
 import { STORE_GO_LIVE_WORDS, goLiveToast } from '@core/catalog/go-live-report';
 import { injectMissingLanguage, keepMissing } from '@core/i18n/missing-language';
@@ -61,8 +62,12 @@ export class StoresSettings {
 	readonly loading = computed(() => this.query.isPending());
 	readonly canEdit = computed(() => this.auth.permissions().includes('setting.edit'));
 
+	/** The orders to save: one after the other, so each is made from what the one before it left. */
+	private readonly orders = new Subject<{ ids: string[]; expectedIds: string[] }>();
+
 	constructor() {
 		effect(() => this.rows.set(this.saved()));
+		this.orders.pipe(concatMap(({ ids, expectedIds }) => this.saveOrder(ids, expectedIds))).subscribe();
 	}
 
 	name(row: AdminStoreLocationRow): string {
@@ -85,16 +90,25 @@ export class StoresSettings {
 
 	move(from: number, to: number) {
 		if (from === to || to < 0 || to >= this.rows().length) return;
-		const next = [...this.rows()];
+		const shown = this.rows();
+		const next = [...shown];
 		moveItemInArray(next, from, to);
 		this.rows.set(next);
-		this.gateway.reorder(next.map((row) => row.store.id)).subscribe({
-			next: () => {
+		const idsOf = (rows: readonly AdminStoreLocationRow[]) => rows.map((row) => row.store.id);
+		this.orders.next({ ids: idsOf(next), expectedIds: idsOf(shown) });
+	}
+
+	private saveOrder(ids: string[], expectedIds: string[]): Observable<unknown> {
+		return this.gateway.reorder(ids, expectedIds).pipe(
+			tap(() => {
 				this.notifier.showSuccess(this.transloco.translate('store_order_saved'));
 				void this.queryClient.invalidateQueries({ queryKey: STORE_LOCATIONS_KEY });
-			},
-			error: () => this.rows.set(this.saved()),
-		});
+			}),
+			catchError(() => {
+				this.rows.set(this.saved());
+				return EMPTY;
+			}),
+		);
 	}
 
 	toggle(row: AdminStoreLocationRow, event: Event) {

@@ -182,16 +182,30 @@ function harness() {
 			files.set(input.assetId, { ...asset, versions });
 			return files.get(input.assetId) ?? null;
 		},
-		removeVersion: async (assetId: string, versionId: string) => {
+		// As the Mongo write: what it takes off goes on the photo's list of files to delete, and the photo after is answered.
+		removeVersion: async (assetId: string, versionId: string, now: string) => {
 			const asset = files.get(assetId);
 			const version = asset?.versions?.find((row) => row.id === versionId);
 			if (!asset || !version || version.state === 'making') return null;
-			files.set(assetId, {
+			const gone = asset.derivatives.filter((row) => row.versionId === versionId);
+			const list = {
+				keys: gone.map((row) => row.storageKey),
+				bytes: 0,
+				deleteAfter: now,
+				reason: 'removed' as const,
+			};
+			const after = {
 				...asset,
 				versions: (asset.versions ?? []).filter((row) => row.id !== versionId),
 				derivatives: asset.derivatives.filter((row) => row.versionId !== versionId),
-			});
-			return asset;
+				keptFiles: [...(asset.keptFiles ?? []), ...(gone.length ? [list] : [])],
+			};
+			files.set(assetId, after);
+			return after;
+		},
+		dropKept: async (assetId: string, before: string) => {
+			const asset = files.get(assetId) as MediaAsset;
+			files.set(assetId, { ...asset, keptFiles: asset.keptFiles?.filter((row) => row.deleteAfter > before) });
 		},
 	};
 	const starRepo = {
@@ -245,6 +259,7 @@ function harness() {
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
 	const auditRepo = {
 		append: async (entry: AuditLog) => (audit.unshift(entry), entry),
+		findById: async (id: string) => audit.find((row) => row.id === id) ?? null,
 		list: async (query: { entityType?: string; entityId?: string } = {}) => {
 			// One item's trail (A43) filters by its id and type; the page-wide list takes everything.
 			const items = query.entityId
@@ -303,6 +318,7 @@ function harness() {
 		stopped,
 		deletedKeys,
 		jobs,
+		queue,
 		storage,
 		storageCheck,
 		browseRepo,
@@ -537,6 +553,21 @@ describe('folders and moves: the remaining cases', () => {
 		expect(h.folders.get('fld_a')?.name).toBe('New');
 		await h.service.undo('adm_1', renamed.undoId as string);
 		expect(h.folders.get('fld_a')?.name).toBe('Old');
+	});
+
+	it('undoes one line once, also for the press that read the list before the other one was saved', async () => {
+		const h = harness();
+		folder(h, 'fld_a', { name: 'Old' });
+		const renamed = await h.service.renameFolder('adm_1', 'fld_a', 'New');
+		const line = {
+			id: `audit_undo_${renamed.undoId}`,
+			actorUserId: 'adm_1',
+			action: 'media.undo',
+			entityType: 'media',
+		};
+		h.audit.push({ ...line, entityId: null, createdAt: TRASHED } as never);
+		expect(await refusalCode(h.service.undo('adm_1', renamed.undoId as string))).toBe('nothing_to_undo');
+		expect(h.folders.get('fld_a')?.name).toBe('New');
 	});
 
 	it('undoes older entries that recorded nothing, and refuses an entry that is not a move, rename or Trash', async () => {
@@ -844,6 +875,19 @@ describe('versions: the remaining cases', () => {
 		weave(h, [ready('blog_cover_2x1.as_is'), ready('square_1x1.as_is')]);
 		h.assetRepo.removeVersion = async () => null;
 		expect(await refusalCode(h.service.removeVersion('adm_1', 'med_w', 'square_1x1.as_is'))).toBe('version_making');
+	});
+
+	it('leaves a removed version’s files on the photo’s list when the queue is away: the daily sweep asks again', async () => {
+		const h = harness();
+		weave(h, [ready('blog_cover_2x1.as_is'), ready('square_1x1.as_is')]);
+		const square = derivative('card', 200, 'square_1x1.as_is');
+		const photo = h.files.get('med_w') as MediaAsset;
+		h.files.set('med_w', { ...photo, derivatives: [...photo.derivatives, square] });
+		h.queue.enqueue = async () => Promise.reject(new Error('Redis is away'));
+		await h.service.removeVersion('adm_1', 'med_w', 'square_1x1.as_is');
+		expect(h.files.get('med_w')?.versions?.map((row) => row.id)).toEqual(['blog_cover_2x1.as_is']);
+		expect(h.files.get('med_w')?.keptFiles?.flatMap((row) => row.keys)).toEqual([square.storageKey]);
+		expect(h.audit[0]).toMatchObject({ metadata: expect.objectContaining({ bytes: square.byteSize }) });
 	});
 
 	it('removes a version with no files of its own without a delete job', async () => {

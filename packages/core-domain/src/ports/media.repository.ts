@@ -115,10 +115,11 @@ export interface MediaAssetRepository {
 		retry: readonly MediaVersion[];
 	}): Promise<MediaAsset | null>;
 	/**
-	 * Takes one version and its files off a photo, only while that version is not being made. Returns the photo as it
-	 * was before, so the caller can delete the version's stored files; null when there was nothing to remove.
+	 * Takes one version and its files off a photo, only while neither that version nor a Replace of the photo is being
+	 * made. In the same write the files go among the photo's kept files, due at `now`. Returns the photo as it is then;
+	 * null when there was nothing to remove.
 	 */
-	removeVersion(assetId: string, versionId: string): Promise<MediaAsset | null>;
+	removeVersion(assetId: string, versionId: string, now: string): Promise<MediaAsset | null>;
 	/**
 	 * Replace (media step 3b): records a new original on its way in, only while no other Replace runs and no version
 	 * is being made. Null when that isn't so.

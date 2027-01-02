@@ -82,7 +82,9 @@ export class OccasionPopup {
 			const current = this.occasion();
 			this.modal.close(
 				await firstValueFrom(
-					current ? this.gateway.saveOccasion(current.id, write) : this.gateway.addOccasion(write),
+					current
+						? this.gateway.saveOccasion(current.id, { ...write, expectedUpdatedAt: current.updatedAt })
+						: this.gateway.addOccasion(write),
 				),
 			);
 		} catch (error) {

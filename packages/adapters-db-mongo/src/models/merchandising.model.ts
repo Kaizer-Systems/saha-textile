@@ -158,6 +158,7 @@ export interface AddonTemplateDoc {
 	sizeGuide?: Array<{ size: string; values: Record<string, number> }>;
 	/** Raised by each product save that names the template, so such a save and a delete never pass each other. */
 	claims?: number;
+	updatedAt?: Date;
 }
 
 const AddonTemplateSchema = new Schema<AddonTemplateDoc>(

@@ -22,9 +22,12 @@ export interface WaitingMessageDoc {
 
 const KINDS: readonly WaitingMessageKind[] = [
 	'order',
+	'business_receipt',
 	'admin_invite',
+	'customer_activation',
 	'contact_change',
 	'newsletter_confirm',
+	'question_answer',
 	'media_job',
 ];
 

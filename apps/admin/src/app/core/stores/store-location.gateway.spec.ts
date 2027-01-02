@@ -36,14 +36,17 @@ describe('StoreLocationGateway', () => {
 		expect(http.get).toHaveBeenLastCalledWith(base);
 		await firstValueFrom(gateway.detail('a b'));
 		expect(http.get).toHaveBeenLastCalledWith(`${base}/a%20b`);
-		await firstValueFrom(gateway.save(null, {} as never));
+		await firstValueFrom(gateway.add({} as never));
 		expect(http.post).toHaveBeenLastCalledWith(base, {});
 		await firstValueFrom(gateway.save('s1', {} as never));
 		expect(http.post).toHaveBeenLastCalledWith(`${base}/s1`, {});
 		await firstValueFrom(gateway.setActive('s1', true));
 		expect(http.post).toHaveBeenLastCalledWith(`${base}/s1/active`, { active: true });
-		await firstValueFrom(gateway.reorder(['s2', 's1']));
-		expect(http.post).toHaveBeenLastCalledWith(`${base}/order`, { ids: ['s2', 's1'] });
+		await firstValueFrom(gateway.reorder(['s2', 's1'], ['s1', 's2']));
+		expect(http.post).toHaveBeenLastCalledWith(`${base}/order`, {
+			ids: ['s2', 's1'],
+			expectedIds: ['s1', 's2'],
+		});
 		await firstValueFrom(gateway.remove('s1'));
 		expect(http.delete).toHaveBeenLastCalledWith(`${base}/s1`);
 	});

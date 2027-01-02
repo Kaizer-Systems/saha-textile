@@ -267,6 +267,16 @@ describe('an upload that may not be opened', () => {
 		for (const one of run.row().versions ?? []) expect(one).toMatchObject({ state: 'failed', error: reason });
 		expect(run.jobs).toEqual([{ type: 'delete-objects', keys: [ORIGINAL], urls: [] }]);
 	});
+
+	it('asks for nothing more when the photo was deleted meanwhile: its deletion has its files', async () => {
+		const run = worker(asset(), { [ORIGINAL]: TOO_BIG });
+		const assets = { ...run.deps.assets, settleVersions: async () => null };
+		expect(await processMediaAsset({ ...run.deps, assets }, { assetId: 'm', reprocess: false })).toEqual({
+			status: 'rejected',
+			reason: 'too_many_pixels',
+		});
+		expect(run.jobs).toEqual([]);
+	});
 });
 
 describe('a photo that was ready and is made again', () => {

@@ -76,7 +76,9 @@ async function setup(findById: (id: string) => Promise<unknown> = async () => nu
 	return { service, blocks, auditLog };
 }
 
-const request = { name: 'Puja promo', section: letter } as never;
+const request = { name: 'Puja promo', section: letter };
+/** The same as its form sends it, over the block as it stands. */
+const change = { ...request, expectedUpdatedAt: T0 };
 
 describe('saved page blocks: the remaining cases', () => {
 	it('counts each layout linking a block once, and none for a block nobody links', async () => {
@@ -90,11 +92,19 @@ describe('saved page blocks: the remaining cases', () => {
 
 	it('updates a block, counting its linked layouts, and refuses one that does not exist', async () => {
 		const { service } = await setup();
-		expect((await service.update('adm_1', 'blk_used', request, new Date(T0))).linkedUses).toBe(1);
-		expect((await service.update('adm_1', 'blk_free', request, new Date(T0))).linkedUses).toBe(0);
-		await expect(service.update('adm_1', 'blk_none', request)).rejects.toMatchObject(
+		expect((await service.update('adm_1', 'blk_used', change, new Date(T0))).linkedUses).toBe(1);
+		expect((await service.update('adm_1', 'blk_free', change, new Date(T0))).linkedUses).toBe(0);
+		await expect(service.update('adm_1', 'blk_none', change)).rejects.toMatchObject(
 			refused('saved_block_not_found'),
 		);
+	});
+
+	it('refuses a change made from an older copy of the block', async () => {
+		const { service, blocks } = await setup();
+		await service.update('adm_1', 'blk_free', change, new Date(Date.parse(T0) + 60_000));
+		const mine = blocks.get('blk_free');
+		await expect(service.update('adm_2', 'blk_free', change)).rejects.toMatchObject(refused('stale_revision', 409));
+		expect(blocks.get('blk_free')).toBe(mine);
 	});
 
 	it('answers a save sent again with the block as it is now, or says that it was removed since', async () => {

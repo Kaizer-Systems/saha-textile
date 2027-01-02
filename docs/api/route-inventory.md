@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1397 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -480,7 +480,8 @@ Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and 
 | `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                                   | Remove a price method no bundle uses                                                                    |
 | `GET`    | `/admin/catalog/faq`                               | `faq.index`                                                       | Every FAQ entry, any status                                                                             |
 | `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                                                     | Delete one FAQ entry                                                                                    |
-| `POST`   | `/admin/catalog/faq`                               | `faq.create` or `faq.edit`                                        | Create or update one FAQ entry                                                                          |
+| `POST`   | `/admin/catalog/faq`                               | `faq.create`                                                      | Add an FAQ entry                                                                                        |
+| `POST`   | `/admin/catalog/faq/:id`                           | `faq.edit`                                                        | Save one FAQ entry                                                                                      |
 | `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`                                       | Product questions, filtered and paged                                                                   |
 | `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`                                        | Reject a product question                                                                               |
 | `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy`                                     | Delete a product question                                                                               |

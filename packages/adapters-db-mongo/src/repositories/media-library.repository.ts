@@ -74,6 +74,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 		const docs = await MediaFolderModel.find({ parentId, trashedAt: options.trashed ? { $ne: null } : null })
 			.collation({ locale: 'en', strength: 2 })
 			.sort({ name: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<MediaFolderDoc[]>()
 			.exec();
 		return docs.map(toFolder);
@@ -149,7 +150,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 	}
 
 	async hardDelete(ids: readonly string[]): Promise<void> {
-		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }).exec();
+		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }, { session: sessionFrom() }).exec();
 	}
 
 	/**
@@ -246,7 +247,10 @@ export class MongoMediaFavouriteRepository implements MediaFavouriteRepository {
 	}
 
 	async removeTargets(type: 'folder' | 'file', ids: readonly string[]): Promise<void> {
-		await MediaFavouriteModel.deleteMany({ targetType: type, targetId: { $in: [...ids] } }).exec();
+		await MediaFavouriteModel.deleteMany(
+			{ targetType: type, targetId: { $in: [...ids] } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 }
 
@@ -270,25 +274,34 @@ const toLink = (doc: MediaShareLinkDoc): ShareLink =>
 export class MongoShareLinkRepository implements ShareLinkRepository {
 	async create(link: ShareLink): Promise<ShareLink> {
 		const parsed = ShareLink.parse(link);
-		await MediaShareLinkModel.create({
-			_id: parsed.id,
-			assetId: parsed.assetId,
-			codeHash: parsed.codeHash,
-			codeEnd: parsed.codeEnd,
-			who: parsed.who,
-			expiresAt: date(parsed.expiresAt),
-			passwordHash: parsed.passwordHash,
-			stoppedAt: date(parsed.stoppedAt),
-			stoppedBecause: parsed.stoppedBecause,
-			opens: parsed.opens,
-			lastOpenedAt: date(parsed.lastOpenedAt),
-			createdBy: parsed.createdBy,
-		});
+		await MediaShareLinkModel.create(
+			[
+				{
+					_id: parsed.id,
+					assetId: parsed.assetId,
+					codeHash: parsed.codeHash,
+					codeEnd: parsed.codeEnd,
+					who: parsed.who,
+					expiresAt: date(parsed.expiresAt),
+					passwordHash: parsed.passwordHash,
+					stoppedAt: date(parsed.stoppedAt),
+					stoppedBecause: parsed.stoppedBecause,
+					opens: parsed.opens,
+					lastOpenedAt: date(parsed.lastOpenedAt),
+					createdBy: parsed.createdBy,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return (await this.findById(parsed.id)) as ShareLink;
 	}
 
 	async findById(id: string): Promise<ShareLink | null> {
-		const doc = await MediaShareLinkModel.findById(id).select('+passwordHash').lean<MediaShareLinkDoc>().exec();
+		const doc = await MediaShareLinkModel.findById(id)
+			.select('+passwordHash')
+			.session(sessionFrom() ?? null)
+			.lean<MediaShareLinkDoc>()
+			.exec();
 		return doc ? toLink(doc) : null;
 	}
 
@@ -313,6 +326,7 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		const result = await MediaShareLinkModel.updateOne(
 			{ _id: id, stoppedAt: null },
 			{ $set: { stoppedAt: new Date(at), stoppedBecause: 'stopped' } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount === 1;
 	}
@@ -321,6 +335,7 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		const result = await MediaShareLinkModel.updateOne(
 			{ _id: id, stoppedAt: null },
 			{ $set: { expiresAt: date(expiresAt) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount === 1;
 	}
@@ -343,7 +358,10 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 
 	async removeForAssets(assetIds: readonly string[]): Promise<number> {
 		if (!assetIds.length) return 0;
-		const result = await MediaShareLinkModel.deleteMany({ assetId: { $in: [...assetIds] } }).exec();
+		const result = await MediaShareLinkModel.deleteMany(
+			{ assetId: { $in: [...assetIds] } },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount;
 	}
 }

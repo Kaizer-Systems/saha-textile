@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-	AuditLog,
-	NotificationChannelSettings,
-	NotificationChannelToggleRequest,
-	NotificationProviderStatus,
-	NotificationMessageUpsertRequest,
-	NotificationTemplate,
-	NotificationTemplateUpsertRequest,
-	NotificationUsageRow,
+import {
+	type AuditLog,
+	messageSavedAt,
+	type NotificationChannelSettings,
+	type NotificationChannelToggleRequest,
+	type NotificationProviderStatus,
+	type NotificationMessageUpsertRequest,
+	type NotificationTemplate,
+	type NotificationTemplateUpsertRequest,
+	type NotificationUsageRow,
 } from '@saha-textile/contracts';
 import {
 	planPeriodAfter,
@@ -20,7 +21,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -166,10 +167,11 @@ export class AdminNotificationsService {
 		body: NotificationTemplateUpsertRequest,
 		requestId: string | null,
 	): Promise<NotificationTemplate> {
-		const { key, channel, category, name, ...chosen } = body;
+		const { key, channel, category, name, expectedUpdatedAt, ...chosen } = body;
 		return this.transactions.withTransaction(async (context) => {
 			// Read in this step, so the edit log says what this save itself replaced.
 			const existing = await this.templates.findByKey(key, channel, context);
+			refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
 			// A field left out = the stored one stays.
 			const saved = await this.templates.saveChanges(
 				{ id: existing?.id ?? `ntpl_${randomUUID()}`, key, channel },
@@ -210,9 +212,12 @@ export class AdminNotificationsService {
 				},
 			};
 		return this.transactions.withTransaction(async (context) => {
+			const rows = new Map<(typeof CHANNELS)[number], NotificationTemplate | null>();
+			for (const channel of CHANNELS)
+				rows.set(channel, await this.templates.findByKey(body.key, channel, context));
+			refuseOlderCopy(body.expectedUpdatedAt, messageSavedAt([...rows.values()]));
 			const saved: NotificationTemplate[] = [];
-			for (const channel of CHANNELS) {
-				const stored = await this.templates.findByKey(body.key, channel, context);
+			for (const [channel, stored] of rows) {
 				const values = boxes[channel](stored);
 				if (!stored && !values) continue;
 				const row = await this.templates.saveChanges(

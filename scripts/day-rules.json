@@ -182,6 +182,10 @@
 			"from": "free: view",
 			"to": "free: view"
 		},
+		"POST /admin/accounts/banks/:id/lines/:lineId/link": {
+			"instead.from": "free: view",
+			"instead.to": "free: view"
+		},
 		"POST /admin/accounts/banks/:id/lines/:lineId/reject": {
 			"from": "free: view",
 			"to": "free: view"

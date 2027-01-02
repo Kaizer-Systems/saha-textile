@@ -50,24 +50,25 @@ A customer usually makes their own account on the shop. Staff add one when a per
 
 1. Open **Customers › Add Customer**.
 2. Type the **Name**, **Email** and **Phone**. All three are needed. The phone has a country code picker, set to 91.
-3. Leave **Status** on **Pending**.
-4. Under **Activation**, switch on how the activation link is sent: email, SMS or WhatsApp. At least one must be on, and each needs the matching email or phone.
-5. Add an address when you have one, with **Add address**. It is saved with the customer.
-6. Save.
+3. Under **Activation**, switch on how the activation link is sent: email, SMS or WhatsApp. At least one must be on, and each needs the matching email or phone.
+4. Add an address when you have one, with **Add address**. It is saved with the customer.
+5. Save.
 
 The customer gets no password from staff. The software sends a one-time activation link on the channels chosen; the customer opens it, accepts the terms, chooses their offers and may set a password. Until then the account is **Pending**.
+
+Only the customer can finish this. If you pick **Active** for somebody who hasn't, a pop-up says so and offers **Send a new link**, by email or SMS. The account is then **Pending** until they open it. Setting the account to **Disabled** or **Locked** stops every link sent before.
 
 ### Look after a customer
 
 Open **Customers › All Customers**, search by name, email or phone, and press **Edit** on the row. A saved customer's page has tabs:
 
-| Tab                    | What you do there                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Details**            | Change the name, email, phone and **Status**: **Pending**, **Active**, **Disabled** or **Locked**.                 |
-| **Addresses**          | Add, change or delete a saved address, and choose the default delivery address.                                    |
-| **Orders**             | Read the customer's orders, newest first.                                                                          |
-| **Offers**             | See whether offers by email and by SMS are on, since when and how, with the full history.                          |
-| **Login and security** | Send the activation link again, choosing the channels. Shown only while the status is Pending, Disabled or Locked. |
+| Tab                    | What you do there                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Details**            | Change the name, email, phone and **Status**: **Pending**, **Active**, **Disabled** or **Locked**.              |
+| **Addresses**          | Add, change or delete a saved address, and choose the default delivery address.                                 |
+| **Orders**             | Read the customer's orders, newest first.                                                                       |
+| **Offers**             | See whether offers by email and by SMS are on, since when and how, with the full history.                       |
+| **Login and security** | Send the activation link again, choosing the channels. Shown only for a customer who never finished signing up. |
 
 Staff never switch a customer's offers on: only the customer can. When a customer asks you to stop them, open **Offers**, press **Stop at the customer's request** on the channel, tick which offers to stop, choose how they asked (**Phone call**, **Email**, **In a store** or **Letter**) and press **Stop offers**. The request is kept in the history with your name.
 
@@ -209,6 +210,7 @@ A promotional card is free: nobody paid for it. It works until its last day and 
 | What you see                                                                 | Why                                                                           | What to do                                                                          |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | The activation switches cannot be saved                                      | No channel is on, or the one chosen has no email or phone to go to.           | Switch on a channel the customer has an address for.                                |
+| "Ananya Das hasn't finished signing up" when you pick **Active**             | The customer never opened their link and accepted the terms.                  | Press **Send a new link**. The account turns active when they open it.              |
 | **Restore** is refused, with the reason in the notice                        | Another customer now uses the same email or phone.                            | Change that customer's email or phone first, or leave the deleted one deleted.      |
 | "A business must buy from us, sell to us, or both."                          | Both switches are off.                                                        | Switch on **Buys from us** or **Sells to us**.                                      |
 | The GSTIN is refused                                                         | Its shape or check digit is wrong, or its first two digits are another State. | Type it again from the business's GST certificate.                                  |

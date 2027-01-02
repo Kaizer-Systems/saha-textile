@@ -406,7 +406,7 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields; a changed sign-in email or mobile is its own audited step              |
 | `DELETE` | `/admin/customers/:customerId`                         | `customer.destroy`              | Soft-delete a customer: ends sessions, revokes links and codes, releases Google/Facebook (audited)    |
 | `POST`   | `/admin/customers/:customerId/restore`                 | `customer.restore`              | Restore a soft-deleted customer to its previous status; refused if the email/phone is taken (audited) |
-| `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`               | Remint activation token and send on selected channels                                                 |
+| `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`               | New activation links for a customer who never finished signing up; the account waits for them again   |
 | `POST`   | `/admin/customers/:customerId/addresses`               | `customer.update`               | Add a saved address, checked against the country rules                                                |
 | `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Change some fields of a saved address; the whole address is checked again                             |
 | `DELETE` | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`               | Remove a saved address                                                                                |

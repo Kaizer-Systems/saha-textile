@@ -27,6 +27,8 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { injectLocationReach } from '@shared/util/location-reach';
 
+import { CompanyTurnover } from './company-turnover';
+
 import type {
 	BusinessKind,
 	CompanyProfile,
@@ -65,7 +67,7 @@ const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox],
+	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox, CompanyTurnover],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {

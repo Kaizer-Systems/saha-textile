@@ -131,12 +131,12 @@ A month with nothing to set off and nothing to pay has no set-off to post; the r
 
 ## What a filed return locks
 
-| Return filed    | Locks, for that GSTIN and period |
-| --------------- | -------------------------------- |
-| GSTR-1, IFF     | Sales                            |
-| GSTR-3B, CMP-08 | Sales and purchases              |
-| GSTR-6          | Purchases                        |
-| PMT-06, GSTR-4  | Nothing                          |
+| Return filed           | Locks, for that GSTIN and period |
+| ---------------------- | -------------------------------- |
+| GSTR-1, IFF            | Sales                            |
+| GSTR-3B, CMP-08        | Sales and purchases              |
+| GSTR-6                 | Purchases                        |
+| PMT-06, GSTR-4, GSTR-9 | Nothing                          |
 
 A quarterly return locks all three months of its quarter. Nobody reopens these parts by hand, the Administrator included: a correction goes into an open period. Only **Take back the filing**, for a return marked filed by mistake, opens them again. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, where a GSTR-3B claims it once a GSTR-2B shows the bill, or the whole entry posts on the first open day with its true date in the narration.
 
@@ -171,6 +171,7 @@ For a quarter already approved or filed:
 2. Choose the GSTIN where there are several. For each difference press **Explain the difference** and type why the returns and the books differ. A row without one says so in the **Explained** column.
 3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed. A quarterly filer has one line for each quarter, named by its last month, with the quarter's returns beside its three months of books.
 4. Press **Excel (CSV)** to hand the working to the CA.
+5. Once the year is over and the return is filed on the portal, press **Mark filed**, type the **ARN** and **Filed on**, attach the acknowledgement and confirm. The page then shows the ARN and the day. No month locks, since the monthly returns lock them. The day matters for credit: that day ends the time to claim the year's purchase credit, if it comes before the law's limit. An Administrator takes a filing marked by mistake back with **Take back the filing** on this page.
 
 ## Reports that help
 
@@ -194,6 +195,7 @@ For a quarter already approved or filed:
 | "This GSTIN's registration was not in force in that month." on **Prepare**                              | The GSTIN's dates do not cover the month.                                                                    | Check the dates on **Settings › GST registrations**.                                          |
 | "That didn't go through. Try again."                                                                    | The request failed.                                                                                          | Reload the page and press again.                                                              |
 | "The ARN is 10 to 20 letters and digits."                                                               | The ARN typed has the wrong shape.                                                                           | Copy it from the portal's acknowledgement.                                                    |
+| "… is marked filed with the ARN …, which isn’t in the portal’s shape. …" above the calendar             | A return was kept with an ARN the portal never gives. It still locks its period.                             | An Administrator takes it back on **Accounts › Periods and locks**; then mark it again.       |
 | "This isn't a GSTR-2B file from the portal (JSON)." / "This 2B is for another GSTIN."                   | The wrong file was chosen.                                                                                   | Download the month's 2B for this GSTIN again.                                                 |
 | "That month's GSTR-3B is filed, so its 2B can't change."                                                | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
 | "This is the first GSTR-3B made here for this GSTIN. …" above the tables                                | Nobody recorded what the portal's credit ledger held before this return.                                     | **Record it** on the card **Credit it starts from**.                                          |

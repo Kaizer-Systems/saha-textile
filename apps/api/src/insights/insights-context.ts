@@ -23,6 +23,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { adminNames } from '../common/admin-names';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { CLUSTER_HOLDER, JOB_LEASES } from '../infra/cluster';
@@ -208,6 +209,18 @@ export class InsightsContext {
 			settings,
 			yearStartMonth: yearStartMonthOf(profile),
 		};
+	}
+
+	/**
+	 * Saved charts and boards with the name their maker has now. Copied value: the name kept with each is the one of the
+	 * day it was made, and stands only when the account is gone.
+	 */
+	async owned<T extends { ownerId: string; ownerName: string }>(rows: readonly T[]): Promise<T[]> {
+		const names = await adminNames(
+			this.users,
+			rows.map((row) => row.ownerId),
+		);
+		return rows.map((row) => ({ ...row, ownerName: names.get(row.ownerId) ?? row.ownerName }));
 	}
 
 	/** The viewer, refused unless one of the tabs is open to them. */

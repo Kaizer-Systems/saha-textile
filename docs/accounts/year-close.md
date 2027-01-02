@@ -221,7 +221,7 @@ Two reports follow the kind of business and its situation, from dated rule data:
   stock brought in during the year, purchases, purchase returns, sales, sales returns, shortages, excesses and closing
   stock for the year (pieces, or tenths of a metre), by the day each movement happened; holds, reservations and moves
   between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the one
-  confirmed for the whole PAN in Settings › Company › Turnover, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
+  confirmed for the whole PAN in Settings › Company › Turnover by year, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
   `tax_audit_turnover_low_cash` read on the year's last day: `yes`, `no`, `depends_on_cash_share` between the two, or
   `no_rule_data`.
 

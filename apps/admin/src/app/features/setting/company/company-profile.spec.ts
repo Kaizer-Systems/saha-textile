@@ -101,6 +101,8 @@ function setup(
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
 		booksStart: vi.fn(() => options.startRead ?? of(options.start ?? started)),
+		turnover: () =>
+			of({ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], updatedAt: null }),
 		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
 		saveWithBooks: vi.fn(() =>

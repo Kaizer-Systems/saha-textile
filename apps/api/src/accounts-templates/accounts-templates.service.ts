@@ -17,6 +17,7 @@ import type {
 	RcmChoice,
 	RuleEntryRef,
 	RuleImpact,
+	RuleImpactAnswer,
 	RuleTestDate,
 	TemplatePublished,
 	TemplateChanges,
@@ -44,6 +45,7 @@ import {
 	changedSpan,
 	entriesInForce,
 	entryInForce,
+	entryOfRef,
 	entryTestedOn,
 	installActorOf,
 	installedByOf,
@@ -611,8 +613,32 @@ export class AccountsTemplatesService {
 	 * version the company uses: the documents of still-open periods whose figures would differ, and how many documents
 	 * of filed or locked periods keep theirs. Nothing is recomputed.
 	 */
-	async ruleImpact(code: string, version?: number): Promise<RuleImpact> {
-		return (await this.weigh(code, version)).impact;
+	async ruleImpact(code: string, version?: number): Promise<RuleImpactAnswer> {
+		const { template, entries, version: candidate } = await this.candidate(code, version);
+		const { impact } = await this.impactOf(template, entries, candidate);
+		return this.named(template, entries, impact);
+	}
+
+	/** SA-04: an impact with what each entry is called, and whether the set's documents can be listed at all. */
+	private named(template: AccountsTemplate, candidate: TaxRuleEntry[], impact: RuleImpact): RuleImpactAnswer {
+		// A rule set's versions are all rule sets (publishing refuses a draft of another type).
+		const entriesOf = (version: number) =>
+			(template.versions.find((each) => each.version === version)?.content as TaxRuleSetContent | undefined)
+				?.entries ?? [];
+		return {
+			...impact,
+			documents: impact.documents.map((row) => ({
+				...row,
+				usedName: entryOfRef(entriesOf(row.used.version), row.used)?.name ?? null,
+				wouldUseName: row.wouldUse && (candidate[row.wouldUse.entry] as TaxRuleEntry).name,
+			})),
+			listed: this.covers(template.code),
+		};
+	}
+
+	/** Whether every area that reads a rule set reports its documents (`RuleUseRegistry.covers`). */
+	private covers(code: string): boolean {
+		return this.uses?.covers(code) ?? false;
 	}
 
 	/**
@@ -620,14 +646,22 @@ export class AccountsTemplatesService {
 	 * reports its documents (`RuleUseRegistry.covers`): what the release weighs before installing a newer law version.
 	 */
 	async weigh(code: string, version?: number): Promise<RuleWeight> {
+		const { template, entries, version: candidate } = await this.candidate(code, version);
+		return { ...(await this.impactOf(template, entries, candidate)), covered: this.covers(code) };
+	}
+
+	/** The entries a question about a version is asked of: the version named, else the draft as it would publish. */
+	private async candidate(
+		code: string,
+		version?: number,
+	): Promise<{ template: AccountsTemplate; entries: TaxRuleEntry[]; version: number }> {
 		const template = await this.get(code);
 		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
 		if (version !== undefined && !named) throw new NotFoundException(accountsRefusal('template_version_not_found'));
 		const content = named ? named.content : template.draft?.content;
 		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
 		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);
-		const weight = await this.impactOf(template, content.entries, candidateVersion);
-		return { ...weight, covered: this.uses?.covers(code) ?? false };
+		return { template, entries: content.entries, version: candidateVersion };
 	}
 
 	private async impactOf(
@@ -764,11 +798,10 @@ export class AccountsTemplatesService {
 			});
 		const saved = await this.saveOrConflict(publishDraft(template, by, now.toISOString()), write.expectedUpdatedAt);
 		const newest = latestVersion(saved);
-		const impact =
-			newest.content.kind === 'taxRules'
-				? (await this.impactOf(saved, newest.content.entries, newest.version)).impact
-				: null;
-		return { ...saved, impact };
+		if (newest.content.kind !== 'taxRules') return { ...saved, impact: null };
+		const { entries } = newest.content;
+		const { impact } = await this.impactOf(saved, entries, newest.version);
+		return { ...saved, impact: this.named(saved, entries, impact) };
 	}
 
 	/** AT4 "From template": each installed chart template, as "CH-COMMON v2", with the keys it holds. */

@@ -1,6 +1,6 @@
 import { ImageDecodeError } from '@saha-textile/core-domain';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SharpImageCodec } from '../src/index.js';
 
@@ -34,6 +34,27 @@ describe('SharpImageCodec formats', () => {
 			} as never);
 			expect(out.width).toBe(20);
 		}
+	});
+
+	it.each([
+		// A TIFF is read from top to bottom only, and the sharpening reads in any order: most blurred cards 600 wide failed.
+		['tiff', 'png'],
+		['jpeg', 'jpeg'],
+		['png', 'png'],
+		['webp', 'webp'],
+		['gif', 'gif'],
+		['avif', 'heif'],
+	] as const)('sharpens a photo in %s from %s, however it is fitted', async (own, from) => {
+		const sharpen = vi.spyOn(sharp.prototype, 'sharpen');
+		const source = await bytesOf(solid()[own]());
+		for (const fit of ['blur', 'story', 'inside', 'cover', 'pad'] as const) {
+			const made = await codec.render(source, { width: 30, height: 40, fit, format: 'image/webp', quality: 80 });
+			expect(made.width).toBe(30);
+			const sharpened = sharpen.mock.contexts.at(-1) as sharp.Sharp;
+			expect([fit, (await sharpened.metadata()).format]).toEqual([fit, from]);
+		}
+		expect(sharpen).toHaveBeenCalledTimes(5);
+		sharpen.mockRestore();
 	});
 
 	it('refuses an image over the pixel limit', async () => {

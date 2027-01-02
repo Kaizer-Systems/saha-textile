@@ -73,6 +73,7 @@ const setup = (
 	vouchers: Posted[] = [],
 	saved: Partial<CompanyProfile> | null = {},
 	openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
+	names: Record<string, string> = {},
 ) => {
 	const repo = new MemoryCompany();
 	repo.profile =
@@ -99,6 +100,9 @@ const setup = (
 		dayChecks(),
 		null,
 		openingStock,
+		null,
+		null,
+		{ findById: async (id: string) => (names[id] ? { displayName: names[id] } : null) } as never,
 	);
 	return { repo, rows, service };
 };
@@ -524,10 +528,66 @@ describe('last year’s turnover for the whole PAN (MC-01)', () => {
 		expect(rows.map((r) => r.action)).toEqual(['company.turnover.confirm']);
 		const none = setup([], null).service;
 		expect(await none.turnoverFor('2025-26')).toBeNull();
-		expect(await none.turnoverStatus('2026-04-01')).toEqual({ financialYear: '2025-26', record: null, years: [] });
+		expect(await none.turnoverStatus('2026-04-01')).toEqual({
+			financialYear: '2025-26',
+			record: null,
+			years: [],
+			readIn: '2026-27',
+			rows: [{ financialYear: '2025-26', record: null, confirmedByName: null }],
+			updatedAt: null,
+		});
 		await expect(none.confirmTurnover(write, 'usr_m', true)).rejects.toMatchObject({
 			response: { message: 'company_profile_needed' },
 		});
+	});
+});
+
+describe('the rows of Turnover by year (SA-02)', () => {
+	const record = (financialYear: string, confirmedBy: string | null) => ({
+		financialYear,
+		businessINR: 1,
+		professionINR: 0,
+		confirmedAt: '2026-04-05T06:00:00.000Z',
+		confirmedBy,
+		note: '',
+	});
+	const shown = async (saved: Partial<CompanyProfile>, day = '2027-01-02') =>
+		(await setup([], saved, null, { usr_m: 'Mita' }).service.turnoverStatus(day)).rows.map((row) => [
+			row.financialYear,
+			row.record?.businessINR ?? null,
+			row.confirmedByName,
+		]);
+
+	it('run from the year before the books start to the year just ended, each with who confirmed it', async () => {
+		expect(
+			await shown({
+				booksStartOn: '2024-04-01',
+				yearTurnovers: [record('2025-26', 'usr_m'), record('2023-24', 'usr_gone')],
+			}),
+		).toEqual([
+			['2025-26', 1, 'Mita'],
+			['2024-25', null, null],
+			['2023-24', 1, null],
+		]);
+	});
+
+	it('go back to an older year somebody confirmed, and hold the year just ended for books that start later', async () => {
+		expect(await shown({ booksStartOn: '2026-04-01', yearTurnovers: [record('2023-24', null)] })).toEqual([
+			['2025-26', null, null],
+			['2024-25', null, null],
+			['2023-24', 1, null],
+		]);
+		expect(await shown({ booksStartOn: '2027-04-01' })).toEqual([['2025-26', null, null]]);
+		expect(await shown({})).toEqual([['2025-26', null, null]]);
+	});
+
+	it('say which year’s TDS reads the last one, and the company’s last save', async () => {
+		const status = await setup().service.turnoverStatus('2027-03-31');
+		expect([status.readIn, status.financialYear, status.updatedAt]).toEqual([
+			'2026-27',
+			'2025-26',
+			'2026-12-01T00:00:00.000Z',
+		]);
 	});
 });
 

@@ -1330,11 +1330,13 @@ export class ExpenseBillsService {
 	/**
 	 * A-21: a bill as its page reads it. A posted bill booked late says where it sits in the books: the day its entry
 	 * is dated when that is not the bill's own date, and the day its input tax was claimed when the tax waited for the
-	 * first unfiled return. Read from the vouchers each time, never kept on the bill.
+	 * first unfiled return. Read from the vouchers each time, never kept on the bill. Whether the supplier is abroad is
+	 * read from its record too, as `pay` reads it, so the page asks for what the payment will be refused without (F-12).
 	 */
 	async read(id: string): Promise<ExpenseBillRead> {
 		const bill = await this.get(id);
-		if (bill.status !== 'posted') return { ...bill, booked: null };
+		const supplierAbroad = !!(await this.suppliers.findById(bill.supplierId))?.abroad;
+		if (bill.status !== 'posted') return { ...bill, booked: null, supplierAbroad };
 		const key = `expenseBill:${bill.id}`;
 		const voucher = await this.ledger.voucherByKey(key);
 		const claim = await this.ledger.voucherByKey(`${key}:claim`);
@@ -1343,6 +1345,7 @@ export class ExpenseBillsService {
 		return {
 			...bill,
 			booked: voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null,
+			supplierAbroad,
 		};
 	}
 

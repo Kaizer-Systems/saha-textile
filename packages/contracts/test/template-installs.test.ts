@@ -109,7 +109,7 @@ describe('what the API answers', () => {
 			validFrom: '2026-12-12',
 			changes: { added: ['GST rate 18%'], removed: [], renamed: [] },
 			kept: [],
-			impact: { setCode: 'RS-GST', version: 1, documents: [], keptLocked: 0 },
+			impact: { setCode: 'RS-GST', version: 1, documents: [], keptLocked: 0, listed: false },
 			waiting: null,
 			notNow: null,
 		});

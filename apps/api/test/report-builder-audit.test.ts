@@ -231,8 +231,10 @@ describe('the starting audit reports (AU2)', () => {
 		const { service } = build([], true, [mine]);
 		const listed = await service.list(auditor, now);
 		expect(listed).toHaveLength(21);
-		expect(listed.at(-1)).toBe(mine);
-		expect(await service.list(accountant)).toEqual([mine]);
+		// A saved one names its maker as they are called now.
+		const named = { ...mine, createdByName: 'Asha Das' };
+		expect(listed.at(-1)).toEqual(named);
+		expect(await service.list(accountant)).toEqual([named]);
 		expect((await service.get('rpt_audit_cash', auditor, now)).name).toBe(
 			'AR-CASH · Cash sheets, differences and cash paid out',
 		);

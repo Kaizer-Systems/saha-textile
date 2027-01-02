@@ -146,11 +146,26 @@ export type YearTurnoverWrite = z.infer<typeof YearTurnoverWrite>;
 export const TurnoverQuery = z.object({ day: IsoDate.optional() });
 export type TurnoverQuery = z.infer<typeof TurnoverQuery>;
 
+/** SA-02: a year's row on Settings › Company, with its figures and who confirmed them, or none yet. */
+export const TurnoverRow = z.object({
+	financialYear: FinancialYearLabel,
+	record: YearTurnover.nullable(),
+	/** The name today of who confirmed it, read each time; null when nobody did or the person can't be read. */
+	confirmedByName: z.string().nullable(),
+});
+export type TurnoverRow = z.infer<typeof TurnoverRow>;
+
 /** MC-01: the year a day's TDS duty reads (the one before the day's year), with its confirmed turnover if any. */
 export const TurnoverStatus = z.object({
 	financialYear: FinancialYearLabel,
 	record: YearTurnover.nullable(),
 	years: z.array(YearTurnover),
+	/** The day's own year, whose TDS duty reads `financialYear`. */
+	readIn: FinancialYearLabel,
+	/** SA-02: a row for each year from the one before the books start (an older confirmed one first) to `financialYear`, newest first. */
+	rows: z.array(TurnoverRow),
+	/** The company profile's last save, which a confirmation is checked against; null before the company is set up. */
+	updatedAt: IsoDateTime.nullable(),
 });
 export type TurnoverStatus = z.infer<typeof TurnoverStatus>;
 
@@ -309,6 +324,45 @@ export const GstRegistrationTerms = z.object({
 	hsnDigits: z.union([z.literal(4), z.literal(6)]).default(6),
 });
 export type GstRegistrationTerms = z.infer<typeof GstRegistrationTerms>;
+
+/** SA-18: what a registration's form asks the checks for: the turnover typed, the GSTIN's State and the terms' first day. */
+export const RegistrationChecksQuery = z.object({
+	turnover: z.coerce.number().nonnegative(),
+	/** The GSTIN's first two digits; left out until they are typed. */
+	state: z
+		.string()
+		.regex(/^\d{2}$/)
+		.optional(),
+	day: IsoDate,
+});
+export type RegistrationChecksQuery = z.infer<typeof RegistrationChecksQuery>;
+
+const RegistrationCheck = z.object({
+	/** The limit's key in the limits rule set. */
+	key: z.string(),
+	holds: z.boolean(),
+	/** The limit it was worked out with; null when none is in force on the day, and then it doesn't hold. */
+	limitINR: Money.nullable(),
+	name: z.string().nullable(),
+});
+
+/** SA-18: what last year's turnover sets for a registration, by the limits the company has installed. */
+export const RegistrationChecks = z.object({
+	day: IsoDate,
+	/** The installed limits rule set; null when the company has none, and the limits are those the app came with. */
+	set: z.object({ code: z.string(), version: z.number().int().positive() }).nullable(),
+	/** Some of the limits below are not in the installed version at all yet, so they are the newest the app came with. */
+	someNewer: z.boolean(),
+	eInvoice: RegistrationCheck,
+	eInvoiceThirtyDays: RegistrationCheck,
+	annualReturn: RegistrationCheck,
+	reconciliationStatement: RegistrationCheck,
+	quarterly: RegistrationCheck,
+	/** `lowerINR`: the limit of the States with a lower one, when the State asked about isn't one of them. */
+	composition: RegistrationCheck.extend({ lowerINR: Money.nullable() }),
+	hsnDigits: z.union([z.literal(4), z.literal(6)]),
+});
+export type RegistrationChecks = z.infer<typeof RegistrationChecks>;
 
 /**
  * A letter of undertaking for exports (decision 7, locations and money brief §6): its ARN and the last day it covers,

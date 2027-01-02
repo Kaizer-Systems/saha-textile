@@ -350,6 +350,7 @@ export function buildEWayBillJson(
 
 export type EDocProblem =
 	| 'einvoice_not_enabled'
+	| 'einvoice_turnover_unconfirmed'
 	| 'einvoice_buyer_needs_gstin'
 	| 'einvoice_document_type'
 	| 'doc_number_shape'
@@ -406,14 +407,14 @@ export function eWayBillLimitOn(
  * each confirmed year (`turnovers`) and the dated rule data: e-invoicing applies when the turnover of any GST financial
  * year before the day's (RS-YEARS) is above RS-LIMITS' `einvoice_turnover` in force that day; and a document must
  * reach the IRP within RS-GST's `einvoice_report_days` when that turnover meets `einvoice_30_days_turnover` (null days:
- * no such limit). No turnover confirmed yet: the law can't be read as applying.
+ * no such limit). No turnover confirmed yet: the law can't be read as applying, and `turnoverConfirmed` says why.
  */
 export function eInvoiceDuty(input: {
 	day: string;
 	turnovers: readonly { financialYear: string; turnoverINR: number }[];
 	limits: readonly TaxRuleEntry[];
 	law: readonly TaxRuleEntry[];
-}): { applies: boolean; reportWithinDays: number | null } {
+}): { applies: boolean; reportWithinDays: number | null; turnoverConfirmed: boolean } {
 	const year = gstYearOf(input.law, input.day);
 	const before = input.turnovers.filter((t) => year !== null && t.financialYear < year.label);
 	const highest = Math.max(0, ...before.map((t) => t.turnoverINR));
@@ -422,6 +423,7 @@ export function eInvoiceDuty(input: {
 	return {
 		applies: before.length > 0 && checks.eInvoice,
 		reportWithinDays: before.length > 0 && checks.eInvoiceThirtyDays ? days : null,
+		turnoverConfirmed: before.length > 0,
 	};
 }
 
@@ -429,14 +431,22 @@ export function eInvoiceDuty(input: {
  * Before an e-invoice is sent (or its portal file made): what the IRP would refuse. E-invoicing must apply by law on
  * the document's day (`lawApplies`, `eInvoiceDuty`) and, when the date the portal enabled the GSTIN is recorded, the
  * document must not be dated before it (the later governs); a document older than the IRP's reporting days for the
- * company (`reportWithinDays`) is refused. No date floor lives in code.
+ * company (`reportWithinDays`) is refused. No date floor lives in code. While no year's turnover is confirmed
+ * (`turnoverConfirmed` false) nobody can say whether the law applies, so that is said instead of "doesn't apply" (NB-40).
  */
 export function eInvoiceProblems(
 	sale: EDocSale,
-	context: { lawApplies: boolean; enabledFrom: string | null; reportWithinDays: number | null; todayIst: string },
+	context: {
+		lawApplies: boolean;
+		turnoverConfirmed?: boolean;
+		enabledFrom: string | null;
+		reportWithinDays: number | null;
+		todayIst: string;
+	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
-	if (!context.lawApplies || (context.enabledFrom !== null && sale.date < context.enabledFrom))
+	if (!context.lawApplies && context.turnoverConfirmed === false) problems.push('einvoice_turnover_unconfirmed');
+	else if (!context.lawApplies || (context.enabledFrom !== null && sale.date < context.enabledFrom))
 		problems.push('einvoice_not_enabled');
 	if (!GOV_DOC_TYPE[sale.documentType]) problems.push('einvoice_document_type');
 	if (sale.supplyType === 'B2B' && !sale.buyer.gstin) problems.push('einvoice_buyer_needs_gstin');

@@ -17,6 +17,11 @@ import type {
 	GstRegistration,
 	GstRegistrationUpdate,
 	GstRegistrationWrite,
+	RegistrationChecks,
+	RegistrationChecksQuery,
+	TurnoverStatus,
+	YearTurnover,
+	YearTurnoverWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -24,8 +29,10 @@ import type { Observable } from 'rxjs';
 export const COMPANY_KEYS = {
 	profile: ['company', 'profile'] as const,
 	registrations: ['company', 'registrations'] as const,
+	registrationChecks: (asked: RegistrationChecksQuery | null) => ['company', 'registration-checks', asked] as const,
 	features: ['company', 'features'] as const,
 	booksStart: ['company', 'profile', 'books-start'] as const,
+	turnover: ['company', 'profile', 'turnover'] as const,
 };
 
 /**
@@ -54,12 +61,26 @@ export class CompanyGateway {
 	confirmBooksStart(booksStartOn: string, expectedUpdatedAt: string | null): Observable<BooksStartState> {
 		return this.http.put<BooksStartState>(this.api('/books-start'), { booksStartOn, expectedUpdatedAt }, QUIET);
 	}
+	/** SA-02: each year's turnover for the whole PAN, and which year today's TDS reads. */
+	turnover(): Observable<TurnoverStatus> {
+		return this.http.get<TurnoverStatus>(this.api('/turnover'));
+	}
+	confirmTurnover(write: YearTurnoverWrite): Observable<YearTurnover[]> {
+		return this.http.put<YearTurnover[]>(this.api('/turnover'), write, QUIET);
+	}
 	/** How an asset's first month of use is depreciated, for the assets put to use from a day on. */
 	saveAssetFirstMonth(write: AssetFirstMonthWrite): Observable<AssetFirstMonthChoice[]> {
 		return this.http.put<AssetFirstMonthChoice[]>(this.api('/asset-first-month'), write, QUIET);
 	}
 	registrations(): Observable<GstRegistration[]> {
 		return this.http.get<GstRegistration[]>(this.api('/registrations'));
+	}
+	/** SA-18: what a turnover sets for a GSTIN's State on a day, by the limits the company has installed. */
+	registrationChecks({ turnover, state, day }: RegistrationChecksQuery): Observable<RegistrationChecks> {
+		return this.http.get<RegistrationChecks>(this.api('/registration-checks'), {
+			...QUIET,
+			params: { turnover, day, ...(state ? { state } : {}) },
+		});
 	}
 	addRegistration(body: GstRegistrationWrite): Observable<GstRegistration> {
 		return this.http.post<GstRegistration>(this.api('/registrations'), body, QUIET);

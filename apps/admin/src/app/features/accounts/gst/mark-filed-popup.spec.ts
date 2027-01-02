@@ -110,6 +110,19 @@ describe('the Mark filed pop-up (G8)', () => {
 		expect(fixture.nativeElement.textContent).toContain('accounts_gst_change_lock_body');
 	});
 
+	it('says for the annual return that no month locks and that its day can end the year’s credit (SB-16)', () => {
+		const { fixture, popup } = mount();
+		popup.start({ ...ABOUT, returnType: 'GSTR-9', month: '2026-03', monthName: '2025-26' });
+		fixture.detectChanges();
+		const words = fixture.nativeElement.textContent as string;
+		for (const key of ['gstr9_change_credit_body', 'gstr9_change_no_lock_body', 'accounts_gst_change_log_body'])
+			expect(words).toContain(key);
+		expect(words).not.toContain('accounts_gst_change_lock');
+		expect(words).not.toContain('gst_change_snapshot');
+		expect(el(fixture, '#gst_file_confirm')?.textContent?.trim()).toBe('gst_mark_filed');
+		expect(popup.periodOver()).toEqual([{ event: 'period_over', on: '2026-04-01' }]);
+	});
+
 	it('attaches the portal’s acknowledgement, removes it, and keeps none when the picker is closed or empty', async () => {
 		const harness = mount();
 		const { fixture, popup, pickers } = harness;

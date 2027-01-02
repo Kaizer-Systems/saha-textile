@@ -307,7 +307,8 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 				template: null,
 				bringPictures: false,
 			});
-			const letter = PageSection.parse({ id: 'sec_letter', type: 'newsletter' });
+			const title = { en: 'Join us', bn: 'যোগ দিন' };
+			const letter = PageSection.parse({ id: 'sec_letter', type: 'newsletter', title });
 			const { draft } = await builder.saveDraft(OWNER_ID, layout.id, {
 				sections: [letter],
 				expectedDraftId: null,

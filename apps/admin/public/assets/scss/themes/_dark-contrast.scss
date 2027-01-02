@@ -21,6 +21,10 @@ body.dark-only {
 		background-color: transparent !important;
 	}
 
+	#{$box-only-to-read} {
+		background-color: $dark-card-background !important;
+	}
+
 	// Tables, their headers, and the small tables inside popups.
 	.table {
 		--bs-table-color: #c9d1d9;

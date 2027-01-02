@@ -1034,6 +1034,11 @@ p.help-text {
 	background: transparent !important;
 }
 
+// Nor can anybody type in a box that is only to read, so it has the same ground. Its dark twin stands beside the other.
+#{$box-only-to-read} {
+	background-color: $input-disabled-bg !important;
+}
+
 .checkbox_animated:disabled,
 .switch input:disabled + .switch-state {
 	opacity: $form-check-input-disabled-opacity;

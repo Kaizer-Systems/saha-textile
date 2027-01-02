@@ -118,6 +118,8 @@ export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
  * bounced, entered wrongly) never changes a paper already made.
  */
 export const PaperPayment = z.object({
+	/** The payment it was read from. Absent on a counter bill, whose payments are saved after it in the same step. */
+	paymentId: Id.optional(),
 	method: PaymentMethod,
 	/** The gateway it came through: PayPal is named, the rupee gateway reads "Online". */
 	gateway: PaymentGateway.optional(),

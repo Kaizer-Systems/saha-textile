@@ -24,6 +24,7 @@ import {
 	type Order,
 	ParcelStatusWrite,
 	ParcelWrite,
+	ReceiptBounced,
 	ReviewSubmitRequest,
 	ShippingSettings,
 	StatusChangeWrite,
@@ -36,6 +37,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { CompanyService } from '../src/company/company.service';
 import { invoicePaymentLine, notePaymentLine } from '../src/documents/payment-line';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
@@ -460,8 +462,16 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		await pay(later.id, 50, 'UPI2');
 		const covered = ['Paid · UPI ₹30.00 (ref UPI1), UPI ₹50.00 (ref UPI2)'];
 		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: covered });
-		const [, ...both] = await stores.payments.listByOrder(later.id);
-		for (const payment of both) await stores.payments.save({ ...payment, state: 'refunded' });
+		// One of them bounces afterwards, by the order page's own action, and the order owes its money again.
+		const upi = (await stores.payments.listByOrder(later.id)).find((payment) => payment.reference === 'UPI2');
+		await service(app, ReceiptUndoService).paymentBounced(
+			later.id,
+			upi?.id ?? '',
+			ReceiptBounced.parse({ returnedOn: today, reason: 'Returned by the bank' }),
+			owner,
+			ACTOR,
+		);
+		expect((await stored(later.id)).balance?.dueINR).toBe(50);
 		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: covered });
 
 		// Paid before the second parcel left: the note keeps the money it found, and names where it came from.
@@ -469,7 +479,7 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		const [note] = await new MongoDebitNoteRepository().listForOrder(ahead.id);
 		expect(note?.paidAhead).toEqual({
 			amountINR: 80,
-			payments: [{ method: 'upi', amountINR: 80, reference: 'UPI3' }],
+			payments: [{ paymentId: expect.any(String), method: 'upi', amountINR: 80, reference: 'UPI3' }],
 			owedBeforeINR: 0,
 		});
 		expect(await lines(ahead.id)).toEqual({ invoices: [ahead.paid], notes: ['Paid · UPI · ref UPI3'] });

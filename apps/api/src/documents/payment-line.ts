@@ -38,11 +38,12 @@ const NO_REFERENCE: ReadonlySet<PaymentMethod> = new Set<PaymentMethod>(['wallet
 
 /** What a payment must say to be named on a paper: a saved payment, or one a counter sale is about to save. */
 export type PaidWith = Pick<OrderPayment, 'method' | 'amountINR' | 'currency' | 'amount' | 'reference'> &
-	Partial<Pick<OrderPayment, 'gateway' | 'methodName'>>;
+	Partial<Pick<OrderPayment, 'id' | 'gateway' | 'methodName'>>;
 
 /** Copied values, kept as issued on purpose: a payment as the paper names it, at what was left of it. */
 export function paperPayment(payment: PaidWith, leftINR = payment.amountINR): PaperPayment {
 	return {
+		...(payment.id ? { paymentId: payment.id } : {}),
 		method: payment.method,
 		...(payment.gateway ? { gateway: payment.gateway.id } : {}),
 		...(payment.methodName ? { name: payment.methodName } : {}),
@@ -54,7 +55,7 @@ export function paperPayment(payment: PaidWith, leftINR = payment.amountINR): Pa
 	};
 }
 
-/** When each payment came in: for a transfer recorded before it arrived, the moment it was marked received. */
+/** When a payment came in: for a transfer recorded before it arrived, the moment it was marked received. */
 const cameAt = (order: Pick<Order, 'history'> | null, payment: OrderPayment): string =>
 	order?.history.find(
 		(entry) =>
@@ -63,7 +64,6 @@ const cameAt = (order: Pick<Order, 'history'> | null, payment: OrderPayment): st
 
 const oldestFirst = (order: Pick<Order, 'history'> | null, payments: readonly OrderPayment[]) =>
 	payments
-		.filter((payment) => paymentCameIn(payment.state))
 		.map((payment) => ({ payment, at: cameAt(order, payment) }))
 		.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
@@ -78,7 +78,10 @@ export function paidNow(
 ): InvoicePaid {
 	const back = new Map(now.money.payments.map((payment) => [payment.id, payment.goneBackINR]));
 	return {
-		payments: oldestFirst(order, now.payments).flatMap(({ payment }) => {
+		payments: oldestFirst(
+			order,
+			now.payments.filter((payment) => paymentCameIn(payment.state)),
+		).flatMap(({ payment }) => {
 			const left = paise(payment.amountINR) - paise(back.get(payment.id) as number);
 			return left > 0 ? [paperPayment(payment, left / 100)] : [];
 		}),
@@ -190,8 +193,10 @@ export function invoicePaymentLine(
 /**
  * A supplementary invoice's Payment line: the money that had paid it when it was made comes first, then the payments
  * received after it, in the order they came, until they cover its total. What the order owed before it is paid first.
- * Null until it is covered. Once it is, a later charge, payment or refund never changes the line; a receipt that
- * bounced or was entered wrongly never paid anything, so it doesn't count.
+ *
+ * The line belongs to the moment the total was covered, and is worked out as of that moment, so the paper reads the same
+ * for good: a later charge, payment, refund or second note never changes it, nor does a payment it names that bounces
+ * or is taken back afterwards. One taken back before that moment never counted. Null while the total isn't covered.
  */
 export function supplementaryPaymentLine(
 	{
@@ -202,19 +207,40 @@ export function supplementaryPaymentLine(
 	order: Pick<Order, 'history'> | null,
 	payments: readonly OrderPayment[],
 ): string | null {
-	const covering = [...paidAhead.payments];
-	let before = paise(paidAhead.owedBeforeINR);
-	let left = paise(totalINR) - paise(paidAhead.amountINR);
-	for (const { payment, at } of oldestFirst(order, payments)) {
-		if (left <= 0) break;
-		if (at <= createdAt) continue;
-		const rest = paise(payment.amountINR) - before;
-		before = Math.max(-rest, 0);
-		if (rest <= 0) continue;
-		covering.push(paperPayment(payment));
-		left -= rest;
+	if (paidAhead.amountINR >= totalINR)
+		return paidAhead.payments.length ? paidWords(paidAhead.payments, totalINR) : null;
+	const money = oldestFirst(
+		order,
+		payments.filter((payment) => paymentCameIn(payment.state) || payment.voided),
+	).map((one) => ({ ...one, goneAt: one.payment.voided?.at ?? null }));
+	const later = money.filter(({ at }) => at > createdAt);
+	// Only money coming in can cover it, so each arrival is the one moment to look at.
+	for (const { at: moment } of later) {
+		const gone = (goneAt: string | null) => goneAt !== null && goneAt <= moment;
+		// Money from before the note that was taken back since: the order owes that much again, its oldest bill last paid.
+		const lost = money.filter(
+			({ at, goneAt }) => at <= createdAt && gone(goneAt) && (goneAt as string) > createdAt,
+		);
+		const lostPaise = lost.reduce((sum, { payment }) => sum + paise(payment.amountINR), 0);
+		const ahead = paise(paidAhead.amountINR) - lostPaise;
+		const covering =
+			ahead > 0
+				? paidAhead.payments.filter((one) => !lost.some(({ payment }) => payment.id === one.paymentId))
+				: [];
+		let before = paise(paidAhead.owedBeforeINR) + Math.max(-ahead, 0);
+		let left = paise(totalINR) - Math.max(ahead, 0);
+		for (const { payment, at, goneAt } of later) {
+			if (left <= 0 || at > moment) break;
+			if (gone(goneAt)) continue;
+			const rest = paise(payment.amountINR) - before;
+			before = Math.max(-rest, 0);
+			if (rest <= 0) continue;
+			covering.push(paperPayment(payment));
+			left -= rest;
+		}
+		if (left <= 0) return paidWords(covering, totalINR);
 	}
-	return left > 0 || !covering.length ? null : paidWords(covering, totalINR);
+	return null;
 }
 
 /**

@@ -231,7 +231,10 @@ describe('making the tax invoice from a stock-out note', () => {
 		expect(order.lines[1]?.swapped?.[0]).toMatchObject({ reason: 'stained', comment: 'Spot' });
 		// The invoice is told how the order was paid, and that nothing is owed.
 		expect(paid).toEqual([
-			{ payments: [{ method: 'upi', amountINR: 10_500, reference: '425519904417' }], dueINR: 0 },
+			{
+				payments: [{ paymentId: 'pay_1', method: 'upi', amountINR: 10_500, reference: '425519904417' }],
+				dueINR: 0,
+			},
 		]);
 		// Paid ₹10,500; invoiced 4 pieces at ₹2,100 = ₹8,400: ₹2,100 held for the buyer.
 		expect(order.moneyLeft).toEqual({

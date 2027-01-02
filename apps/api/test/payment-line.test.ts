@@ -69,6 +69,9 @@ describe('a tax invoice’s Payment line', () => {
 		});
 		expect(line([paperPayment(online)], 5_000)).toBe('Paid · Online · ref 310422119012');
 		expect(line([cash(1_784)], 1_784)).toBe('Paid · Cash');
+		// A counter bill is made before its payments are saved: they have no id yet.
+		const counter = { method: 'cash' as const, amountINR: 900, currency: 'INR', amount: 900, reference: null };
+		expect(paperPayment(counter)).toEqual({ method: 'cash', amountINR: 900 });
 	});
 
 	it('lists several payments with their amounts, and without them where they do not come to the paper’s total', () => {
@@ -162,8 +165,8 @@ describe('how an order has been paid when its invoice is made', () => {
 		const paid = paidNow(order, now([late, gone, early, bounced, waiting], { gone: 5_000 }));
 		expect(paid).toEqual({
 			payments: [
-				{ method: 'upi', amountINR: 5_000, reference: 'A' },
-				{ method: 'upi', amountINR: 5_000, reference: 'B' },
+				{ paymentId: 'early', method: 'upi', amountINR: 5_000, reference: 'A' },
+				{ paymentId: 'late', method: 'upi', amountINR: 5_000, reference: 'B' },
 			],
 			dueINR: 0,
 		});
@@ -174,7 +177,7 @@ describe('how an order has been paid when its invoice is made', () => {
 	it('counts one given back in part with what is left of it, in rupees', () => {
 		const paid = paidNow(order, now([paypal({ id: 'pp' })], { pp: 784 }));
 		expect(paid.payments).toEqual([
-			{ method: 'gateway', gateway: 'paypal', amountINR: 1_000, reference: '8AB12345CD678901E' },
+			{ paymentId: 'pp', method: 'gateway', gateway: 'paypal', amountINR: 1_000, reference: '8AB12345CD678901E' },
 		]);
 	});
 
@@ -202,22 +205,99 @@ describe('a supplementary invoice’s Payment line', () => {
 	});
 	const before = payment({ id: 'order', amountINR: 5_000, reference: 'FIRST' });
 	const extra = payment({ id: 'extra', amountINR: 80, recordedAt: after(5) });
+	/** The payment as it stands once the bank returned it, or it was found entered wrongly, this long after the note. */
+	const takenBack = (one: OrderPayment, minutes: number, why: 'bounced' | 'entered_wrongly' = 'bounced') =>
+		({
+			...one,
+			state: 'void',
+			voided: { why, on: '2026-12-26', reason: 'Returned unpaid', at: after(minutes), by: null, voucherId: null },
+		}) satisfies OrderPayment;
 
-	it('names the payment that came after it, and keeps the line whatever comes later', () => {
+	it('names the payment that came after it', () => {
 		expect(supplementaryPaymentLine(note(), null, [before])).toBeNull();
 		expect(supplementaryPaymentLine(note(), null, [before, extra])).toBe('Paid · UPI · ref 425519904417');
-		const third = payment({ id: 'third', amountINR: 120, reference: 'THIRD', recordedAt: after(90) });
-		const refunded = { ...extra, state: 'refunded' as const, refundedINR: 80 };
-		expect(supplementaryPaymentLine(note(), null, [third, refunded, before])).toBe('Paid · UPI · ref 425519904417');
 	});
 
-	it('takes the payments in the order they came until they cover it, and never one that bounced', () => {
+	it('takes the payments in the order they came until they cover it, and none that was taken back before that', () => {
 		const half = payment({ id: 'half', amountINR: 30, reference: 'HALF', recordedAt: after(1) });
 		const rest = payment({ id: 'rest', method: 'cash', amountINR: 50, reference: null, recordedAt: after(9) });
-		const bounced = { ...extra, state: 'void' as const };
-		expect(supplementaryPaymentLine(note(), null, [half, bounced])).toBeNull();
-		expect(supplementaryPaymentLine(note(), null, [rest, half, bounced])).toBe(
+		// A cheque for ₹45, back from the bank before the rest came.
+		const cheque = takenBack(payment({ id: 'cheque', amountINR: 45, reference: 'CHQ', recordedAt: after(2) }), 5);
+		expect(supplementaryPaymentLine(note(), null, [half, cheque])).toBeNull();
+		expect(supplementaryPaymentLine(note(), null, [rest, half, cheque])).toBe(
 			'Paid · UPI ₹30.00 (ref HALF), Cash ₹50.00',
+		);
+		// The gift card money of an order nobody paid goes back to its card without a mark: it never counted.
+		const given = payment({ id: 'card', method: 'giftCard', state: 'void', amountINR: 80, recordedAt: after(1) });
+		expect(supplementaryPaymentLine(note(), null, [given])).toBeNull();
+	});
+
+	it('reads the same for good once it stands, whatever happens to the order afterwards', () => {
+		const said = 'Paid · UPI · ref 425519904417';
+		const third = payment({ id: 'third', amountINR: 120, reference: 'THIRD', recordedAt: after(90) });
+		const afterwards: Record<string, OrderPayment[]> = {
+			'a later payment': [before, extra, third],
+			'the payment given back': [before, { ...extra, state: 'refunded', refundedINR: 80 }],
+			'a part of it given back': [before, { ...extra, state: 'partRefunded', refundedINR: 30 }],
+			'the payment bounced': [before, takenBack(extra, 2_880)],
+			'found entered wrongly': [before, takenBack(extra, 2_880, 'entered_wrongly')],
+			'bounced, and paid again': [before, takenBack(extra, 2_880), third],
+			'an older payment bounced': [takenBack(before, 2_880), extra],
+		};
+		for (const [what, payments] of Object.entries(afterwards))
+			expect(supplementaryPaymentLine(note(), null, payments), what).toBe(said);
+		// One already paid when it was made keeps that line too.
+		const ahead = note(paidAheadOf({ payments: [paperPayment(extra)], dueINR: 0 }, 80));
+		const early = { ...extra, recordedAt: '2026-12-22T09:00:00.000Z' };
+		expect(supplementaryPaymentLine(ahead, null, [takenBack(early, 2_880), third])).toBe(said);
+	});
+
+	it('leaves the first note’s line alone when a second note follows, and lets the money pay the first one first', () => {
+		const first = note();
+		// The second, ₹60, is made while the first is open: the order owes ₹140 by then.
+		const second = {
+			...note(paidAheadOf({ payments: [paperPayment(before)], dueINR: 140 }, 60)),
+			totalINR: 60,
+			createdAt: after(10),
+		};
+		const one = payment({ id: 'one', amountINR: 80, reference: 'ONE', recordedAt: after(20) });
+		const two = payment({ id: 'two', amountINR: 60, reference: 'TWO', recordedAt: after(30) });
+		const lines = (payments: OrderPayment[]) =>
+			[first, second].map((each) => supplementaryPaymentLine(each, null, payments));
+		expect(lines([before])).toEqual([null, null]);
+		expect(lines([before, one])).toEqual(['Paid · UPI · ref ONE', null]);
+		expect(lines([before, one, two])).toEqual(['Paid · UPI · ref ONE', 'Paid · UPI · ref TWO']);
+		expect(lines([before, takenBack(one, 40), two])).toEqual(['Paid · UPI · ref ONE', 'Paid · UPI · ref TWO']);
+	});
+
+	it('asks for more when money from before it is taken back before it is covered', () => {
+		const cheque = payment({ id: 'cheque', amountINR: 5_000, reference: 'CHQ' });
+		const small = payment({
+			id: 'small',
+			amountINR: 40,
+			reference: 'SMALL',
+			recordedAt: '2026-12-22T10:00:00.000Z',
+		});
+		const half = note(paidAheadOf({ payments: [cheque, small].map((one) => paperPayment(one)), dueINR: 40 }, 80));
+		const rest = payment({ id: 'rest', amountINR: 40, reference: 'REST', recordedAt: after(60) });
+		const all = payment({ id: 'all', amountINR: 5_000, reference: 'ALL', recordedAt: after(90) });
+		expect(supplementaryPaymentLine(half, null, [cheque, small, rest])).toBe(
+			'Paid · UPI ₹40.00 (ref SMALL), UPI ₹40.00 (ref REST)',
+		);
+		// The small one came back first: the ₹40 that follows leaves as much open.
+		expect(supplementaryPaymentLine(half, null, [cheque, takenBack(small, 30), rest])).toBeNull();
+		expect(supplementaryPaymentLine(half, null, [cheque, takenBack(small, 30), rest, all])).toBe(
+			'Paid · UPI (ref REST), UPI (ref ALL)',
+		);
+		// The large one came back: the older bill is open again, and the next money is for that.
+		expect(supplementaryPaymentLine(half, null, [takenBack(cheque, 30), small, rest])).toBeNull();
+		expect(supplementaryPaymentLine(half, null, [takenBack(cheque, 30), small, rest, all])).toBe(
+			'Paid · UPI · ref ALL',
+		);
+		const partly = note({ amountINR: 50, payments: [paperPayment(cheque), paperPayment(small)], owedBeforeINR: 0 });
+		const thirty = { ...rest, amountINR: 70 };
+		expect(supplementaryPaymentLine(partly, null, [cheque, takenBack(small, 30), thirty])).toBe(
+			'Paid · UPI (ref CHQ), UPI (ref REST)',
 		);
 	});
 

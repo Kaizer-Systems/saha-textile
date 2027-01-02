@@ -308,21 +308,24 @@ export const ensureBooksTakeLastMonth = (api: AdminApi): Promise<void> =>
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
-	const {
-		updatedAt: expectedUpdatedAt,
-		updatedBy: _by,
-		...landing
-	} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
-	if (landing['receivedByBank'] && landing['paidByBank']) return;
-	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
-	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
-	expect(bank, 'a bank account of the shop').toBeTruthy();
-	await api.ok('PUT', '/admin/accounts/money-landing', {
-		...landing,
-		receivedByBank: landing['receivedByBank'] ?? bank,
-		paidByBank: landing['paidByBank'] ?? bank,
-		expectedUpdatedAt,
-	});
+	// Another worker may set them at this very moment: a save over its own is refused, and what it set is read again.
+	await expect(async () => {
+		const {
+			updatedAt: expectedUpdatedAt,
+			updatedBy: _by,
+			...landing
+		} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+		if (landing['receivedByBank'] && landing['paidByBank']) return;
+		const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
+		const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
+		expect(bank, 'a bank account of the shop').toBeTruthy();
+		await api.ok('PUT', '/admin/accounts/money-landing', {
+			...landing,
+			receivedByBank: landing['receivedByBank'] ?? bank,
+			paidByBank: landing['paidByBank'] ?? bank,
+			expectedUpdatedAt,
+		});
+	}).toPass({ timeout: 10_000 });
 }
 
 /**

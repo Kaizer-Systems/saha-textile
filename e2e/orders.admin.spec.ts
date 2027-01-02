@@ -104,18 +104,23 @@ const newestHistory = (page: Page) =>
 		.locator(':scope > ul > li')
 		.first();
 
+/** What each channel is called on a message's chip. */
+const CHANNEL_NAMES: Record<string, string> = { email: 'Email', sms: 'SMS' };
+
 /**
- * The channels the newest entry has a message for. This stack sends none, so the order keeps each as not sent and the
- * page shows no chip for it.
+ * The channels the newest entry has a message for. This stack has no service that sends any, so each one never went:
+ * its chip says so, in amber (the developer, 2 Jan 2027).
  */
 async function newestMessages(page: Page): Promise<string[]> {
-	await expect(newestHistory(page)).not.toContainText(/Email|SMS/);
 	const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
 	const { order } = await new AdminApi(page.request).ok<{
-		order: { history: { messages: { channel: string; went?: string }[] }[] };
+		order: { history: { messages: { channel: string; went?: string; neverWent?: boolean }[] }[] };
 	}>('GET', `/admin/orders/${orderId}`);
 	const messages = order.history.at(-1)?.messages ?? [];
-	expect(messages.every(({ went }) => went === 'not_sent')).toBe(true);
+	expect(messages.every(({ went, neverWent }) => went === 'not_sent' && neverWent)).toBe(true);
+	const chips = newestHistory(page).locator('.fm-chip');
+	await expect(chips).toHaveText(messages.map(({ channel }) => `${CHANNEL_NAMES[channel]}: Not sent`));
+	await expect(newestHistory(page).locator('.fm-chip.warn')).toHaveCount(messages.length);
 	return messages.map(({ channel }) => channel);
 }
 

@@ -11,7 +11,7 @@ import type { ChargebackRecovery, OrderPayment, PaymentDispute } from '@saha-tex
 
 /** What a dispute block asks the order page to do. */
 export interface DisputeAction {
-	kind: 'confirm' | 'close' | 'recovery' | 'writeOff' | 'approve' | 'printReceipt' | 'letGo';
+	kind: 'confirm' | 'discard' | 'close' | 'recovery' | 'writeOff' | 'approve' | 'printReceipt' | 'letGo';
 	dispute: PaymentDispute;
 	/** printReceipt: which payment back. */
 	index?: number;
@@ -25,8 +25,8 @@ export interface DisputeFact {
 
 /**
  * Wallet brief W13–W17 (approved 30 Nov): one block per PayPal dispute or chargeback inside the order's Payments card,
- * in the payment-request block's own markup: a draft to confirm, an open case, how it ended, and what the customer
- * still owes, with payments back and a write-off.
+ * in the payment-request block's own markup: a draft to confirm or discard, an open case, how it ended, and what the
+ * customer still owes, with payments back and a write-off.
  */
 @Component({
 	selector: 'app-order-disputes',
@@ -47,7 +47,13 @@ export class OrderDisputes {
 	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 
 	pill(dispute: PaymentDispute): string {
-		return { draft: 'pending', open: 'awaiting_for_approval', won: 'success', lost: 'danger' }[dispute.status];
+		return {
+			draft: 'pending',
+			open: 'awaiting_for_approval',
+			won: 'success',
+			lost: 'danger',
+			discarded: 'cancelled',
+		}[dispute.status];
 	}
 
 	title(dispute: PaymentDispute): string {
@@ -110,6 +116,8 @@ export class OrderDisputes {
 			);
 		if (dispute.status === 'open' && dispute.confirmedAt)
 			add('dsp_fact_confirmed', this.by(dispute.confirmedAt, dispute.confirmedBy));
+		const discard = dispute.status === 'discarded' && dispute.discards?.at(-1);
+		if (discard) add('dsp_fact_discarded', `${this.by(discard.at, discard.by)}: “${discard.reason}”`);
 		if (dispute.close) {
 			const close = dispute.close;
 			add('dsp_fact_closed', this.t(`dsp_closed_${close.outcome}`, { date: shortDate(close.on) }));

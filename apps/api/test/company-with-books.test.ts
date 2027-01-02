@@ -1,4 +1,4 @@
-import type { CompanyProfileWrite } from '@saha-textile/contracts';
+import { type CompanyProfileWrite, DetailChange } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyWithBooksController, CompanyWithBooksService } from '../src/ledger/company-with-books';
@@ -20,7 +20,7 @@ describe('the company saved with its books', () => {
 		);
 		expect(await routes.save(body, person('adm_owner', 'company.edit'))).toBe(profile);
 		expect(await routes.save(body, person('adm_ca', 'accounts_template.edit'))).toBe(profile);
-		const change = { kind: 'day', on: '2026-12-26' } as const;
+		const change = DetailChange.parse({ kind: 'day', on: '2026-12-26' });
 		expect(await routes.save({ ...body, change }, undefined)).toBe(profile);
 		expect(profileToSave.mock.calls).toEqual([
 			[profile, 'adm_owner', true, body.expectedUpdatedAt, undefined],

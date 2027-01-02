@@ -20,7 +20,15 @@ it.each([
 	const http = TestBed.inject(HttpTestingController);
 	const profile = { legalName: 'Saha Textile' } as CompanyProfileWrite;
 	const copy = '2027-01-02T05:00:00.000Z';
-	const change: DetailChange = { kind: 'day', on: '2027-01-02' };
+	const change: DetailChange = {
+		kind: 'day',
+		on: '2027-01-02',
+		reason: '',
+		take: [],
+		leave: [],
+		putRight: [],
+		sendAgain: [],
+	};
 	for (const [answered, body] of [
 		[null, { profile, expectedUpdatedAt: copy }],
 		[change, { profile, expectedUpdatedAt: copy, change }],

@@ -118,6 +118,7 @@ import {
 	type ProductVariantRepository,
 	promoCarryingPaise,
 	promoLeftPaise,
+	linesCarryPromo,
 	promoMeasure,
 	promoBackTaken,
 	promoShareAgain,
@@ -1957,7 +1958,8 @@ export class ReturnsService {
 	 * transaction, with the order's record of it. Pieces cancelled before they left got theirs from the cancel, in its own
 	 * step (`cancelWaitingPieces`), so the refund of their note gives none; only a note made before the cancel did that
 	 * has none on record, and its refund gives it, measured with the note's pieces still among what the order's lines
-	 * carry, as on the day of the cancel. Nothing is posted: the note credited what the
+	 * carry, as on the day of the cancel. An order whose lines say what promotional money paid of each is never that old:
+	 * where none is on record there, it paid nothing of the pieces. Nothing is posted: the note credited what the
 	 * buyer paid, never the promotional money. Copied values: the draws' `refundedINR` and `promoBacks` on the order follow
 	 * the lots made in this same transaction; the round keys a refund made again after an undo apart from the first. Of
 	 * pieces credited before, on a note a debit note undid, what the buyer had spent by then counts towards their share.
@@ -1970,6 +1972,7 @@ export class ReturnsService {
 		const goods = note.lines.filter((line) => !line.delivery);
 		// A note for cancelled pieces credits what was paid for them; a goods note names its pieces.
 		const offOrder = takesPiecesOffOrder(note);
+		if (offOrder && linesCarryPromo(order.lines)) return;
 		const pieces = offOrder
 			? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
 			: promoMeasure(

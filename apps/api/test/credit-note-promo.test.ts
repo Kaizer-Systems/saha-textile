@@ -293,6 +293,35 @@ describe('B10-PROMO: a credit note’s refund gives the promotional share of its
 		}
 	});
 
+	it('measures a returned piece by what promotional money paid of it, where the order’s lines say it', async () => {
+		// Nothing was left to pay: a coupon paid the first piece, promotional money the second.
+		const lines = [
+			{ lineId: 'l1', quantity: 1, lineTotalINR: 2_000, couponINR: 2_000, promoINR: 0 },
+			{ lineId: 'l2', quantity: 1, lineTotalINR: 1_750, couponINR: 1_750, promoINR: 1_750 },
+		] as never;
+		const order = orderOf({ lines });
+		const first = setup({ order });
+		await first.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(first.gift.givePromoBack).not.toHaveBeenCalled();
+		expect(first.updates).toEqual([]);
+		const second = setup({ order, note: noteOf({ lines: [{ ...noteOf().lines[0], lineId: 'l2' }] as never }) });
+		await second.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(second.gift.givePromoBack.mock.calls[0]?.slice(1, 3)).toEqual([
+			175_000,
+			expect.objectContaining({ valuePaise: 175_000 }),
+		]);
+	});
+
+	it('a note for cancelled pieces with no share on record, on lines that say their part: it paid nothing of them', async () => {
+		const lines = [{ lineId: 'l1', quantity: 1, lineTotalINR: 2_500, couponINR: 1_750, promoINR: 1_750 }] as never;
+		const made = setup({
+			note: noteOf({ kind: 'not_sent', reason: 'Pieces cancelled before they left' }),
+			order: orderOf({ lines }),
+		});
+		await made.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(made.gift.givePromoBack).not.toHaveBeenCalled();
+	});
+
 	it('what the buyer kept of a cancelled piece’s share never counts for the piece returned from the same line', async () => {
 		// The cancel gave ₹875; a debit note undid its note and took ₹500 of it back: ₹375 had been spent.
 		const undone = noteOf({ id: 'cn_3', number: 'CN/26-27/000003', kind: 'not_sent', debitNoteId: 'dn_1' });

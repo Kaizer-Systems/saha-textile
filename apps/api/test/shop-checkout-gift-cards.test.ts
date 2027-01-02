@@ -323,7 +323,7 @@ describe('the gift card balance at Pay', () => {
 		);
 		expect(made.giftCards?.take).toHaveBeenCalledWith(expect.anything(), draws, { soldTakes: 3_000 }, {}, NOW);
 		const order = made.made[0] as Order;
-		expect(order.lines[0]?.couponINR).toBe(200);
+		expect(order.lines[0]).toMatchObject({ couponINR: 200, promoINR: 200 });
 		expect(order).toMatchObject({ totalINR: 5_745, totalPaid: 5_745, balance: { couponINR: 200 } });
 		expect(made.updated[0]).toMatchObject({
 			giftCardDiscounts: [{ lotId: 'lot_p' }],
@@ -348,6 +348,29 @@ describe('the gift card balance at Pay', () => {
 			NOW,
 		);
 		expect(made.updated[0]).toMatchObject({ giftCardDiscounts: [{ lotId: 'lot_p' }], balance: { paidINR: 0 } });
+	});
+
+	it('says on every line what promotional money paid of it, 0 included, and on none of an order that used none', async () => {
+		const free = { ...goods, id: 'l2', basePriceINR: 0, unitPriceINR: 0, lineTotalINR: 0 };
+		const lines = [goods, free];
+		const made = harness({
+			lines,
+			plan: {
+				view: { balanceINR: 200, takesINR: 200, takes: 200, draws: [], blocked: null },
+				draws: [draws[1]],
+				promoPaise: 20_000,
+			},
+			take: { payment: null, discounts: [{ lotId: 'lot_p', lotKind: 'promotional', amountINR: 200 }] },
+		});
+		const shown = { total: 5_945, walletTakes: 0, giftCardTakes: 200 };
+		await payAsShown(made.svc, place({ useGiftCards: true, expected: shown }), principal, 'en', NOW);
+		expect(made.made[0]?.lines.map(({ couponINR, promoINR }) => [couponINR, promoINR])).toEqual([
+			[200, 200],
+			[0, 0],
+		]);
+		const none = harness({ lines });
+		await payAsShown(none.svc, place(), principal, 'en', NOW);
+		expect(none.made[0]?.lines.filter((line) => 'promoINR' in line)).toEqual([]);
 	});
 
 	it('refuses Pay when the gift card take moved since the screen showed it', async () => {

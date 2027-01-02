@@ -294,30 +294,41 @@ export function promoLeftPaise(draws: readonly Pick<GiftCardDraw, 'amountINR' | 
 }
 
 /**
- * The promotional share of pieces the buyer paid `valuePaise` for. Checkout spread the promotional money over the goods in
- * proportion to what each line cost after its coupons (`spreadDiscount`), and a cancel shrinks a line's price and coupon
- * share alike, so what is still out stands to what the lines still cost (`carryingPaise`, after their coupon share) in
- * the same proportion as it did at checkout: the pieces' share is that proportion of what they cost, to the paisa, never
- * more than is out; the last pieces take all of it.
+ * The promotional share of pieces that carry `valuePaise` of it, as `promoMeasure` measures them. Checkout spread the
+ * promotional money over the goods in proportion to what each line cost after its coupons (`spreadDiscount`), and a cancel
+ * shrinks a line's money alike, so what is still out stands to what the lines still carry (`carryingPaise`) in the same
+ * proportion as it did at checkout: the pieces' share is that proportion of theirs, to the paisa, never more than is out;
+ * the last pieces take all of it. Pieces it paid nothing of give nothing.
  */
 export function promoShareOf(input: { leftPaise: number; carryingPaise: number; valuePaise: number }): number {
 	const left = Math.max(0, input.leftPaise);
+	if (input.valuePaise <= 0) return 0;
 	if (input.valuePaise >= input.carryingPaise) return left;
-	return Math.min(left, Math.round((left * Math.max(0, input.valuePaise)) / input.carryingPaise));
+	return Math.min(left, Math.round((left * input.valuePaise) / input.carryingPaise));
+}
+
+/** Whether the order's lines say what promotional money paid of each (`promoINR`); those placed before that don't. */
+export function linesCarryPromo(lines: readonly Pick<OrderLine, 'promoINR'>[]): boolean {
+	return lines.some((line) => line.promoINR !== undefined);
 }
 
 /**
- * What pieces of an order's lines cost the buyer, and what all its lines still cost, for `promoShareOf`: each line's
- * total less its coupon share (the promotional share is part of it), the pieces at that line's price per piece. When the
- * promotional money paid for every line (nothing left to pay), the lines' own totals measure them instead.
+ * What pieces of an order's lines carry of its promotional money, and what all its lines still carry, for
+ * `promoShareOf`: what it paid of each line (`promoINR`), the pieces at that line's part per piece. An order placed
+ * before its lines said so is measured by what they cost the buyer, which the money was spread by: each line's total
+ * less its coupon share (the promotional share is part of it), or, with nothing left to pay, the lines' own totals.
  */
 export function promoMeasure(
-	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR'>[],
+	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR' | 'promoINR'>[],
 	pieces: readonly { lineId: string; quantity: number }[],
 ): { valuePaise: number; carryingPaise: number } {
 	const paidOf = (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR) - paise(line.couponINR));
 	const paid = lines.reduce((sum, line) => sum + paidOf(line), 0);
-	const measure = paid > 0 ? paidOf : (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
+	const measure = linesCarryPromo(lines)
+		? (line: (typeof lines)[number]) => paise(line.promoINR ?? 0)
+		: paid > 0
+			? paidOf
+			: (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
 	let value = 0;
 	for (const piece of pieces) {
 		const line = lines.find((row) => row.lineId === piece.lineId);
@@ -330,10 +341,10 @@ export function promoMeasure(
 const STAYING: ReadonlySet<string> = new Set(['credit_note', 'pieces_left_out']);
 
 /**
- * What the order's lines still cost that carries promotional money, for `promoShareOf`: what they cost now
+ * What the order's lines still carry of its promotional money, for `promoShareOf`: what they carry now
  * (`promoMeasure`), less the pieces whose promotional share already came back while they stay on the lines (returned on
  * a refunded credit note, or left out by a stock-out note). Cancelled pieces leave the lines with their share; once their
- * credit note is undone that share is out again, for no piece on the lines, so what they cost counts again: the pieces
+ * credit note is undone that share is out again, for no piece on the lines, so what they carried counts again: the pieces
  * still on the order never get it.
  */
 export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {

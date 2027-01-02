@@ -844,7 +844,10 @@ export const GiftCardPromoBack = z.object({
 		.default(null),
 	/** A credit note's refund round (B7-ED5: the undos before it); 0 for every other give-back. */
 	round: z.number().int().nonnegative().default(0),
-	/** What the buyer paid for the pieces it was the share of, in rupees: credited and left-out pieces stay on the order. */
+	/**
+	 * What its pieces carried, as the order's lines measure it (core `promoMeasure`), in rupees: credited and left-out
+	 * pieces stay on the order.
+	 */
 	valueINR: z.number().nonnegative().default(0),
 	on: IsoDate,
 	at: IsoDateTime,

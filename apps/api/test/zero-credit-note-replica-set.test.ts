@@ -179,6 +179,45 @@ describe.skipIf(!canRun())('the credit note of goods a discount paid in full', {
 		expect((await given(order.id)).map(([amount]) => amount)).toEqual([2_000, 1_500]);
 	});
 
+	it('a coupon paid one piece in full, promotional money the other: each gives back what it used, whichever comes first', async () => {
+		await service(app, CouponsService).create(
+			CouponWrite.parse({
+				code: 'SAREEFREE',
+				title: 'A saree with a shawl',
+				kind: 'percentOff',
+				value: 100,
+				scope: { kind: 'products', productIds: ['p_saree'] },
+				usesPerCustomer: null,
+			}),
+			OWNER_ID,
+		);
+		const both = async () => {
+			await shop.promotional(1_500);
+			const order = await delivered({ p_saree: 1, p_shawl: 1 }, { ...PROMOTIONAL, couponCodes: ['SAREEFREE'] });
+			// The coupon figure holds both discounts, as the papers print them; the promotional part stands beside it.
+			const figures = ['p_saree', 'p_shawl'].map((product) => {
+				const line = order.lines.find((row) => row.productId === product);
+				return [line?.couponINR, line?.promoINR];
+			});
+			expect(figures).toEqual([
+				[2_000, 0],
+				[1_500, 1_500],
+			]);
+			return order;
+		};
+		const order = await both();
+		await shop.credited(await back(order, ['p_saree']));
+		expect(await given(order.id)).toEqual([]);
+		await shop.credited(await back(order, ['p_shawl']));
+		expect(await given(order.id)).toEqual([[1_500, 'credit_note', 'usable']]);
+
+		await shop.anotherShopper();
+		const other = await both();
+		await shop.credited(await back(other, ['p_shawl']));
+		await shop.credited(await back(other, ['p_saree']));
+		expect(await given(other.id)).toEqual([[1_500, 'credit_note', 'usable']]);
+	});
+
 	it('a piece of ₹0 and a paid one on one note: the paid one’s money, and both back in stock', async () => {
 		await service(app, CouponsService).create(
 			CouponWrite.parse({

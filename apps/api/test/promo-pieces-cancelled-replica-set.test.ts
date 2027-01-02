@@ -1,10 +1,16 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose, MongoCreditNoteRepository, MongoGiftCardRepository } from '@saha-textile/adapters-db-mongo';
-import type { CreditNote, Order } from '@saha-textile/contracts';
+import {
+	getMongoose,
+	MongoCreditNoteRepository,
+	MongoGiftCardRepository,
+	OrderModel,
+} from '@saha-textile/adapters-db-mongo';
+import { CouponWrite, type CreditNote, type Order } from '@saha-textile/contracts';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
+import { CouponsService } from '../src/orders-setup/coupons.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { discountShop, type DiscountShop } from './accuracy/discount-shop';
@@ -46,13 +52,21 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 
 	/**
 	 * An order paid with ₹1,750 of a promotional card and the rest from the wallet. The store's pieces are on their tax
-	 * invoice, and one of its sarees has left: `line` is theirs.
+	 * invoice, and one of its sarees has left: `line` is theirs. A coupon takes `offINR` off the goods first.
 	 */
-	const oneLeft = async (pieces: Record<string, number>, days?: number) => {
+	const oneLeft = async (
+		pieces: Record<string, number>,
+		days?: number,
+		coupon?: { code: string; offINR: number },
+	) => {
 		await shop.promotional(USED, days);
 		const count = Object.values(pieces).reduce((sum, quantity) => sum + quantity, 0);
-		await shop.inWallet(count * 2_500 - USED);
-		const { id, lines } = await shop.bought(pieces, { useGiftCards: true, useWallet: true });
+		await shop.inWallet(count * 2_500 - (coupon?.offINR ?? 0) - USED);
+		const { id, lines } = await shop.bought(pieces, {
+			useGiftCards: true,
+			useWallet: true,
+			couponCodes: coupon ? [coupon.code] : [],
+		});
 		const line = (product: string) => lines.find((row) => row.productId === product)?.lineId as string;
 		await shop.invoiced(id, [shop.store]);
 		await shop.sent(id, { pieces: [{ lineId: line('p_saree'), quantity: 1 }] });
@@ -95,7 +109,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		const first = [875, 'pieces_cancelled', 'creditNote'];
 		expect(await given(id)).toEqual([first]);
 		const [back] = (await shop.stored(id)).promoBacks ?? [];
-		expect(back).toMatchObject({ valueINR: 1_625, document: { id: note.id, number: note.number } });
+		expect(back).toMatchObject({ valueINR: 875, document: { id: note.id, number: note.number } });
 
 		await refunded(note);
 		expect(await given(id)).toEqual([first]);
@@ -127,6 +141,55 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		const all = await given(id);
 		expect(all).toHaveLength(3);
 		expect(all.reduce((sum, [amount]) => sum + Math.round(Number(amount) * 100), 0)).toBe(USED * 100);
+	});
+
+	it('a coupon on some of the goods, the rest paid: each piece gives what the promotion paid of it, whatever goes first', async () => {
+		await service(app, CouponsService).create(
+			CouponWrite.parse({
+				code: 'HALFSAREE',
+				title: 'Half off the sarees',
+				kind: 'percentOff',
+				value: 50,
+				scope: { kind: 'products', productIds: ['p_saree'] },
+				usesPerCustomer: null,
+			}),
+			OWNER_ID,
+		);
+		// After the coupon the two sarees cost ₹2,500, as the shawl does: half of the ₹1,750 each.
+		const { id, line } = await oneLeft({ p_saree: 2, p_shawl: 1 }, undefined, { code: 'HALFSAREE', offINR: 2_500 });
+		const figures = async () => {
+			const { lines } = await shop.stored(id);
+			return lines.map(({ productId, quantity, couponINR, promoINR }) => [
+				productId,
+				quantity,
+				couponINR,
+				promoINR,
+			]);
+		};
+		expect(await figures()).toEqual([
+			['p_saree', 2, 3_375, 875],
+			['p_shawl', 1, 875, 875],
+		]);
+		await shop.cancelled(id, [{ lineId: line('p_saree'), quantity: 1 }]);
+		// What is left of the line keeps its own part of both.
+		expect(await figures()).toEqual([
+			['p_saree', 1, 1_687.5, 437.5],
+			['p_shawl', 1, 875, 875],
+		]);
+		await shop.cancelled(id, [{ lineId: line('p_shawl'), quantity: 1 }]);
+		await shop.delivered(id);
+		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
+		expect((await given(id)).map(([amount]) => amount)).toEqual([437.5, 875, 437.5]);
+	});
+
+	it('an order from before its lines said what the promotion paid of them is measured by what the pieces cost', async () => {
+		const { id, line } = await oneLeft({ p_saree: 2 });
+		await OrderModel.updateOne({ _id: id }, { $unset: { 'lines.$[].promoINR': 1 } });
+		await shop.cancelled(id, [{ lineId: line('p_saree'), quantity: 1 }]);
+		expect((await shop.stored(id)).promoBacks).toMatchObject([{ amountINR: 875, valueINR: 1_625 }]);
+		await shop.delivered(id);
+		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
+		expect((await given(id)).map(([amount]) => amount)).toEqual([875, 875]);
 	});
 
 	it('both in one cancel, pressed twice at the same moment: one cancel, each piece’s share once', async () => {

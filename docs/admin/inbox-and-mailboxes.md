@@ -24,7 +24,8 @@ This page is for developers changing the Inbox, the Mailboxes settings page, the
 ## Before you begin
 
 - Read [Core domain and ports](../backend/core-domain-and-ports) for `MailboxPort` and the mailbox repositories.
-- The Gmail adapter needs a Google OAuth client and its redirect address. Without them the API binds `UnavailableMailboxAdapter`, the Inbox lists no mailboxes and Contact Us messages wait in the database.
+- The Gmail adapter needs a Google OAuth client and its redirect address. Without them the API binds `UnavailableMailboxAdapter` and the Inbox lists no mailboxes.
+- Contact Us messages reach Gmail with a key of their own, `GOOGLE_CONTACT_MAIL_KEY`. See [Settings for mailboxes](../operations/environment-variables.md#mailboxes-in-the-admin).
 - Two permissions control the area: `mailbox.manage` for Settings › Mailboxes and `mailbox.use` for the Inbox.
 - Real-mailbox testing needs a Workspace mailbox on `MAILBOX_DOMAIN`. Local work and the browser tests answer Gmail calls themselves.
 
@@ -39,8 +40,10 @@ flowchart LR
     Access -->|read or send| Port["MailboxPort"]
     Manage --> Port
     Contact --> Store[("contactMessages")]
-    Store --> Port
+    Store --> Drop["MailDropPort"]
+    Store -.->|no key, or Google refuses it| Port
     Port --> Gmail["Gmail REST API (gmail.modify)"]
+    Drop --> Inbox["Gmail REST API (gmail.insert)"]
 ```
 
 ### Connecting a mailbox
@@ -219,12 +222,18 @@ The API checks for new mail by reading on request. It uses no push notifications
 
 ### Contact Us
 
-The storefront's Contact Us form posts to `/storefront/contact-messages`. `ContactMessagesService` stores the message first, so none is lost while Gmail is unreachable or no mailbox is chosen. It then places the message in the mailbox chosen in Settings › Mailboxes with Gmail import. The message arrives in that Inbox unread, from the customer, with Reply-To set to the customer, and states the language to reply in.
+The storefront's Contact Us form posts to `/storefront/contact-messages`. `ContactMessagesService` stores the message first, so none is lost while Gmail is unreachable, then places it in the shop's Gmail mailbox with Gmail's import call. The message arrives in that Inbox unread, with Reply-To set to the customer, and states the language to reply in. It reaches Gmail whether or not the mailbox is connected in the admin: the connection is how staff read mail here, not how this mail gets there.
 
+- **The key that may only add mail.** `GmailMailDrop` (`MailDropPort`) signs in as a Google Workspace service account (`GOOGLE_CONTACT_MAIL_KEY`) for the one mailbox it writes to, with the right `gmail.insert` alone. It can place mail; it can't read, search, send, label or delete any. Access tokens live in memory only. A failed call keeps Google's short error code or the HTTP status, never the key, a token or the mail.
+- **Which mailbox.** The one chosen in Settings › Mailboxes, whatever its state. While none is chosen, `CONTACT_MAIL_ADDRESS`.
+- **The mailbox's own sign-in.** It places the message on a server without the key, and when Google refuses the key for certain: the sign-in, the token twice, or the right (a 403 that is not a rate limit). After any other failure the mail may already be there, so only the same way is tried again. With no key and no connected mailbox, messages wait in the database as they came.
+- **Who it is from.** The customer, so staff see who wrote. Nobody checks a placed mail's sender, so an address on `MAILBOX_DOMAIN` or a domain under it never stands in From (`contactSender`, which reads past capitals, wide letters, spaces and invisible characters). Typed as the address, From is `contact-us-form@<domain>`; typed inside the name, the name is left out. The text then starts with what was typed.
 - **Spam checks.** The form has built-in checks only: a hidden field, a minimum of three seconds on the form, stored rate limits, at most three links (`MAX_CONTACT_LINKS`) and a 24-hour repeat check. A bot or a repeat gets the same answer as a real message. The form sent twice at the same moment is stored once, by its once-only key.
-- **Retries.** Messages that have not arrived are tried every 5 minutes, oldest first. One that waits for a connected mailbox has no last day: it arrives as soon as there is one. One that Gmail itself refuses is tried for 72 hours from the first refusal (`refusedSince`) and then stays stored as it is. A mailbox that is switched off or needs reconnecting in between ends that count, because the message then waits for the mailbox again. `contactTriedSince` is the rule, and the query of the round takes it: a message past its time never takes the place of another. Every message is deleted twelve months after it came, a waiting one too. The retry round is the timed job `contact-messages`: one API copy runs it at a time under a lease, and it stops between messages when its copy starts draining. A draining copy claims no new message, so a message sent to it waits for another copy's round.
-- **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` two minutes ahead on the database's clock (`CONTACT_CLAIM_MS`). A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
-- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches the mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The Inbox marks a conversation as Contact Us by this Message-ID, and also recognises the `<contact-<uuid>@saha-textile.local>` form.
+- **No last day.** Messages that have not arrived are tried every 5 minutes, in turn: never tried first, then the one tried longest ago (`triedAt`). One that Google refuses every time therefore never holds up the others. A round goes on while messages arrive and ends with a batch of which none did. The retry round is the timed job `contact-messages`: one API copy runs it at a time under a lease, and it stops between messages when its copy starts draining. A draining copy claims no new message, so a message sent to it waits for another copy's round.
+- **Seen until it arrives.** The round's line on Timed jobs says how many messages still wait and why the newest try failed. Every message is deleted twelve months after it came, a waiting one too; the log names such a message a week before, once, by its id and day and without its content.
+- **Other environments.** Staging, development and local mark the subject `[Staging]`, `[Dev]` or `[Local]` (`environmentMark`). A server without `DEPLOY_ENV` counts as production.
+- **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` ten minutes ahead on the database's clock (`CONTACT_CLAIM_MS`), longer than all of an attempt's calls may take. A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
+- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches a connected mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The key can't search, so in a mailbox that isn't connected a lost answer is followed by the same mail once more: same Message-ID, same Date (when the customer wrote it), same text. The Inbox marks a conversation as Contact Us by this Message-ID, and also recognises the `<contact-<uuid>@saha-textile.local>` form.
 - **One stored message per Gmail message.** `contactMessages.gmailMessageId` has a unique index over the rows that have one.
 - **Separate from MSG91.** Contact Us messages never use `NotificationPort`. MSG91 email carries only one-time codes and the newsletter.
 
@@ -235,6 +244,7 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 | Request and response shapes, limits  | `packages/contracts/src/mailbox.ts`                                                     |
 | Rights, folder labels, reply subject | `packages/core-domain/src/mailbox/mailbox-rules.ts`                                     |
 | Gmail adapter                        | `packages/adapters-mail-gmail/src/gmail-mailbox.ts`                                     |
+| The key that may only add mail       | `packages/adapters-mail-gmail/src/gmail-mail-drop.ts`                                   |
 | HTML cleaning and quote split        | `packages/adapters-mail-gmail/src/clean-html.ts`                                        |
 | Inbox and send rules                 | `apps/api/src/mailboxes/inbox.service.ts`                                               |
 | Sign-in state, audit, error mapping  | `apps/api/src/mailboxes/mailbox-support.ts`                                             |
@@ -271,7 +281,7 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 - A sent message cannot be recalled after the ten seconds.
 - Saved replies are plain text; formatting in them is not kept.
 - Alias signatures, forwarding filters and signatures with pictures are changed in Gmail.
-- Whether Gmail's own filters run on mail placed by import (Contact Us) is not verified against a real mailbox.
+- For mail placed by import (Contact Us), three things are not verified against a real mailbox: whether Gmail's own filters run on it, whether it shows a warning beside the sender, and whether the same Message-ID twice gives one mail or two.
 
 ## Related pages
 

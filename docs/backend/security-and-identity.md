@@ -460,6 +460,8 @@ Nobody else gains a request by this. A visitor on `/ops` without a key is counte
 
 A connected Gmail mailbox's refresh token is encrypted with `MAILBOX_TOKEN_KEY` before it is stored, and it never appears in a request, a response or a log. Only mailboxes on `MAILBOX_DOMAIN` can be connected. An operator opens a mailbox only when its access list names them; `mailbox.manage` changes those lists.
 
+Contact Us messages are placed in Gmail by a service account of the Google Workspace (`GOOGLE_CONTACT_MAIL_KEY`). It acts for any mailbox of the domain, with one right: `gmail.insert`, which adds mail and can't read, send, label or delete any. The key is read once at start into a key object, so printed settings show no part of it, and a key that can't be read is refused without a word of its content. Each environment has its own account and key.
+
 ## Key rotation
 
 The API accepts the previous access, refresh and CSRF signing secrets and the previous mailbox token key for 30 days after a planned key change (`JWT_ACCESS_SECRET_PREVIOUS`, `JWT_REFRESH_SECRET_PREVIOUS`, `CSRF_SECRET_PREVIOUS`, `MAILBOX_TOKEN_KEY_PREVIOUS`), so nobody is signed out. New tokens always use the current key. After a leak the previous values are left blank, and everyone is signed out. `GET /auth/admin/session-notice` tells the sign-in page when this browser was signed out that way, so the page can say so.

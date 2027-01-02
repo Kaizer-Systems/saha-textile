@@ -59,7 +59,7 @@ With no mailbox given, the Inbox says "You have not been given any mailbox yet. 
 3. Choose a folder on the left: **Inbox**, **Starred**, **Important**, **Sent**, **Drafts**, **All mail**, **Spam** or **Bin**. The mailbox's own labels are listed below the folders.
 4. Press a conversation to read it. The messages shown are marked as read; the rest of the conversation stays unread until it is shown.
 
-A message that came through the shop's Contact Us form is marked "Sent through the Contact Us form". It arrives unread, shows the customer as its sender, and says which language to reply in.
+A message that came through the shop's Contact Us form is marked "Sent through the Contact Us form". It arrives unread, shows the customer as its sender, and says which language to reply in. When the address typed in the form is one of the shop's own, the sender is "Contact Us form" instead, and the mail's first line names the address that was typed: the form can't prove who wrote it.
 
 The list checks for new mail every minute, and **Refresh** checks at once. New conversations wait behind "… new · Show" when you are not at the top of the first page, so the list never moves under your pointer.
 

@@ -208,17 +208,17 @@ directly, at the same moment where the race needs it. `docker/two-copies/race-sp
 file and what it must leave; a race that waits for code or for a test step is marked `fixme` with what it waits
 for, so it still shows in every run.
 
-| Race                           | Checks                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count                                                                                                     |
-| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview                                                                       |
-| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round                                                                                                  |
-| `search-word-across-copies`    | A search word saved on one copy works on the other; the check that the other copy's product documents carry it is marked `fixme`                                   |
-| `contact-message-rounds`       | One Contact Us message is imported once while both copies run the round, and once when Gmail's answer is lost (the gateway simulator's stand-in Gmail counts them) |
-| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed                                                  |
-| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment                                                                      |
-| `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies                                  |
-| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s                                                                          |
+| Race                           | Checks                                                                                                                                                                                                                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count                                                                                                                                                                |
+| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview                                                                                                                                  |
+| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round                                                                                                                                                             |
+| `search-word-across-copies`    | A search word saved on one copy works on the other; the check that the other copy's product documents carry it is marked `fixme`                                                                                              |
+| `contact-message-rounds`       | One Contact Us message is imported once while both copies run the round, once when Gmail's answer is lost, and once at the shop's own address while no mailbox is chosen (the gateway simulator's stand-in Gmail counts them) |
+| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed                                                                                                             |
+| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment                                                                                                                                 |
+| `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies                                                                                             |
+| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s                                                                                                                                     |
 
 The money races pay at the gateway simulator and post the gateway's answer to the copy they choose, since the
 simulator itself knows only the front. `e2e/two-copies/selling.ts` holds what they share: the shop set up to sell,

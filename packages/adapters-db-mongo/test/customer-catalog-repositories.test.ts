@@ -165,7 +165,10 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 		it('patches only what is given', async () => {
 			expect((await repo.update(id, {}))?.id).toBe(id);
 			expect((await repo.update(id, { displayName: `${P}New` }))?.displayName).toBe(`${P}New`);
+			const activatedAt = '2027-01-02T05:00:00.000Z';
+			expect((await repo.update(id, { status: 'disabled', activatedAt }))?.activatedAt).toBe(activatedAt);
 			const moved = await repo.update(id, { email, phone, status: 'active' });
+			expect(moved?.activatedAt).toBe(activatedAt);
 			expect(moved?.status).toBe('active');
 			expect(await repo.update(`${P}none`, { displayName: 'x' })).toBeNull();
 			expect((await repo.setStatus(id, 'disabled'))?.status).toBe('disabled');

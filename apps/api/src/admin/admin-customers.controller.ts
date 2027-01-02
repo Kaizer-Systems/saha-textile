@@ -183,13 +183,15 @@ export class AdminCustomersController {
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'resendCustomerActivation',
-		summary: 'Remint activation token and send on selected channels',
+		summary: 'New activation links for a customer who never finished signing up; the account waits for them again',
 	})
 	resend(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(ResendCustomerActivationRequest)) body: ResendCustomerActivationRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.customers.resendActivation(customerId, body);
+		return this.customers.resendActivation(customerId, body, actorOf(principal, request).actorUserId);
 	}
 
 	@Post(':customerId/addresses')

@@ -74,6 +74,22 @@ describe('the copy a form was made from', () => {
 		expect(from.asRead).toBe('<p>Kept</p>');
 	});
 
+	it('is the answer of a button that saved one part, beside what is typed, unless somebody else saved too', () => {
+		const from = opened();
+		from.savedPart(record(SECOND), values('Packer', ['sent']), { ticks: ['sent'] });
+		expect(from.expectedUpdatedAt).toBe(SECOND);
+		expect(from.fillsWith(record(SECOND), values('Packer', ['sent']), values('My name', ['sent']))).toBe(false);
+		expect(from.expectedUpdatedAt).toBe(SECOND);
+
+		const other = opened();
+		other.savedPart(record(SECOND), values('Packer two', ['sent']), { ticks: ['sent'] });
+		expect(other.expectedUpdatedAt).toBe(FIRST);
+		// Nothing was filled yet: there is no copy to go on from.
+		const empty = new MadeFrom<ReturnType<typeof values>>();
+		empty.savedPart(record(SECOND), values('Packer', ['sent']), { ticks: ['sent'] });
+		expect(empty.expectedUpdatedAt).toBeNull();
+	});
+
 	it('starts again with another record, and is null for one nobody has saved', () => {
 		const from = opened();
 		expect(from.fillsWith(record(undefined, 'r2'), values('Other'), values('My name'))).toBe(true);

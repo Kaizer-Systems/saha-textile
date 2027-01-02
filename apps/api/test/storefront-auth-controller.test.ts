@@ -440,6 +440,8 @@ describe('finalising a signup', () => {
 		expect(saved()).toMatchObject({ displayName: 'Asha Sen' });
 		await h.controller.finaliseSignup(body, request(), reply() as never);
 		expect(saved()).toMatchObject({ displayName: 'A' });
+		// Who registers finished by it.
+		expect(saved()).toMatchObject({ status: 'active', activatedAt: expect.any(String) });
 	});
 
 	it('refuses to finish without any name, and keeps the proof for when one is typed', async () => {

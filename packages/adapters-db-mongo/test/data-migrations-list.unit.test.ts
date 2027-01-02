@@ -314,6 +314,9 @@ vi.mock('../src/migrations/shop-details-from-their-places', () => ({
 vi.mock('../src/migrations/photos-of-product-drafts', () => ({
 	listPhotosOfDrafts: step('listPhotosOfDrafts'),
 }));
+vi.mock('../src/migrations/customers-who-finished', () => ({
+	markCustomersWhoFinished: step('markCustomersWhoFinished'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -433,6 +436,7 @@ describe('the release data migrations list', () => {
 			'keepOneOpenDisputePerPayment',
 			'nameShopDetailsPlaces',
 			'listPhotosOfDrafts',
+			'markCustomersWhoFinished',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

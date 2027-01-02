@@ -171,6 +171,11 @@ export interface PasswordResetTokenRepository {
 	 */
 	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
+	 * Ends the usable time of every link still open for a user, password-reset and activation alike, as staff disable or
+	 * lock the account: each reads "expired" from then on. Joins the caller's transaction. Returns how many were ended.
+	 */
+	expireAllForUser(userId: string, at: string): Promise<number>;
+	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
 	 * since activation reuses this store. Joins the caller's transaction. Returns how many were spent.
 	 */
@@ -184,6 +189,8 @@ export interface EmailVerificationTokenRepository {
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
 	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
 	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
+	/** As the password-reset store's: every link still open for a user reads "expired" from then on. */
+	expireAllForUser(userId: string, at: string): Promise<number>;
 	/** Spends every unused verification link for a user. Joins the caller's transaction. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -305,9 +312,10 @@ export interface CustomerAuthRepository {
 	setStatus(customerId: string, status: CustomerStatus): Promise<void>;
 	/**
 	 * Activation (consent brief, 23 Dec 2026): `pending` → `active` in one conditional write, joining the caller's
-	 * transaction. False when the account is not waiting for activation: an account staff blocked stays blocked.
+	 * transaction. The same write keeps `at` as the moment the customer finished (`Customer.activatedAt`). False when the
+	 * account is not waiting for activation: an account staff blocked stays blocked.
 	 */
-	activatePending(customerId: string): Promise<boolean>;
+	activatePending(customerId: string, at: string): Promise<boolean>;
 	/**
 	 * First command of the step that opens a session: true while the account is still active and its token version is
 	 * the one the sign-in was proved against. It also writes the account's own row, so a new password, a block or a

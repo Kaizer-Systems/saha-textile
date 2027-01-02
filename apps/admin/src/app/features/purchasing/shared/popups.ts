@@ -59,3 +59,19 @@ export async function askConfirmComment(
 		() => null,
 	);
 }
+
+/** A question with ticks: the keys of those left on with yes, null when cancelled. */
+export async function askChoices<Key extends string>(
+	modals: NgbModal,
+	ask: ConfirmAsk & {
+		choices: { of: readonly { key: Key; label: string }[]; on: readonly Key[]; none: string };
+	},
+): Promise<Key[] | null> {
+	const popup = modals.open(ConfirmPopup, {
+		centered: true,
+		windowClass: 'theme-modal text-center',
+		ariaLabelledBy: 'confirm_popup_title',
+	});
+	(popup.componentInstance as ConfirmPopup).start(ask);
+	return popup.result.catch(() => null);
+}

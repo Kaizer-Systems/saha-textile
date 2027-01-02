@@ -275,7 +275,7 @@
 			[for]="'biz_contact_0'"
 		>
 			<div formArrayName="contacts">
-				@for (contact of contacts.controls; track $index; let i = $index) {
+				@for (contact of contacts.controls; track contact; let i = $index) {
 				<div
 					class="row g-2 align-items-center mb-2"
 					[formGroupName]="i"

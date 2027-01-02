@@ -5,6 +5,8 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
+
 import { BuyBar } from './buy-bar';
 
 const host = (overrides: Record<string, unknown> = {}) => ({
@@ -138,6 +140,22 @@ describe('BuyBar', () => {
 				chip.getAttribute('aria-label'),
 			);
 			expect(bare).toEqual(['Colour', 'Blouse Size']);
+		});
+
+		it('draws every colour of a value of several in the list’s circle', () => {
+			const two = { ...lav, more_hex_colors: ['#2e7d32'] };
+			const colour = { ...product.attributes[0]!, attribute_values: [two, rose] };
+			const stub = host({
+				product: signal({ ...product, attributes: [colour] }),
+				summary: signal({ variation: product.variations[0] }),
+			});
+			const { el } = draw(stub);
+			el.querySelector<HTMLButtonElement>('.st-bar-chip')?.click();
+			const dots = [...document.querySelectorAll<HTMLElement>('.st-bar-list .st-look-dot')];
+			expect(dots.map((dot) => dot.style.backgroundImage)).toEqual([
+				new SwatchFillPipe().transform('#b57edc', ['#2e7d32']),
+				'',
+			]);
 		});
 
 		it('draws no chips for a product without options', () => {

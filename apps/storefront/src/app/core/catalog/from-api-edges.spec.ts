@@ -329,6 +329,34 @@ describe('pageToProduct options', () => {
 		expect(product.attributes?.[1]?.style).toBe('rectangle');
 	});
 
+	it('hands on the other colours of a value of several, and none of a value of one', () => {
+		const value = (code: string, more: object = {}) => ({
+			code,
+			label: code,
+			isBase: false,
+			hex: '#000000',
+			image: null,
+			priceDeltaINR: null,
+			requiresMeasurements: false,
+			...more,
+		});
+		const terms = [value('black'), value('black-green', { moreHex: ['#2e7d32'] })];
+		const product = pageToProduct(
+			page({
+				optionGroups: [
+					group({ displayStyle: 'color_swatch', terms: terms as never }),
+					group({ code: 'lace', role: 'named_add_on', displayStyle: 'color_swatch', terms: terms as never }),
+				],
+			}),
+		);
+		const [black, both] = product.attributes?.[0]?.attribute_values ?? [];
+		expect(black).not.toHaveProperty('more_hex_colors');
+		expect(both).toMatchObject({ hex_color: '#000000', more_hex_colors: ['#2e7d32'] });
+		const [lace, laces] = product.addon_groups?.[0]?.terms ?? [];
+		expect(lace).not.toHaveProperty('more_hex');
+		expect(laces).toMatchObject({ hex: '#000000', more_hex: ['#2e7d32'] });
+	});
+
 	it('maps variants, with a discount only below the MRP', () => {
 		const frames = [image({ gallery: [source(900, 'a')] })];
 		const product = pageToProduct(

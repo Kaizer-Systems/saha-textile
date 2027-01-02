@@ -90,6 +90,7 @@
 				[attr.aria-pressed]="t.code === selected()"
 				(click)="select(t.code)"
 				[style.background-color]="t.hex || '#cccccc'"
+				[style.background-image]="t.hex | swatchFill: t.more_hex"
 			></button>
 		</li>
 		}
@@ -151,6 +152,7 @@
 					<span
 						class="st-look-dot"
 						[style.background-color]="t.hex || null"
+						[style.background-image]="t.hex | swatchFill: t.more_hex"
 					></span>
 					} @else if (displayStyle() !== 'size_v2') {
 					<img

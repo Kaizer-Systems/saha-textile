@@ -381,6 +381,7 @@ function optionTerms(group: ApiOptionGroup) {
 		price_delta: term.priceDeltaINR ?? 0,
 		image: swatchAttachment(term.image, index + 1)?.original_url,
 		...(term.hex ? { hex: term.hex } : {}),
+		...(term.moreHex ? { more_hex: term.moreHex } : {}),
 		is_default: term.code === group.defaultTermCode,
 		requires_measurements: term.requiresMeasurements,
 	}));
@@ -457,6 +458,7 @@ export function pageToProduct(page: ApiProductPage): IProduct {
 				slug: term.code,
 				status: true,
 				hex_color: term.hex ?? '',
+				...(term.moreHex ? { more_hex_colors: term.moreHex } : {}),
 				attribute_id: attributeId,
 				variation_image: swatchAttachment(term.image, attributeId * 1000 + termIndex + 1),
 			})),

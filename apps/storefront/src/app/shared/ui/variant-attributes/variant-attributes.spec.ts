@@ -4,6 +4,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { IProduct, IVariation } from '@data-access/interfaces/product.interface';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 
 import { VariantAttributes } from './variant-attributes';
 
@@ -227,6 +228,38 @@ describe('colour circles', () => {
 			['Red', 'true'],
 			['Blue, Out of Stock', 'false'],
 		]);
+	});
+});
+
+describe('a value of several colours', () => {
+	it('shows them all in its one circle, in both colour looks; one of a single colour stays as it was', () => {
+		const list = [
+			{ ...red, hex_color: '#000000', more_hex_colors: ['#2e7d32'] },
+			{ ...blue, hex_color: '#000000' },
+		];
+		for (const [style, circle] of [
+			['color', 'ul.circle button'],
+			['colour_chip', '.st-look-dot'],
+		] as const) {
+			TestBed.resetTestingModule();
+			TestBed.configureTestingModule({
+				imports: [VariantAttributes, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+			});
+			const fixture = TestBed.createComponent(VariantAttributes);
+			const item = product({
+				attributes: [{ id: 1, name: 'Colour', style, attribute_values: list }],
+				variations: list.map((value) => variation(value.value, [value])),
+			});
+			fixture.componentInstance.product = item;
+			fixture.componentInstance.attributes = item.attributes ?? [];
+			fixture.componentInstance.checkVariantAvailability(item);
+			fixture.detectChanges();
+			const circles = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(circle)];
+			expect(circles.map((dot) => [dot.style.backgroundColor, dot.style.backgroundImage])).toEqual([
+				['rgb(0, 0, 0)', new SwatchFillPipe().transform('#000000', ['#2e7d32'])],
+				['rgb(0, 0, 0)', ''],
+			]);
+		}
 	});
 });
 

@@ -32,6 +32,8 @@ export interface IAttributeValue {
 	slug: string;
 	status: boolean;
 	hex_color: string;
+	/** The other colours of a value of several, in order, drawn in the same circle. */
+	more_hex_colors?: string[];
 	attribute_id: number;
 	variation_image?: IAttachment;
 	stock_status?: string;

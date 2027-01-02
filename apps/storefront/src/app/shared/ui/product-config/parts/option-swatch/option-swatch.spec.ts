@@ -5,6 +5,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { IAddonTerm } from '@data-access/interfaces/product-detail.interface';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 
 import { OptionSwatch } from './option-swatch';
 
@@ -51,7 +52,7 @@ describe('OptionSwatch, the four looks from the renders', () => {
 		fixture.componentRef.setInput('displayStyle', displayStyle);
 		fixture.componentRef.setInput('selected', 'boat');
 		fixture.detectChanges();
-		return { host: fixture.nativeElement as HTMLElement, swatch: fixture.componentInstance };
+		return { host: fixture.nativeElement as HTMLElement, swatch: fixture.componentInstance, fixture };
 	};
 
 	it('draws picture rows with a picture, the name and the price, the chosen one ticked', () => {
@@ -88,6 +89,21 @@ describe('OptionSwatch, the four looks from the renders', () => {
 			'rgb(170, 0, 0)',
 			'rgb(204, 204, 204)',
 		]);
+	});
+
+	it('draws every colour of a value of several in its circle, in both colour looks', () => {
+		const several = { code: 'bg', label: 'Black and green', price_delta: 0, hex: '#000000', more_hex: ['#2e7d32'] };
+		const both = new SwatchFillPipe().transform('#000000', ['#2e7d32']);
+		for (const [look, circle] of [
+			['color', '.select-package.color button'],
+			['colour_chip', '.st-look-dot'],
+		] as const) {
+			const { host, fixture } = draw(look);
+			fixture.componentRef.setInput('terms', [several, { ...several, code: 'b', more_hex: undefined }]);
+			fixture.detectChanges();
+			const drawn = [...host.querySelectorAll<HTMLElement>(circle)].map((dot) => dot.style.backgroundImage);
+			expect(drawn).toEqual([both, '']);
+		}
 	});
 
 	it('draws Size V2 boxes with the second line and no picture', () => {

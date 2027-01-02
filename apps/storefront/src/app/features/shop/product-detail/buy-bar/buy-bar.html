@@ -52,6 +52,9 @@
 										<span
 											class="st-look-dot"
 											[style.background-color]="choice.value.hex_color || null"
+											[style.background-image]="
+												choice.value.hex_color | swatchFill: choice.value.more_hex_colors
+											"
 										></span>
 										} @else {
 										<span

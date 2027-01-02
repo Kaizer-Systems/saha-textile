@@ -139,7 +139,7 @@ function build(
 		runs?: PayrollRun[];
 		filings?: unknown[];
 		payments?: unknown[];
-		shop?: unknown;
+		issuer?: { legalName?: string; tradeName?: string };
 		insertFails?: unknown;
 		dueRules?: unknown[];
 		noRules?: boolean;
@@ -166,6 +166,7 @@ function build(
 	};
 	const formats = {
 		seller: vi.fn(async (fallback: unknown) => fallback),
+		shownOf: vi.fn(async (_ref: unknown) => ({ tradeName: 'Saha Textile', legalName: '', ...options.issuer })),
 		renderActiveCopies: vi.fn(async (_doc: string, pages: unknown[]) => new Uint8Array([pages.length])),
 	};
 	const service = new PayrollReturnsService(
@@ -174,10 +175,6 @@ function build(
 		filings as never,
 		// Barasat is in West Bengal: a row saved before States were kept takes its location's State (owner lock 12 Dec).
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat', stateCode: '19' } : null) } as never,
-		{
-			get: async () =>
-				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
-		} as never,
 		{
 			forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
 			usedBy: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
@@ -211,7 +208,7 @@ describe('payslips (S6)', () => {
 		const slip = await build().service.payslip('2026-11', 'emp_meera');
 		expect(slip).toMatchObject({
 			month: '2026-11',
-			company: 'K.R. Marketing',
+			company: 'Saha Textile',
 			name: 'Meera',
 			code: 'E01',
 			location: 'Barasat',
@@ -246,10 +243,7 @@ describe('payslips (S6)', () => {
 	});
 
 	it('works the heads out for an older row, and counts which recovery of her advance this month is', async () => {
-		const slip = await build({ shop: { legalName: '', tradeName: 'Saha Textile' } }).service.payslip(
-			'2026-11',
-			'emp_priya',
-		);
+		const slip = await build().service.payslip('2026-11', 'emp_priya');
 		expect(slip.company).toBe('Saha Textile');
 		expect(slip.earnings).toEqual([
 			{ head: 'basic', paise: 870_000 },
@@ -267,7 +261,7 @@ describe('payslips (S6)', () => {
 	});
 
 	it('shows no recovery count in a month not yet recovered, and the welfare fund when deducted', async () => {
-		const slip = await build({ shop: null }).service.payslip('2026-12', 'emp_priya');
+		const slip = await build({ issuer: { tradeName: '' } }).service.payslip('2026-12', 'emp_priya');
 		expect(slip).toMatchObject({ company: '', paidOn: null, schemesFrom: null, status: 'posted' });
 		expect(slip.deductions).toEqual([
 			{ key: 'lwf', paise: 300, wagesPaise: null, recovery: null },
@@ -283,6 +277,33 @@ describe('payslips (S6)', () => {
 		expect(shop).toMatchObject({ location: '', paidTo: { bank: 'ZZZZ0000001', last4: '1234' } });
 		// A run not yet paid has given no payslip numbers.
 		expect(shop.payslipNo).toBeNull();
+	});
+
+	it('takes the business’s names from the payslip’s own details, at the place it was paid at, as its PDF does', async () => {
+		const { service, formats } = build({ issuer: { legalName: 'K.R. Marketing' } });
+		expect((await service.payslip('2026-11', 'emp_meera')).company).toBe('K.R. Marketing');
+		const { createdAt } = RUNS.find(({ month }) => month === '2026-11') as PayrollRun;
+		expect(formats.shownOf.mock.calls).toEqual([
+			[{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_bar', issuedAt: createdAt }],
+		]);
+	});
+
+	it('says what was paid: the account the run kept, and the heads of an older row from the salary of its month', async () => {
+		const meera = row('emp_meera', 'Meera', {
+			paidDays: 31,
+			grossPaise: 3_200_000,
+			onPayslip: {
+				ratesPaise: {},
+				designation: '',
+				department: '',
+				workplace: 'The old shop',
+				paidTo: { account: 'XXXX4821', ifsc: 'SBIN0000001' },
+			},
+		});
+		const slip = await build({ runs: [run('2026-10', 'paid', [meera])] }).service.payslip('2026-10', 'emp_meera');
+		expect(slip.paidTo).toEqual({ bank: 'State Bank of India', last4: '4821' });
+		expect(slip.location).toBe('The old shop');
+		expect(slip.earnings.map(({ paise }) => paise)).toEqual([1_600_000, 1_600_000]);
 	});
 
 	it('carries the payslip number its paid run gave it (PS4)', async () => {

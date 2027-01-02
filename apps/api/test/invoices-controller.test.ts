@@ -110,6 +110,7 @@ describe('invoices controller (D1)', () => {
 			locationId: 'loc_bar',
 			registrationId: 'reg_wb',
 			issuedAt: '2026-11-23T10:00:00.000Z',
+			day: invoice.date,
 		});
 	});
 

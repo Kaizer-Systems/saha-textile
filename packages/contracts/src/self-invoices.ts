@@ -269,6 +269,12 @@ export const PaymentVoucher = z.object({
 	mode: PaymentMode,
 	reference: z.string().nullable(),
 	paidFromLedgerId: Id.nullable(),
+	/**
+	 * What that bank or cash ledger was called, printed as "Bank transfer, from …"; null when the payment names none.
+	 * Copied value, kept as issued on purpose: written with the voucher in its own step, so a ledger renamed later changes
+	 * no reprint. Absent on one made before it was kept, which prints the ledger's name of today.
+	 */
+	paidFromName: z.string().nullable().optional(),
 	/** Reverse charge only: the tax we pay on this supply ourselves. */
 	reverseChargeTaxINR: PriceINR.nullable(),
 	/** Purchase entries: the supplier payment the purchases page recorded. */

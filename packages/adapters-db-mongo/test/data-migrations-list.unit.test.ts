@@ -305,6 +305,12 @@ vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
 vi.mock('../src/migrations/counter-sales-say-paid', () => ({
 	counterSalesSayPaid: step('counterSalesSayPaid'),
 }));
+vi.mock('../src/migrations/shop-details-from-their-places', () => ({
+	nameShopDetailsPlaces: step('nameShopDetailsPlaces'),
+}));
+vi.mock('../src/migrations/photos-of-product-drafts', () => ({
+	listPhotosOfDrafts: step('listPhotosOfDrafts'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -421,6 +427,8 @@ describe('the release data migrations list', () => {
 			'putCategoryPlacesRight',
 			'closedDayToMonthLocks',
 			'counterSalesSayPaid',
+			'nameShopDetailsPlaces',
+			'listPhotosOfDrafts',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

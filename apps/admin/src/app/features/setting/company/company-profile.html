@@ -90,6 +90,7 @@
 					<div class="title-header option-title">
 						<h5>{{ 'co_business' | transloco }}</h5>
 					</div>
+					<p class="help-text mb-3">{{ 'one_typed_here' | transloco }}</p>
 					<div class="row g-3">
 						<div class="col-md-6">
 							<label
@@ -106,6 +107,11 @@
 								[ngModel]="f.legalName"
 								(ngModelChange)="set('legalName', $event)"
 							/>
+							@if (names.data()?.since; as since) {
+							<small class="help-text d-block">
+								{{ 'names_since' | transloco: { day: (since | shortDate) } }}
+							</small>
+							}
 						</div>
 						<div class="col-md-6">
 							<label
@@ -123,6 +129,69 @@
 								(ngModelChange)="set('tradeName', $event)"
 							/>
 						</div>
+						@if (names.data()?.rows; as rows) { @if (rows.length) {
+						<!-- What papers of an earlier day carry, and a name that takes over by itself on its day. -->
+						<div
+							class="col-12"
+							id="co_names"
+						>
+							<h6 class="mb-2">{{ 'names_earlier' | transloco }}</h6>
+							<div class="table-responsive datatable-wrapper border-table">
+								<table class="all-package theme-table no-footer table">
+									<thead>
+										<tr>
+											<th class="holds-name text-start">{{ 'names_name' | transloco }}</th>
+											<th class="holds-date text-start">{{ 'gst_from' | transloco }}</th>
+											<th class="holds-date text-start">{{ 'location_to' | transloco }}</th>
+											<th class="holds-label text-start">{{ 'names_who' | transloco }}</th>
+											<th class="holds-actions"></th>
+										</tr>
+									</thead>
+									<tbody>
+										@for (row of rows; track row.id) {
+										<tr>
+											<td class="text-start">
+												@if (row.next) {
+												<b>{{ row.names.join(' · ') }}</b>
+												<small class="text-muted d-block">{{ 'names_next' | transloco }}</small>
+												} @else { {{ row.names.join(' · ') }} }
+											</td>
+											<td class="text-start text-nowrap">
+												@if (row.from; as day) { {{ day | shortDate }} }
+											</td>
+											<td class="text-start text-nowrap">
+												@if (row.to; as day) { {{ day | shortDate }} }
+											</td>
+											<td class="text-start">
+												{{ row.by }}
+												<small class="text-muted d-block">{{ row.at | shortDateTime }}</small>
+											</td>
+											<td>
+												@if (row.next && canEdit()) {
+												<ul>
+													<li>
+														<a
+															href="javascript:void(0)"
+															role="button"
+															[title]="'ship_undo' | transloco"
+															(click)="undoNames(row.id)"
+														>
+															<i
+																class="ri-arrow-go-back-line"
+																aria-hidden="true"
+															></i>
+														</a>
+													</li>
+												</ul>
+												}
+											</td>
+										</tr>
+										}
+									</tbody>
+								</table>
+							</div>
+						</div>
+						} }
 						<div class="col-md-3">
 							<label
 								class="form-label-title"

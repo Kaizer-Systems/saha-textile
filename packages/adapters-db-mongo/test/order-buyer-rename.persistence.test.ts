@@ -82,6 +82,60 @@ describe.runIf(hasMongoEnv())('a renamed buyer’s orders in the orders list (rs
 		expect(await found(`House${TAG}`)).toEqual([`${P}d`]);
 	});
 
+	it('moves a business’s new email and phone to its orders under way, where they had the old ones', async () => {
+		const phone = (number: string) => ({ countryCallingCode: '91', number });
+		const was = { email: 'old@example.com', mobile: phone('9000000001') };
+		const is = { email: 'new@example.com', mobile: phone('9000000002') };
+		const place = {
+			fullName: 'Nila',
+			line1: '1 Road',
+			city: 'Kolkata',
+			state: 'West Bengal',
+			postalCode: '700004',
+			country: 'India',
+		};
+		const at = (mobile: object | null) => ({ billing: { ...place, mobile }, delivery: place });
+		const mine = (key: string, more: object, status = 'placed') => ({
+			...order(key, { kind: 'business', name: `Nila${TAG}`, businessId: `${P}nila`, ...was, ...more }),
+			status,
+		});
+		const made = [
+			{ ...mine('n1', {}), addresses: at(was.mobile) },
+			// Somebody typed another contact on this one: it stays.
+			{ ...mine('n2', { email: 'other@example.com', mobile: null }), addresses: at(phone('9000000009')) },
+			mine('n3', {}, 'delivered'),
+		];
+		for (const one of made) await orders.create(Order.parse(one), null);
+		await transactions.withTransaction((context) => orders.moveBuyerContact(`${P}nila`, was, is, context));
+		const contact = async (key: string) => {
+			const { buyer, addresses } = (await orders.findById(`${P}${key}`)) as Order;
+			return [buyer?.email, buyer?.mobile?.number, addresses?.billing.mobile?.number];
+		};
+		expect(await contact('n1')).toEqual(['new@example.com', '9000000002', '9000000002']);
+		expect(await contact('n2')).toEqual(['other@example.com', undefined, '9000000009']);
+		expect(await contact('n3')).toEqual(['old@example.com', '9000000001', undefined]);
+		expect(await found('new@example.com')).toEqual([`${P}n1`]);
+		// A copy of the order read before is no longer the newest.
+		expect((await orders.findById(`${P}n1`))?.revision).toBeGreaterThan(0);
+		// Only a first phone where there was none, and nothing when neither changed.
+		await orders.moveBuyerContact(`${P}nila`, { email: null, mobile: null }, { email: null, mobile: is.mobile });
+		expect(await contact('n2')).toEqual(['other@example.com', '9000000002', '9000000009']);
+		const before = await orders.findById(`${P}n1`);
+		await orders.moveBuyerContact(`${P}nila`, is, is);
+		await orders.moveBuyerContact(`${P}nila`, { ...is, email: 'x' }, { ...is, email: null });
+		expect(await orders.findById(`${P}n1`)).toEqual(before);
+	});
+
+	it('still finds an order by the name and GSTIN it was placed under', async () => {
+		const buyer = { kind: 'business', name: `Mitra LLP${TAG}`, businessId: `${P}mit` };
+		const before = [
+			{ until: '2027-01-02T06:00:00.000Z', name: `Mitra Bros${TAG}`, gstin: `G${TAG}`, billing: null },
+		];
+		await orders.create({ ...order('m', buyer), buyerBefore: before }, null);
+		for (const q of [`Mitra LLP${TAG}`, `Bros${TAG}`, `G${TAG}`]) expect(await found(q)).toEqual([`${P}m`]);
+		expect((await orders.findById(`${P}m`))?.buyerBefore).toEqual(before);
+	});
+
 	it('adds nothing for a name too short to search by', async () => {
 		const before = await OrderModel.findById(`${P}c`).lean<{ searchKeys: string[] }>().exec();
 		await orders.addBuyerSearchName({ customerId: `${P}other` }, ' R ');

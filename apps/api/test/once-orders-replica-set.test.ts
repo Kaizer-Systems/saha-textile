@@ -641,10 +641,11 @@ describe.skipIf(!canRun())('saves of the order, cash, customer and business page
 			const owns = path.replace(/business$/, () => business);
 			const save = { url: `${owns}/addresses`, body: savedAddress(), headers: formKey() };
 			const { body: saved } = await ask(copies[0], person, save);
-			const { addresses } = saved as { addresses: { id: string }[] };
+			const { addresses, revision } = saved as { addresses: { id: string }[]; revision?: number };
 			const removed = await ask(copies[0], person, {
 				method: 'DELETE',
-				url: `${owns}/addresses/${addresses.at(-1)?.id}`,
+				// A business's form names the copy it was opened from.
+				url: `${owns}/addresses/${addresses.at(-1)?.id}${revision === undefined ? '' : `?revision=${revision}`}`,
 			});
 			expect(removed.refusal).toBeNull();
 			expect(await ask(copies[1], person, save)).toMatchObject({

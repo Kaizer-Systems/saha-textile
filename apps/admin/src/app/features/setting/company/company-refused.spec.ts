@@ -6,6 +6,7 @@ import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gate
 import { refusedByCode, refusedScreen, said } from '@core/accounts/refused-screen.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 
 import { CompanyProfileSettings } from './company-profile';
 import { FeatureSwitchesSettings } from './feature-switches';
@@ -44,6 +45,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 	const setup = {
 		gateways: [
 			[CompanyGateway, answers],
+			[StockGateway, { shopDetails: () => of({ gstin: null, registrationId: null }) }],
 			[AccountsTemplatesGateway, {}],
 		] as [never, never][],
 		providers: [dayRules(DAY).provider],

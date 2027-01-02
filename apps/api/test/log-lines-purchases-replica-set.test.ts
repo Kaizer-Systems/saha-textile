@@ -4,7 +4,6 @@ import {
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
 	PurchaseOrderWrite,
-	ShopDetailsWrite,
 	StockCountStart,
 	SupplierWrite,
 } from '@saha-textile/contracts';
@@ -15,9 +14,10 @@ import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
-import { bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
+import { homeStateTo } from './accuracy/home-state';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
 
@@ -174,28 +174,26 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		const other = await suppliers.get(await shop.business({}, null));
 		const { gstin: theirs, pan } = other;
 		vi.spyOn(MongoSupplierRepository.prototype, 'findByGstin').mockResolvedValueOnce(null);
-		const same = SupplierWrite.parse({ ...saved, gstin: theirs, pan });
+		const answer = { kind: 'slip', reason: 'The GSTIN of their other firm' };
+		const same = SupplierWrite.parse({
+			...(await suppliers.get(supplierId)),
+			...{ gstin: theirs, pan, change: answer },
+		});
 		expect(await refusal(suppliers.update(supplierId, same, OWNER_ID))).toBe('gstin_taken');
 		expect((await suppliers.get(supplierId)).gstin).toBe(saved.gstin);
 	});
 
 	// Last: from here the shop is in another State.
-	it('the shop’s own GSTIN in another State, with the tax type of every supplier it moves', async () => {
+	it('the home registration in another State, with the tax type of every supplier it moves', async () => {
 		const details = service(app, ShopDetailsService);
 		const suppliers = service(app, SuppliersService);
 		expect((await suppliers.get(supplierId)).taxType).toBe('intra_state');
-		const { updatedAt } = await details.view(true);
-		const moved = ShopDetailsWrite.parse({
-			legalName: 'Sample Textile',
-			gstin: gstin('27', 'AABCS1234K'),
-			address: '1 Sample Road',
-			city: 'Mumbai',
-			pin: '400001',
-			expectedUpdatedAt: updatedAt,
-		});
-		// The server stops after the first supplier it moves: neither the shop nor any supplier is changed.
+		// The registration beside it moves nobody while the home one is in use.
 		const taxes = async () => (await SupplierModel.find({}, { taxType: 1 }).sort({ _id: 1 }).lean()).map(taxOf);
 		const before = await taxes();
+		await homeStateTo(app, '19');
+		expect(await taxes()).toEqual(before);
+		// The server stops after the first supplier it moves: neither the registration nor any supplier is changed.
 		const save = MongoSupplierRepository.prototype.save;
 		let saves = 0;
 		const stopped = vi.spyOn(MongoSupplierRepository.prototype, 'save').mockImplementation(function (
@@ -207,16 +205,14 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 			if (saves === 2) throw new Error('the server stops');
 			return save.call(this, supplier, context);
 		});
-		await expect(details.update(moved, OWNER_ID, { canEdit: true })).rejects.toThrow('the server stops');
+		await expect(homeStateTo(app, '27')).rejects.toThrow('the server stops');
 		stopped.mockRestore();
 		expect(await taxes()).toEqual(before);
-		expect(await details.view(true)).toMatchObject({ homeStateCode: '19', updatedAt });
+		expect(await details.view(true)).toMatchObject({ homeStateCode: '19' });
 
-		const { line } = await oneWithItsLine('shop_details.suppliers_retaxed', () =>
-			details.update(moved, OWNER_ID, { canEdit: true }),
-		);
+		const { line } = await oneWithItsLine('shop_details.suppliers_retaxed', () => homeStateTo(app, '27'));
 		expect(line.metadata).toMatchObject({ toInterState: expect.arrayContaining([supplierId]) });
 		expect((await suppliers.get(supplierId)).taxType).toBe('inter_state');
-		expect(await AuditLogModel.countDocuments({ action: 'shop_details.update' })).toBe(2);
+		expect(await details.view(true)).toMatchObject({ homeStateCode: '27' });
 	});
 });

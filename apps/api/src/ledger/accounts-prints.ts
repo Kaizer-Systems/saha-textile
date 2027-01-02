@@ -13,7 +13,7 @@ import type {
 
 import { creditNoteData, debitNoteData } from '../documents/credit-note-print';
 import type { DocumentData } from '../documents/document-data';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
 import { refundVoucherData } from '../documents/refund-voucher-print';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
@@ -92,14 +92,23 @@ export class AccountsPrints {
 	/** §9b: a document's own seller details (its location, registration and the day it was issued). */
 	private sellerOf(
 		doc: DocumentKind,
-		row: { id: string; locationId?: string | null; gstRegistrationId?: string | null; createdAt?: string },
+		row: {
+			id: string;
+			number: string | null;
+			locationId?: string | null;
+			gstRegistrationId?: string | null;
+			issuedAt?: string | null;
+			createdAt: string;
+			date?: string | null;
+		},
 	): Promise<Seller> {
 		return this.formats.sellerOf({
 			doc,
 			id: row.id,
 			locationId: row.locationId ?? null,
 			registrationId: row.gstRegistrationId ?? null,
-			issuedAt: row.createdAt ?? null,
+			issuedAt: issuedMoment(row),
+			day: row.date ?? null,
 		});
 	}
 
@@ -154,7 +163,15 @@ export class AccountsPrints {
 				// Only stock adjustments are left: the tabs without a format were refused above.
 				const adjustment = await this.adjustments.findById(id);
 				return adjustment?.number && adjustment.kind === 'adjustment'
-					? stockAdjustmentData(adjustment, await this.sellerOf('stockAdjustment', adjustment))
+					? stockAdjustmentData(
+							adjustment,
+							await this.sellerOf('stockAdjustment', {
+								...adjustment,
+								number: adjustment.number,
+								issuedAt: adjustment.decidedAt,
+								createdAt: adjustment.requestedAt,
+							}),
+						)
 					: null;
 			}
 		}

@@ -322,6 +322,18 @@ export const OrderBuyer = z.object({
 });
 export type OrderBuyer = z.infer<typeof OrderBuyer>;
 
+/**
+ * The business on an order as it stood until its new details were put on it. Kept as issued on purpose: a receipt made
+ * before then prints these.
+ */
+export const OrderBuyerBefore = z.object({
+	until: IsoDateTime,
+	name: z.string(),
+	gstin: z.string().nullable(),
+	billing: OrderAddress.nullable(),
+});
+export type OrderBuyerBefore = z.infer<typeof OrderBuyerBefore>;
+
 /** The rate an order was priced at, kept for the record (FX5: the active source; never learnt from payments). */
 export const OrderCurrencyRecord = z.object({
 	code: z.string().length(3),
@@ -554,6 +566,8 @@ export const Order = z.object({
 	/** The exchanges made on a counter bill, oldest first (see `OrderCounterExchange`); none on any other order. */
 	counterExchanges: z.array(OrderCounterExchange).optional(),
 	buyer: OrderBuyer.optional(),
+	/** The oldest first; absent while the buyer is the one the order was placed with. */
+	buyerBefore: z.array(OrderBuyerBefore).optional(),
 	addresses: OrderAddresses.optional(),
 	currencyRecord: OrderCurrencyRecord.optional(),
 	zone: OrderZoneSnapshot.nullable().optional(),

@@ -463,7 +463,12 @@ export class StockOutNotesService {
 		const note = await this.noteAt(orderId, noteId, principal);
 		const order = await this.order(orderId);
 		const all = await this.locationRepo.list();
-		const seller = await this.formats.sellerOf({ doc: 'stockOutNote', id: note.id, locationId: note.locationId });
+		const seller = await this.formats.sellerOf({
+			doc: 'stockOutNote',
+			id: note.id,
+			locationId: note.locationId,
+			issuedAt: note.createdAt,
+		});
 		const pdf = await this.formats.renderActive(
 			'stockOutNote',
 			stockOutNoteData(order, note, all.find((l) => l.id === note.locationId)?.name ?? '', seller),

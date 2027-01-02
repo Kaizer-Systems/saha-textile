@@ -1,7 +1,7 @@
 import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
-import { StockMovementRefusedError } from '@saha-textile/core-domain';
+import { HSN_RATES, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -159,6 +159,8 @@ function setup(
 		dates?: Parameters<typeof dateRulesCopy>[0];
 		/** The stock store refusing a move: someone took the pieces between the check and it. */
 		moveRefused?: Error;
+		/** What a location was at a moment; nothing else is known of any when left out. */
+		versionAt?: (id: string, at: string) => Promise<object | null>;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -262,7 +264,7 @@ function setup(
 			list: vi.fn(async () => ({ items: [FACTS['v_kan'], FACTS['v_mul'], FACTS['v_odd']], total: 3 })),
 		} as never,
 		{ save: async (hold: Record<string, unknown>) => void holds.push(hold) } as never,
-		{ list: async () => LOCATIONS } as never,
+		{ list: async () => LOCATIONS, versionAt: options.versionAt ?? (async () => null) } as never,
 		{
 			getRegistration: async (id: string) => REGISTRATIONS.find((r) => r.id === id) ?? null,
 			findRegistrationByGstin: async (gstin: string) => REGISTRATIONS.find((r) => r.gstin === gstin) ?? null,
@@ -1165,13 +1167,39 @@ describe('the transfer’s print (N7, N8)', () => {
 				doc: 'deliveryChallan',
 				id: sent.id,
 				locationId: 'loc_bar',
-				issuedAt: sent.createdAt,
+				issuedAt: NOW.toISOString(),
 			}),
 		]);
 		expect(cross.sellers).toEqual([expect.objectContaining({ doc: 'taxInvoice', locationId: 'loc_bar' })]);
 		const far = setup({ scope: { all: false, ids: ['loc_nogst'] } });
 		far.store.set('t', gone);
 		await expect(far.service.print('t', far.principal)).rejects.toThrow('location_out_of_scope');
+	});
+
+	it('prints both shops as they were when the goods left, however often either has moved since', async () => {
+		const versionAt = vi.fn(async (id: string, at: string) => ({
+			...LOCATIONS.find((l) => l.id === id),
+			name: `${id} of ${at.slice(0, 10)}`,
+			address: `${id} old road`,
+			city: 'Kolkata',
+			pin: '700001',
+		}));
+		const s = setup({ versionAt });
+		const asked = await packing(s);
+		const sent = await s.service.pack(asked.id, pack(asked), s.principal, new Date('2026-11-25T06:30:00.000Z'));
+		s.store.set(sent.id, { ...sent, createdAt: '2026-11-20T06:30:00.000Z' });
+		await s.service.print(sent.id, s.principal);
+		const left = '2026-11-25T06:30:00.000Z';
+		expect(versionAt.mock.calls).toEqual([
+			['loc_bar', left],
+			['loc_sl', left],
+		]);
+		expect(s.printed[0]![1]).toMatchObject({
+			values: { purpose: expect.stringContaining('from loc_bar of 2026-11-25 to our own loc_sl of 2026-11-25') },
+			parties: { consignee: { lines: ['loc_sl of 2026-11-25', 'loc_sl old road, Kolkata, 700001'] } },
+		});
+		// The sender's own details are those of that moment too, not of the day the transfer was asked for.
+		expect(s.sellers).toEqual([expect.objectContaining({ locationId: 'loc_bar', issuedAt: left })]);
 	});
 });
 
@@ -1305,6 +1333,30 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		await s.service.print(sent.id, s.principal);
 		const [doc, data] = s.printed[0] as [string, { taxHeading: string }];
 		expect([doc, data.taxHeading]).toEqual(['taxInvoice', 'CGST + SGST']);
+	});
+
+	it('keeps each line’s rate and tax with the invoice, so a rate list corrected later never parts a reprint’s lines from its totals', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+		const { lineId } = sent.lines[0]!;
+		expect(sent.branchInvoice?.lines).toEqual([{ lineId, ratePercent: 5, igstINR: 410, cgstINR: 0, sgstINR: 0 }]);
+		await s.service.print(sent.id, s.principal);
+		const corrected = HSN_RATES.entries.map((entry) => ({ ...entry, ratePercent: 12 }));
+		const list = vi.spyOn(hsnRateTemplates, 'ruleSetEntries').mockResolvedValue(corrected);
+		try {
+			await s.service.print(sent.id, s.principal);
+			// One from before the lines were kept is worked out from the list as it stands, as ever.
+			s.store.set(sent.id, { ...sent, branchInvoice: { ...sent.branchInvoice!, lines: undefined } });
+			await s.service.print(sent.id, s.principal);
+		} finally {
+			list.mockRestore();
+		}
+		const papers = s.printed.map(([, data]) => data as { rows: { cells: Record<string, string> }[] });
+		const taxed = papers.map(({ rows }) => [rows[0]!.cells['gstRate'], rows[0]!.cells['amount']]);
+		expect(taxed[1]).toEqual(taxed[0]);
+		expect(taxed.map(([rate]) => rate)).toEqual(['5%', '5%', '12%']);
+		expect(papers[1]).toEqual(papers[0]);
 	});
 
 	it('wants the e-way bill when the branch invoice with its tax reaches the limit, though the cost alone is below it', async () => {

@@ -38,6 +38,7 @@ import {
 	firstMomentAfter,
 	firstMomentOf,
 	type AdminOrderRepository,
+	type BuyerContact,
 	type BusinessRepository,
 	type CouponRepository,
 	type DocumentNumberingRepository,
@@ -129,6 +130,9 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 		for (const word of buyerPhoneKeys(buyer)) add(word);
 		add(buyer.gstin);
 	}
+	// The name and GSTIN it was placed under still find it.
+	for (const { name, gstin } of order.buyerBefore ?? [])
+		for (const word of [name, ...name.split(/\s+/), gstin]) add(word);
 	for (const text of extra) add(text);
 	return [...keys];
 }
@@ -271,6 +275,11 @@ function withinReach(
  */
 const joined = () => sessionFrom() ?? null;
 
+/** An order no more messages are sent about. */
+const FINISHED_ORDERS = ['delivered', 'cancelled'];
+const samePhone = (a: BuyerContact['mobile'], b: BuyerContact['mobile']): boolean =>
+	a?.countryCallingCode === b?.countryCallingCode && a?.number === b?.number;
+
 export class MongoAdminOrderRepository implements AdminOrderRepository {
 	/**
 	 * Copy check 9: the new name and each of its words join the buyer's orders' search words (`searchExtras`, which every
@@ -295,6 +304,58 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			},
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		const unfinished = { 'buyer.businessId': businessId, status: { $nin: FINISHED_ORDERS } };
+		// The new ones join the search words, as a new name does.
+		const words = [is.email, is.email?.split('@')[0]].filter((word) => word !== undefined && word !== null);
+		const found = [
+			...new Set([...words.map((word) => normalizeForSearch(word)), ...buyerPhoneKeys({ mobile: is.mobile })]),
+		].filter((word) => word.length >= 2);
+		const moved = {
+			$inc: { revision: 1 },
+			$addToSet: { searchExtras: { $each: found }, searchKeys: { $each: found } },
+		};
+		if (was.email !== is.email)
+			await OrderModel.updateMany(
+				{ ...unfinished, 'buyer.email': was.email },
+				{ $set: { 'buyer.email': is.email }, ...moved },
+				{ session },
+			).exec();
+		if (samePhone(was.mobile, is.mobile)) return;
+		const toPhone = { $set: { 'buyer.mobile': is.mobile }, ...moved };
+		if (!was.mobile) {
+			await OrderModel.updateMany({ ...unfinished, 'buyer.mobile': null }, toPhone, { session }).exec();
+			return;
+		}
+		const { countryCallingCode, number } = was.mobile;
+		await OrderModel.updateMany(
+			{
+				...unfinished,
+				'buyer.mobile.countryCallingCode': countryCallingCode,
+				'buyer.mobile.number': number,
+			},
+			toPhone,
+			{ session },
+		).exec();
+		// The billing address's own phone goes first for a message: it moves only where it was the same one.
+		if (is.mobile)
+			await OrderModel.updateMany(
+				{
+					...unfinished,
+					'addresses.billing.mobile.countryCallingCode': countryCallingCode,
+					'addresses.billing.mobile.number': number,
+				},
+				{ $set: { 'addresses.billing.mobile': is.mobile }, ...moved },
+				{ session },
+			).exec();
 	}
 
 	async findById(id: string): Promise<Order | null> {
@@ -1239,6 +1300,7 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		setOff: row.setOff ?? { mode: 'never' },
 		active: row.active ?? true,
 		notes: row.notes ?? null,
+		...(row.details ? { details: row.details } : {}),
 		revision: row.businessRevision ?? 0,
 		createdAt: row.createdAt ?? new Date(0).toISOString(),
 		updatedAt: row.updatedAt ?? new Date(0).toISOString(),
@@ -1366,6 +1428,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 			setOff: parsed.setOff,
 			active: parsed.active,
 			notes: parsed.notes,
+			...(parsed.details ? { details: parsed.details } : {}),
 			businessRevision: (expectedRevision ?? -1) + 1,
 			updatedAt: parsed.updatedAt,
 			deletedAt: null,

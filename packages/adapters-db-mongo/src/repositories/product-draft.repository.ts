@@ -2,6 +2,7 @@ import { ProductDraft } from '@saha-textile/contracts';
 import type { Paginated, ProductDraftFilter, ProductDraftRepository } from '@saha-textile/core-domain';
 
 import { ProductDraftModel, type ProductDraftDoc } from '../models/index';
+import { photoIdsIn } from '../photo-ids';
 import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
@@ -65,6 +66,7 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 		const { id, ...rest } = draft;
 		const doc = {
 			...rest,
+			assetIds: photoIdsIn(draft.form),
 			baseSavedAt: draft.baseSavedAt ? new Date(draft.baseSavedAt) : null,
 			createdAt: new Date(draft.createdAt),
 			updatedAt: new Date(draft.updatedAt),

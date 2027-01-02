@@ -12,13 +12,19 @@ import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { GstRegistrationsSettings, limitSaid } from './gst-registrations';
 import { checksAnswer } from './registration-checks.testing';
 
 import type { GstRegistration, GstRegistrationTerms, RegistrationChecksQuery } from '@saha-textile/contracts';
+
+/** The answer to "Change the shop's GSTIN?". */
+const h = vi.hoisted(() => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@features/purchasing/shared/popups', () => h);
 
 /** Today in India, as the API answers it. */
 const TODAY = '2026-12-26';
@@ -73,6 +79,7 @@ function mount(
 		list?: GstRegistration[];
 		permissions?: string[];
 		gateway?: Record<string, unknown>;
+		stock?: Record<string, unknown>;
 		words?: Record<string, string>;
 	} = {},
 ) {
@@ -100,6 +107,10 @@ function mount(
 			dayRules(TODAY).provider,
 			provideTanStackQuery(queries),
 			{ provide: CompanyGateway, useValue: calls },
+			{
+				provide: StockGateway,
+				useValue: { shopDetails: () => of({ gstin: null, registrationId: null }), ...options.stock },
+			},
 			{
 				provide: AuthStore,
 				useValue: { permissions: () => options.permissions ?? ['setting.index', 'company.edit'] },
@@ -213,6 +224,27 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect(page.draft()).toBeNull();
 	});
 
+	it('asks what kind of change a new name is, and keeps the form when that window is left', async () => {
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const { fixture, page, calls, notifier } = await opened();
+		(rows(fixture)[0]?.querySelector('a[title="edit"]') as HTMLElement).click();
+		await settle(fixture);
+		await enter(fixture, el(fixture, '#gst_trade'), 'Saha Textile House');
+		await page.save();
+		expect([page.draft()?.tradeName, notifier.showSuccess.mock.calls.length]).toEqual(['Saha Textile House', 0]);
+		const change = { kind: 'slip', on: null } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await page.save();
+		expect(ask.mock.lastCall?.[0]).toEqual({
+			subject: { kind: 'registration', id: 'reg_1' },
+			was: { name: 'K.R. Marketing', tradeName: 'Saha Textile' },
+			is: { name: 'K.R. Marketing', tradeName: 'Saha Textile House' },
+		});
+		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ change }));
+		expect(page.draft()).toBeNull();
+		ask.mockRestore();
+	});
+
 	it('keeps a first day when another registration is opened in place of the one on screen', async () => {
 		const { fixture, page } = await opened();
 		for (const [at, id] of [
@@ -304,6 +336,55 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenCalledWith(`co_problem_${code}`);
 		expect(page.draft()?.id).toBe('reg_1');
+	});
+
+	it('asks before the home registration gets another GSTIN (X04B), and keeps the form when it stays', async () => {
+		const ask = h.askConfirm.mockClear().mockResolvedValueOnce(false);
+		const shopDetailsImpact = vi.fn(() =>
+			of({
+				...{ problem: null, expectedLastCharacter: null, pan: 'AAPFU0939F', stateChanges: false },
+				...{ stateFrom: { code: '19', name: 'West Bengal' }, stateTo: { code: '19', name: 'West Bengal' } },
+				...{ toIntraState: [], toInterState: [] },
+			}),
+		);
+		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
+		const other = registration('reg_2', { gstin: gstin('29AAPFU0939F1Z'), stateCode: '29' });
+		const { fixture, page, calls } = await opened({ stock, list: [IN_FORCE, other] });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		const another = gstin('19AAPFU0939F2Z');
+		await enter(fixture, el(fixture, '#gst_gstin'), another);
+		await page.save();
+		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([1, 0]);
+		expect(page.draft()?.gstin).toBe(another);
+		expect(page.saving()).toBe(false);
+		await page.save();
+		expect(shopDetailsImpact).toHaveBeenCalledWith(another);
+		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ gstin: another }));
+		// The saved form closes, and the next one opens with a day of its own.
+		await settle(fixture);
+		// Under another registration the shop's own GSTIN stays: nothing is asked.
+		page.edit(other);
+		await settle(fixture);
+		await page.save();
+		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);
+	});
+
+	it('asks nothing about the shop’s GSTIN when somebody else saved the registration since it was opened', async () => {
+		const ask = h.askConfirm.mockClear();
+		const shopDetailsImpact = vi.fn();
+		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
+		const { fixture, page, calls, notifier } = await opened({ stock, list: [IN_FORCE] });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		const another = gstin('19AAPFU0939F2Z');
+		await enter(fixture, el(fixture, '#gst_gstin'), another);
+		calls.registrations.mockReturnValue(of([{ ...IN_FORCE, updatedAt: '2026-12-01T00:00:00.000Z' }]));
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		for (const call of [ask, shopDetailsImpact, calls.saveRegistration]) expect(call).not.toHaveBeenCalled();
+		expect(page.draft()?.gstin).toBe(another);
+		expect(page.saving()).toBe(false);
 	});
 
 	it('keeps what was typed and says so, when somebody else saved the registration since it was opened', async () => {

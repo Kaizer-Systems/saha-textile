@@ -32,7 +32,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -223,7 +223,8 @@ export class SelfInvoicesController {
 			id: invoice.id,
 			locationId: invoice.locationId ?? null,
 			registrationId: invoice.gstRegistrationId ?? null,
-			issuedAt: invoice.createdAt,
+			issuedAt: issuedMoment(invoice),
+			day: invoice.date,
 		});
 		const pdf = await this.formats.renderActive('selfInvoice', selfInvoiceData(invoice, seller));
 		await this.selfInvoices.printed('selfInvoice', id, principal?.userId ?? null);
@@ -307,6 +308,7 @@ export class PaymentVouchersController {
 			id: voucher.id,
 			locationId: voucher.locationId ?? null,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',

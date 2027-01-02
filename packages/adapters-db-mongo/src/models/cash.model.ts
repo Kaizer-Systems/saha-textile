@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { photoKey } from './photo-key';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 const reuse = (name: string, schema: Schema<AggregateDoc>): Model<AggregateDoc> =>
@@ -54,6 +55,7 @@ const PettyExpenseSchema = new Schema<AggregateDoc>(
 PettyExpenseSchema.index({ number: 1 }, { unique: true });
 PettyExpenseSchema.index({ boxId: 1, refillId: 1 });
 PettyExpenseSchema.index({ date: 1, paidToKey: 1 });
+photoKey(PettyExpenseSchema, 'billMediaId');
 export const PettyExpenseModel = reuse('PettyExpense', PettyExpenseSchema);
 
 /** Staff expense claims: EC numbers unique. */
@@ -75,6 +77,7 @@ const ExpenseClaimSchema = new Schema<AggregateDoc>(
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
 ExpenseClaimSchema.index({ status: 1, paidAt: 1 });
+photoKey(ExpenseClaimSchema, 'billMediaId');
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
 
 /**
@@ -153,4 +156,5 @@ const TdsFilingSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.TdsFiling },
 );
+photoKey(TdsFilingSchema, 'returns.acknowledgement.assetId');
 export const TdsFilingModel = reuse('TdsFiling', TdsFilingSchema);

@@ -101,6 +101,7 @@ function build(
 		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
 		voucherByKey: async () => null,
 		chart: async () => CHART,
+		ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		attachmentLinks: vi.fn(async (files: { assetId: string; name: string }[]) =>
 			files.map((f) => ({ ...f, url: `https://cdn/${f.assetId}` })),
 		),

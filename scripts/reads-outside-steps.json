@@ -8,8 +8,6 @@
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",
 				"MongoCompanyRepository.getFeatures",
-				"MongoCompanyRepository.getProfile",
-				"MongoCompanyRepository.getRegistration",
 				"MongoCompanyRepository.listRegistrations",
 				"MongoCurrencyRepository.findByCode",
 				"MongoDateRulesRepository.get",
@@ -84,16 +82,6 @@
 		{
 			"store": "MongoCompanyRepository.saveFeatures",
 			"in": ["CompanyService.saveFeatures"],
-			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
-		},
-		{
-			"store": "MongoCompanyRepository.saveProfile",
-			"in": ["CompanyService.saveProfileWithLine", "CompanyService.setBooksStart"],
-			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
-		},
-		{
-			"store": "MongoCompanyRepository.saveRegistration",
-			"in": ["CompanyService.saveRegistration", "GstOpeningService.record"],
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{

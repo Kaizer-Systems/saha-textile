@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 /**
  * Orders and checkout build (brief v2.1, approved 2026-11-20): payments, payment requests,
@@ -54,6 +55,7 @@ PaymentSchema.index({ referenceKey: 1 });
 // A-31: a business receipt's shares are found by its number when the receipt is taken back.
 PaymentSchema.index({ receiptNumber: 1 }, { partialFilterExpression: { receiptNumber: IS_TEXT } });
 
+photoKey(PaymentSchema, 'proofMediaId');
 export const PaymentModel: Model<OrdersBuildDoc> =
 	(models.Payment as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('Payment', PaymentSchema);
 
@@ -147,6 +149,8 @@ ShipmentSchema.index({ shippedOn: 1 });
 ShipmentSchema.index({ deliveredOn: 1 });
 ShipmentSchema.index({ trackingKey: 1 });
 ShipmentSchema.index({ courierName: 1 });
+// A delivery challan's order, from the register of issued numbers.
+ShipmentSchema.index({ 'challans.id': 1 });
 
 export const ShipmentModel: Model<OrdersBuildDoc> =
 	(models.Shipment as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('Shipment', ShipmentSchema);
@@ -184,6 +188,7 @@ LedgerEntrySchema.index({ documentId: 1 });
 // The receipts of a day, for the limit on cash from one person.
 LedgerEntrySchema.index({ kind: 1, at: 1 });
 
+photoKey(LedgerEntrySchema, 'agreement.mediaId');
 export const LedgerEntryModel: Model<OrdersBuildDoc> =
 	(models.LedgerEntry as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('LedgerEntry', LedgerEntrySchema);
 

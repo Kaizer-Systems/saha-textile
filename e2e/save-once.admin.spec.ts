@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopDetails, gstinFor } from './business-setup';
+import { AdminApi, ensureShopDetails } from './business-setup';
 import { withDatabase } from './database';
 import { copyProduct } from './product-copy';
 import { ADMIN, API_URL } from './support';
@@ -67,7 +67,7 @@ for (const { at, width, height, language } of [
 				language as string,
 			);
 			// A supplier is saved against the shop's own State, which its details give.
-			await ensureShopDetails(new AdminApi(page.request), gstinFor('19', 'AAPFS'));
+			await ensureShopDetails(new AdminApi(page.request));
 		});
 
 		test('a supplier whose answer got lost is there once after Save is pressed again', async ({ page }) => {

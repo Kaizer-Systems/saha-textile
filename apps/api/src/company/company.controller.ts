@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AssetFirstMonthWrite,
 	BooksStartConfirm,
+	CompanyNamesOverTime,
+	CompanyNamesUndo,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
 	GstRegistrationUpdate,
@@ -17,6 +19,7 @@ import { type FeatureUsePort, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FEATURE_USE } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -66,7 +69,37 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(CompanyProfileSave)) body: CompanyProfileSave,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveProfile(body.profile, actor(principal), canEdit(principal), body.expectedUpdatedAt);
+		return this.company.saveProfile(
+			body.profile,
+			actor(principal),
+			canEdit(principal),
+			body.expectedUpdatedAt,
+			body.change,
+		);
+	}
+
+	@Get('names')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(CompanyNamesOverTime)
+	@ApiOperation({
+		operationId: 'getCompanyNames',
+		summary: 'The earlier names, and one that holds from a day to come',
+	})
+	names() {
+		return this.company.namesOverTime();
+	}
+
+	@Post('names/:rowId/undo')
+	@HttpCode(200)
+	@RequirePermissions('setting.index')
+	@ApiOperation({ operationId: 'undoCompanyNames', summary: 'Take back names whose day hasn’t come' })
+	undoNames(
+		@Param('rowId') rowId: string,
+		@Body(new ZodValidationPipe(CompanyNamesUndo)) body: CompanyNamesUndo,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.undoNames(rowId, actor(principal), canEdit(principal), body.expectedUpdatedAt);
 	}
 
 	@Get('books-start')

@@ -460,6 +460,53 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 		]);
 	});
 
+	it('reports a branch invoice at the rates its paper kept, whatever the rate list says since', async () => {
+		const line = { sku: 'SAREE-1', title: 'Tant saree', hsn: '50072090', quantity: 2, valueINR: 6_000 };
+		const { service } = build({
+			branches: [
+				{
+					id: 'tr_9',
+					number: 'TR-9',
+					fromLocationId: 'loc_kolkata',
+					updatedAt: at,
+					lines: [
+						{ ...line, lineId: 'l1' },
+						{ ...line, lineId: 'l2', valueINR: 1_000 },
+					],
+					branchInvoice: {
+						number: 'TI/26-27/000109',
+						date: '2026-11-12',
+						fromGstin: GSTIN,
+						toGstin: '21DBYPS6736R1ZX',
+						taxableINR: 7_000,
+						igstINR: 770,
+						cgstINR: 0,
+						sgstINR: 0,
+						totalINR: 7_770,
+						// The list these tests read says 5%.
+						lines: [
+							{ lineId: 'l2', ratePercent: 5, igstINR: 50, cgstINR: 0, sgstINR: 0 },
+							{ lineId: 'l1', ratePercent: 12, igstINR: 720, cgstINR: 0, sgstINR: 0 },
+						],
+					},
+				},
+			],
+		});
+		const prepared = await service.prepare(prepare(), accountant, now);
+		const [buyer] = (
+			prepared.portal as {
+				b2b: { inv: { val: number; itms: { itm_det: Record<string, number> }[] }[] }[];
+			}
+		).b2b;
+		expect(buyer?.inv[0]?.val).toBe(7_770);
+		expect(buyer?.inv[0]?.itms.map(({ itm_det: d }) => [d['rt'], d['txval'], d['iamt']])).toEqual(
+			expect.arrayContaining([
+				[5, 1_000, 50],
+				[12, 6_000, 720],
+			]),
+		);
+	});
+
 	it('asks for 4-digit HSN when the registration has no terms for the month', async () => {
 		const short = invoice('ti_1', 'TI/26-27/000001', { lines: [line({ hsn: '5007' })] });
 		const late = await build({ invoices: [short] }).service.prepare(

@@ -219,7 +219,6 @@ function returns(filings: unknown[], runs: unknown[] = [NOVEMBER]) {
 		{ list: async () => [] } as never,
 		{ list: async () => filings, insert: vi.fn(), payments: async () => [] } as never,
 		{ get: async (id: string) => PLACES[id] ?? null } as never,
-		{ get: async () => null } as never,
 		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ schedule: async () => ({ rows: [] }) } as never,
 		{ seller: async (f: unknown) => f, renderActiveCopies: async () => new Uint8Array() } as never,

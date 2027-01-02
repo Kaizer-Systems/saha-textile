@@ -671,6 +671,11 @@ const COMPANY_FIELDS = {
 	'company.booksStartOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'company.deedFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 	'company.directorSince': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	// Our own can be told ahead: the new one takes over by itself on its day. Somebody else's is known once it is so.
+	'company.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'location.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'business.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	'employee.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Every date field and its rule. A field id with no rule here does not compile. */

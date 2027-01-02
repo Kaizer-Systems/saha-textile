@@ -55,6 +55,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import type { LastSave } from '../common/coded-refusal';
 import { everyPage } from '../common/every-page';
 import { type RefusalValues, refusalBody, refusalIssue, refuse } from './purchasing-refusals';
 
@@ -142,7 +143,7 @@ export function requireHomeStateOf(details: Pick<ShopDetails, 'gstin'>): string 
 }
 
 /**
- * The turn (`CashRepository.takeTurns`) of the home State: taken by the save that moves it (Settings › Shop details) and
+ * The turn (`CashRepository.takeTurns`) of the home State: taken by the save that moves it (a GST registration's) and
  * by every save that keeps a tax type worked out from it (a supplier, a business that sells to us). Of two at the same
  * moment, in one copy of the app or two, the second starts again and reads what the first saved.
  */
@@ -354,11 +355,6 @@ export class PurchasingSupport {
 		return homeStateOfStep(this.turns, this.shop, this.settingsRepository, context);
 	}
 
-	/** The save that moves the home State takes its turn before it lists whom that moves. */
-	takeHomeStateTurn(context: TransactionContext): Promise<void> {
-		return this.turns.takeTurns([HOME_STATE_TURN], null, context);
-	}
-
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
 		return this.transactions.withTransaction(work);
 	}
@@ -459,6 +455,16 @@ export class PurchasingSupport {
 			createdAt: new Date().toISOString(),
 		};
 		await this.auditLog.append(entry, context);
+	}
+
+	/** Who saved a record last, under any of the names the edit log has for it: the newest of their lines. */
+	async lastSave(entityTypes: readonly string[], entityId: string): Promise<LastSave> {
+		const newest = await Promise.all(
+			entityTypes.map((entityType) => this.auditLog.list({ entityType, entityId, page: 1, pageSize: 1 })),
+		);
+		const [last] = newest.flatMap(({ items }) => items).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+		if (!last) return { by: null, byName: null, at: null };
+		return { by: last.actorUserId, byName: await this.nameOf(last.actorUserId), at: last.createdAt };
 	}
 
 	/** A document's Activity tab: its audit sentences, oldest first, with who wrote them. */

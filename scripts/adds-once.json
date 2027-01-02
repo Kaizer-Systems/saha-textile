@@ -277,6 +277,7 @@
 			"PUT /admin/gift-card-designs/designs/:id",
 			"POST /admin/catalog/addon-templates",
 			"POST /admin/catalog/redirects",
+			"POST /admin/company/names/:rowId/undo",
 			"POST /admin/orders/:id/cancel-waiting-pieces",
 			"POST /admin/orders/:id/requests"
 		],

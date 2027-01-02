@@ -196,6 +196,7 @@ export class ExpenseBillsService {
 			| 'undoHold'
 			| 'undoByKeys'
 			| 'ensureRoleLedger'
+			| 'ledgerName'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -1172,6 +1173,8 @@ export class ExpenseBillsService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				// Copied value: what we pay the Government on the bill, kept as issued on purpose.
 				reverseChargeTaxINR: bill.reverseCharge
 					? roundMoney(bill.cgstINR + bill.sgstINR + bill.igstINR + bill.blockedTaxINR)

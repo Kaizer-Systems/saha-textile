@@ -51,6 +51,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftAt,
 	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
@@ -133,7 +134,7 @@ export class TransfersService implements OnModuleInit {
 		>,
 		@Inject(STOCK_READ_REPOSITORY) private readonly items: Pick<StockReadRepository, 'items' | 'list'>,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list' | 'versionAt'>,
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration' | 'findRegistrationByGstin'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
@@ -995,10 +996,9 @@ export class TransfersService implements OnModuleInit {
 	private async registrations(all: readonly Location[], fromId: string, toId: string) {
 		const byId = new Map(all.map((l) => [l.id, l]));
 		const stateOf = new Map(all.map((l) => [l.id, l.stateCode]));
-		const [sender, receiver] = await Promise.all([
-			this.registrationOf(byId.get(fromId)),
-			this.registrationOf(byId.get(toId)),
-		]);
+		// One after the other: a dispatch asks in its own step, whose session takes one read at a time.
+		const sender = await this.registrationOf(byId.get(fromId));
+		const receiver = await this.registrationOf(byId.get(toId));
 		const problem = transferRegistrationProblem({
 			fromStateCode: stateOf.get(fromId),
 			toStateCode: stateOf.get(toId),
@@ -1075,7 +1075,13 @@ export class TransfersService implements OnModuleInit {
 		let challanNumber: string | null = null;
 		if (crossGstin) {
 			const built = branchInvoice(
-				lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
+				lines.map(({ lineId, sku, hsn, quantity, valueINR }) => ({
+					lineId,
+					sku,
+					hsn,
+					quantity,
+					valueINR: valueINR as number,
+				})),
 				gstinsInOneState(sender.gstin, receiver.gstin),
 				istDay(now),
 				await hsnRates(this.templates),
@@ -1100,6 +1106,14 @@ export class TransfersService implements OnModuleInit {
 				sgstINR: built.sgstINR,
 				totalINR: built.totalINR,
 				ratePercent: oneRate(built.lines),
+				// Kept as issued: the paper and the returns read the rates of this day, whatever the rate list says later.
+				lines: built.lines.map(({ lineId, ratePercent, igstINR, cgstINR, sgstINR }) => ({
+					lineId,
+					ratePercent,
+					igstINR,
+					cgstINR,
+					sgstINR,
+				})),
 			};
 		} else {
 			// One DC series (owner, 23 Dec 2026, "Fix both"): the challan is numbered in the Delivery challan series of the
@@ -1452,15 +1466,18 @@ export class TransfersService implements OnModuleInit {
 		)
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		if (!transfer.challanNumber && !transfer.branchInvoice) throw conflict('transfer_not_dispatched');
+		// Both places as they were when the goods left: the paper that travelled says so, and so does every reprint.
+		const leftAt = transferLeftAt(transfer);
 		const all = await this.locations.list();
-		const from = all.find((l) => l.id === transfer.fromLocationId) as Location;
-		const to = all.find((l) => l.id === transfer.toLocationId) as Location;
+		const asItWas = async (place: string) =>
+			(await this.locations.versionAt?.(place, leftAt)) ?? (all.find((l) => l.id === place) as Location);
+		const [from, to] = [await asItWas(transfer.fromLocationId), await asItWas(transfer.toLocationId)];
 		// Locations brief §9b: the sender is the supplier (its own details and GST registration).
 		const seller = await this.formats.sellerOf({
 			doc: transfer.branchInvoice ? 'taxInvoice' : 'deliveryChallan',
 			id: transfer.id,
 			locationId: transfer.fromLocationId,
-			issuedAt: transfer.createdAt,
+			issuedAt: leftAt,
 		});
 		const data = transferDocument(transfer, seller, from, to, await hsnRates(this.templates));
 		const bytes = await this.formats.renderActive(data.doc, data);

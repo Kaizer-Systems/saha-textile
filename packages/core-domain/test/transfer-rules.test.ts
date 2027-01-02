@@ -14,6 +14,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftAt,
 	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
@@ -146,6 +147,22 @@ describe('a transfer to another GSTIN (N8)', () => {
 			['ZERO', 5, 0],
 		]);
 		expect([invoice.taxableINR, invoice.igstINR, invoice.totalINR]).toEqual([9_000, 840, 9_840]);
+	});
+
+	it('gives each line back with what else it carries, so its tax is kept under its own id', () => {
+		const { lines } = branchInvoice(
+			[
+				{ lineId: 'l1', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 2_000 },
+				{ lineId: 'l2', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			],
+			true,
+			DAY,
+			RATES,
+		);
+		expect(lines.map((l) => [l.lineId, l.ratePercent, l.cgstINR, l.sgstINR])).toEqual([
+			['l1', 5, 50, 50],
+			['l2', 18, 270, 270],
+		]);
 	});
 });
 
@@ -493,13 +510,18 @@ describe('the day a transfer left', () => {
 			[[packed, left, received], received.at],
 			// A claim on the carrier is recorded: no step, but the transfer changes.
 			[[packed, left, received], '2027-04-20T06:00:00.000Z'],
-		] as const)
+		] as const) {
 			expect(transferLeftOn({ timeline, updatedAt } as never)).toBe('2027-04-01');
+			expect(transferLeftAt({ timeline, updatedAt } as never)).toBe(left.at);
+		}
 	});
 
 	it('is the day of its last change when it has no such step', () => {
 		expect(transferLeftOn({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
 			'2027-04-01',
+		);
+		expect(transferLeftAt({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
+			'2027-03-31T20:30:00.000Z',
 		);
 	});
 });

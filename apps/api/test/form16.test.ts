@@ -249,6 +249,7 @@ describe('making a Part B', () => {
 			id: '2026-27:emp_1',
 			locationId: null,
 			companyWide: true,
+			issuedAt: null,
 		});
 		const [doc, data] = rendered[0] as [string, DocumentData];
 		const cells = Object.fromEntries(

@@ -633,6 +633,8 @@ export class SelfInvoicesService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				reverseChargeTaxINR: invoice.taxINR,
 				supplierPaymentId: null,
 				tdsINR,
@@ -811,8 +813,9 @@ export class SelfInvoicesService {
 				amountINR: payment.amountINR,
 				mode: payment.mode,
 				reference: payment.reference,
-				// Copied values: the cash it left and the answer above the limit, kept as the payment has them on purpose.
+				// Copied values: the ledger it left, by its name of today, and the answer above the limit, kept as issued on purpose.
 				paidFromLedgerId: payment.paidFromLedgerId ?? null,
+				paidFromName: await this.ledger.ledgerName(payment.paidFromLedgerId, context),
 				cashOverLimit: payment.cashOverLimit ?? null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: payment.id,

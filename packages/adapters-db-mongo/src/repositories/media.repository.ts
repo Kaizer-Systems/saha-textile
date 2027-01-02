@@ -16,13 +16,29 @@ import {
 } from '@saha-textile/core-domain';
 
 import { IS_TEXT, MediaAssetModel, type MediaAssetDoc } from '../models/index';
+import { photoIdsIn } from '../photo-ids';
 import { sessionFrom } from '../transaction-manager';
-import { MEDIA_OWNER_REGISTRY } from './media-owner-registry';
+import { MEDIA_OWNER_REGISTRY, type MediaOwnerEntry } from './media-owner-registry';
 
 const iso = (value?: Date): string | undefined => (value ? new Date(value).toISOString() : undefined);
 const isoOrNull = (value?: Date | null): string | null => (value ? new Date(value).toISOString() : null);
 const dateOrNull = (value: string | null): Date | null => (value ? new Date(value) : null);
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Every text that begins with `med_`, as a range an index can answer: the backtick comes right after the underscore. */
+const PHOTO_ID = { $gte: 'med_', $lt: 'med`' } as const;
+
+/** What "used by" says of a record after the kind it is (`MediaOwnerEntry.says`). */
+const whoItIs = (says: MediaOwnerEntry['says'], record: Record<string, unknown>): string => {
+	if (says === 'nothing') return '';
+	const named =
+		says === 'name' &&
+		((record['title'] as Record<string, string> | undefined)?.['en'] ??
+			(record['name'] as Record<string, string> | undefined)?.['en'] ??
+			(record['key'] as string | undefined) ??
+			(record['slug'] as string | undefined));
+	return named || String(record['_id']);
+};
 
 const toAsset = (doc: MediaAssetDoc): MediaAsset =>
 	({
@@ -246,10 +262,12 @@ export class MongoMediaAssetRepository
 	}
 
 	async countReferences(assetId: string): Promise<number> {
-		const counts = await Promise.all(
-			MEDIA_OWNER_REGISTRY.map((owner) => owner.model.countDocuments({ [owner.path]: assetId }).exec()),
-		);
-		return counts.reduce((sum, count) => sum + count, 0);
+		let count = 0;
+		// Straight to the collection: a place the model doesn't declare would be dropped from mongoose's own filter,
+		// and every record would count. One after the other, as it may be asked inside a step.
+		for (const { model, path } of MEDIA_OWNER_REGISTRY)
+			count += await model.collection.countDocuments({ [path]: assetId } as never, { session: sessionFrom() });
+		return count;
 	}
 
 	async claimForProcessing(assetId: string, options?: { allowReady?: boolean }): Promise<MediaAsset | null> {
@@ -832,7 +850,8 @@ export class MongoMediaAssetRepository
 	async referencedIds(): Promise<string[]> {
 		const found = new Set<string>();
 		for (const entry of MEDIA_OWNER_REGISTRY) {
-			for (const value of await entry.model.collection.distinct(entry.path)) {
+			const named = { [entry.path]: PHOTO_ID } as never;
+			for (const value of await entry.model.collection.distinct(entry.path, named)) {
 				if (typeof value === 'string' && value.startsWith('med_')) found.add(value);
 			}
 		}
@@ -864,17 +883,8 @@ export class MongoMediaAssetRepository
 				})
 				.toArray();
 			for (const owner of owners) {
-				const name =
-					(owner['title'] as Record<string, string> | undefined)?.['en'] ??
-					(owner['name'] as Record<string, string> | undefined)?.['en'] ??
-					(owner['key'] as string | undefined) ??
-					(owner['slug'] as string | undefined) ??
-					String(owner['_id']);
-				const label = `${entry.owner} · ${name}`;
-				// The owner was found by one of these ids at this path, so its JSON always holds at least one.
-				const values = JSON.stringify(owner).match(/"(med_[^"]+)"/g) as RegExpMatchArray;
-				for (const quoted of new Set(values)) {
-					const id = quoted.slice(1, -1);
+				const label = [entry.owner, whoItIs(entry.says, owner)].filter(Boolean).join(' · ');
+				for (const id of photoIdsIn(owner)) {
 					if (!wanted.has(id)) continue;
 					const list = found.get(id) ?? [];
 					if (!list.includes(label)) list.push(label);

@@ -328,6 +328,7 @@ describe('entering, undoing and paying an opening balance', () => {
 				post: kept.post,
 				undoByKeys: async () => null,
 				chart: async () => ({ ledgers: [] }),
+				ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 			} as never,
 			{ supplierBank: async () => kept.bank } as never,
 			{

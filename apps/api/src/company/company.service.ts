@@ -15,10 +15,14 @@ import {
 import {
 	type AssetFirstMonthChoice,
 	type AssetFirstMonthWrite,
+	type AuditFieldDiff,
 	AuditLog,
 	type BooksStartState,
+	type CompanyNames,
+	type CompanyNamesOverTime,
 	CompanyProfile,
 	type CompanyProfileWrite,
+	type DetailChange,
 	FEATURE_KEYS,
 	type FeatureKey,
 	type FeatureRow,
@@ -31,6 +35,7 @@ import {
 	type TurnoverStatus,
 	type YearTurnover,
 	type YearTurnoverWrite,
+	homeGstStateOf,
 } from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
@@ -54,12 +59,15 @@ import {
 	booksStartMoveProblem,
 	booksYearProblem,
 	companyDaysChanged,
+	detailFields,
+	detailsWithout,
 	entryInForce,
 	financialYearOfDay,
 	istDay,
 	kindEffects,
 	kindStays,
 	companyProblems,
+	namesOverTime,
 	precedingFinancialYear,
 	proposeBooksStart,
 	registrationChecks,
@@ -77,6 +85,7 @@ import { adminNames } from '../common/admin-names';
 import { refuseOlderCopy } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
+import { changedFields } from '../infra/settings-log';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -94,6 +103,8 @@ import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
+import { type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
+import { HomeStateSuppliers } from '../purchasing/home-state-suppliers';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
 
@@ -104,6 +115,10 @@ const refuse = (codes: readonly string[]) =>
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
+
+/** What papers print of the company and of a registration, and keep as of their day. */
+const companyNames = ({ legalName, tradeName, pan }: CompanyProfile) => ({ legalName, tradeName, pan });
+const registrationNames = ({ legalName, tradeName }: GstRegistration) => ({ legalName, tradeName });
 
 /** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
 const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
@@ -156,8 +171,15 @@ export class CompanyService implements OnModuleInit {
 		 */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
-		/** Who confirmed a year's turnover, by name. */
-		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** Who confirmed a year's turnover and who changed the company's names, by name. */
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly people: Pick<AdminUserRepository, 'findById' | 'namesOf'> | null = null,
+		/** What a changed name or PAN must answer once papers carry the old one. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keep' | 'onPapers'> | null = null,
+		/** The suppliers whose tax type follows the home State. Not optional where the app wires it. */
+		@Inject(HomeStateSuppliers)
+		private readonly suppliers: Pick<HomeStateSuppliers, 'follow'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -313,7 +335,8 @@ export class CompanyService implements OnModuleInit {
 	/**
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
 	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
-	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since.
+	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since. `settle` makes
+	 * the profile whole in that step: what it says of its names depends on the papers issued by then.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -321,7 +344,9 @@ export class CompanyService implements OnModuleInit {
 		next: CompanyProfile,
 		expectedUpdatedAt: string | null,
 		actorId: string | null,
-	): Promise<void> {
+		settle: (context?: TransactionContext) => Promise<DetailsKept<CompanyNames> | null> = async () => null,
+	): Promise<CompanyProfile> {
+		let saved = next;
 		const current = before?.booksStartOn;
 		const start = next.booksStartOn;
 		const otherKind = kindOf(before) !== next.kind;
@@ -330,11 +355,14 @@ export class CompanyService implements OnModuleInit {
 				await this.turns?.takeTurns([COMPANY_KIND_TURN], null, context);
 				if (await this.templates.booksSetUp(context)) throw kindLocked();
 			}
-			await this.saveProfileWithLine(action, before, next, expectedUpdatedAt, actorId, context);
+			const names = await settle(context);
+			saved = names ? { ...next, ...names.shown, names: names.rows } : next;
+			await this.saveProfileWithLine(action, before, saved, expectedUpdatedAt, actorId, context, names);
 		};
 		if (this.openingStock && current && start && start !== current)
-			return this.openingStock.moveWith({ from: current, to: start }, write);
-		return this.step(write);
+			await this.openingStock.moveWith({ from: current, to: start }, write);
+		else await this.step(write);
+		return saved;
 	}
 
 	/** The profile and its line in the edit log in one step: the caller's, or one of its own. */
@@ -345,10 +373,11 @@ export class CompanyService implements OnModuleInit {
 		expectedUpdatedAt: string | null,
 		actorId: string | null,
 		context?: TransactionContext,
+		names: DetailsKept<CompanyNames> | null = null,
 	): Promise<void> {
 		const write = async (step?: TransactionContext) => {
 			await this.repository.saveProfile(next, expectedUpdatedAt, step).catch(profileChanged);
-			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, step);
+			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, step, names);
 		};
 		return context ? write(context) : this.step(write);
 	}
@@ -374,7 +403,7 @@ export class CompanyService implements OnModuleInit {
 		const financialYear = precedingFinancialYear(day, startMonth);
 		const years = profile?.yearTurnovers ?? [];
 		const names = await adminNames(
-			this.admins,
+			this.people,
 			years.map((record) => record.confirmedBy),
 		);
 		return {
@@ -468,13 +497,15 @@ export class CompanyService implements OnModuleInit {
 	 * Saves Settings › Company. The books start day is never emptied (DT-03): left out, the stored day stays, or the day
 	 * proposed from the books is set; with neither (a company being set up, nothing posted) the save asks for it. A
 	 * changed day follows the books-start rules and counts as confirmed by the person.
-	 * Who confirmed it and the yearly turnovers are kept from the stored profile (they have their own steps).
+	 * Who confirmed it and the yearly turnovers are kept from the stored profile (they have their own steps). A name or a
+	 * PAN that issued papers carry is saved with what `change` says of it, and the earlier one stays as a row.
 	 */
 	async saveProfile(
 		write: CompanyProfileWrite,
 		actorId: string | null,
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
+		change: DetailChange | null | undefined = null,
 	): Promise<CompanyProfile> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
@@ -494,6 +525,7 @@ export class CompanyService implements OnModuleInit {
 			booksStartConfirmedBy: changed ? actorId : before?.booksStartConfirmedBy,
 			yearTurnovers: before?.yearTurnovers,
 			assetFirstMonth: before?.assetFirstMonth,
+			names: before?.names,
 			revision: write.revision + 1,
 			updatedAt: at,
 			updatedBy: actorId,
@@ -526,7 +558,61 @@ export class CompanyService implements OnModuleInit {
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
-		await this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
+		const present = before ?? (await this.profile());
+		const names = async (context?: TransactionContext) => {
+			if (!this.details) return null;
+			// An older form is refused before anything is asked about papers: the answer could not be saved.
+			if (((await this.repository.getProfile(context))?.updatedAt ?? null) !== expectedUpdatedAt)
+				throw new ConflictException(accountsRefusal('company_profile_changed'));
+			return this.details.keep(
+				{
+					subject: { kind: 'company', id: 'company' },
+					rows: before?.names,
+					present: companyNames(present),
+					next: companyNames(next),
+					madeAt: present.updatedAt ?? at,
+					change,
+					by: actorId,
+					now,
+				},
+				context,
+			);
+		};
+		return this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId, names);
+	}
+
+	/** The names and the PAN over time, each change with who wrote it down and when. */
+	async namesOverTime(now = new Date()): Promise<CompanyNamesOverTime> {
+		const rows = (await this.repository.getProfile())?.names ?? [];
+		const listed = namesOverTime(rows, ({ legalName, tradeName, pan }) => [legalName, tradeName, pan], now);
+		const named = await this.people?.namesOf(listed.rows.flatMap((row) => row.by ?? []));
+		return { ...listed, rows: listed.rows.map((row) => ({ ...row, by: named?.get(row.by ?? '') ?? null })) };
+	}
+
+	/**
+	 * Takes back names that hold from a day to come, as if they had never been typed: no paper carries them yet. Once their
+	 * day has come they stay, and a second press finds nothing to take back.
+	 */
+	async undoNames(
+		rowId: string,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+	): Promise<CompanyProfile> {
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
+		const before = await this.repository.getProfile();
+		const now = new Date();
+		const left = detailsWithout(before?.names ?? [], rowId, istDay(now));
+		if (!before || 'problem' in left)
+			throw new ConflictException(accountsRefusal('problem' in left ? left.problem : 'detail_row_unknown'));
+		const next = { ...before, names: left.rows, updatedAt: now.toISOString(), updatedBy: actorId };
+		const shown = companyNames(before);
+		await this.saveProfileWithLine('company.names.undo', before, next, expectedUpdatedAt, actorId, undefined, {
+			shown,
+			rows: left.rows,
+			diffs: changedFields(detailFields(left.undone), shown),
+			said: { on: left.undone.from },
+		});
 		return next;
 	}
 
@@ -595,6 +681,7 @@ export class CompanyService implements OnModuleInit {
 			? [write.terms, ...existing.terms.filter((terms) => terms.from !== write.terms.from)]
 			: [write.terms];
 		const next: GstRegistration = {
+			...(existing?.names ? { names: existing.names } : {}),
 			id: existing?.id ?? newId(),
 			gstin: write.gstin,
 			stateCode,
@@ -613,24 +700,76 @@ export class CompanyService implements OnModuleInit {
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 		};
+		let saved = next;
 		await this.step(async (context) => {
+			const subject = { kind: 'registration' as const, id: next.id };
+			// Saved by somebody since it was read above: said before anything is asked about papers.
+			const stored = existing && (await this.repository.getRegistration(existing.id, context));
+			if (stored?.updatedAt !== existing?.updatedAt)
+				throw new ConflictException(accountsRefusal('gst_registration_changed'));
+			// Another GSTIN is another registration: what was issued under this one stays found by it.
+			if (existing && existing.gstin !== next.gstin && (await this.details?.onPapers(subject, context)))
+				throw new ConflictException(accountsRefusal('gst_registration_gstin_on_papers'));
+			const names =
+				existing && this.details
+					? await this.details.keep(
+							{
+								subject,
+								rows: existing.names,
+								present: registrationNames(existing),
+								next: registrationNames(next),
+								madeAt: existing.createdAt,
+								change: write.change,
+								by: actorId,
+								now: at,
+							},
+							context,
+						)
+					: null;
+			saved = names ? { ...next, ...names.shown, ...(names.rows ? { names: names.rows } : {}) } : next;
+			const shop = await this.shop.get(context);
 			await this.repository
-				.saveRegistration(next, existing?.updatedAt ?? null, context)
+				.saveRegistration(saved, existing?.updatedAt ?? null, context)
 				.catch(savedMeanwhile('gst_registration_changed'));
+			await this.moveHome(shop, existing, saved, actorId, context);
 			await this.logChanges(
 				'company.registration.save',
 				'gstRegistration',
 				next.id,
 				existing,
-				next,
+				saved,
 				actorId,
 				context,
+				names,
 			);
 		});
-		return next;
+		return saved;
 	}
 
-	/** F1: one edit log row for a save that changed anything, each changed field with before and after. */
+	/**
+	 * What a registration's save does to the home one: the first registration is it, and it stays it under another GSTIN.
+	 * When the home State moves by it, the suppliers' tax type follows in the same step.
+	 */
+	private async moveHome(
+		before: ShopDetails | null,
+		existing: GstRegistration | null,
+		saved: GstRegistration,
+		actorId: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const home = before?.registrationId ?? null;
+		if (!home || (home === existing?.id && existing.gstin !== saved.gstin))
+			await this.shop.nameHome(saved.id, context);
+		const from = homeGstStateOf(before);
+		const to = homeGstStateOf(await this.shop.get(context));
+		if (to && to !== from && context) await this.suppliers?.follow(from, to, actorId, context);
+	}
+
+	/**
+	 * F1: one edit log row for a save that changed anything, each changed field with before and after. Names that hold from
+	 * a day are said as they were typed, with which kind of change it is, its day and its reason: on a day to come the
+	 * record still shows the old ones.
+	 */
 	private async logChanges<T extends object>(
 		action: string,
 		entityType: string,
@@ -639,13 +778,22 @@ export class CompanyService implements OnModuleInit {
 		after: T,
 		actorId: string | null,
 		context?: TransactionContext,
+		names: { shown: object; diffs: AuditFieldDiff[]; said: Record<string, unknown> } | null = null,
 	): Promise<void> {
-		const skip = new Set(['revision', 'updatedAt', 'updatedBy', 'createdAt']);
+		const skip = new Set([
+			'revision',
+			'updatedAt',
+			'updatedBy',
+			'createdAt',
+			'names',
+			...Object.keys(names?.shown ?? {}),
+		]);
 		const was = (before ?? {}) as Record<string, unknown>;
 		const now = after as Record<string, unknown>;
-		const diffs = [...new Set([...Object.keys(was), ...Object.keys(now)])]
+		const fields: AuditFieldDiff[] = [...new Set([...Object.keys(was), ...Object.keys(now)])]
 			.filter((field) => !skip.has(field) && JSON.stringify(was[field]) !== JSON.stringify(now[field]))
 			.map((field) => ({ field, before: was[field], after: now[field] }));
+		const diffs = [...fields, ...(names?.diffs ?? [])];
 		if (!diffs.length) return;
 		await this.audit.append(
 			AuditLog.parse({
@@ -657,6 +805,7 @@ export class CompanyService implements OnModuleInit {
 				entityId,
 				retentionTier: 'books',
 				diffs,
+				metadata: names?.said,
 				createdAt: new Date().toISOString(),
 			}),
 			context,

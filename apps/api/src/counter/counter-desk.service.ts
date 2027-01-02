@@ -165,6 +165,7 @@ export class CounterDeskService {
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
 			issuedAt: invoice.createdAt,
+			day: invoice.date,
 		});
 		const bytes = await this.formats.renderActiveCopies(
 			'taxInvoice',

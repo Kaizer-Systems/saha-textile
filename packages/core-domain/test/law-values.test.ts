@@ -5,6 +5,7 @@ import { kindEffects } from '../src/company/company-rules';
 import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
+	DOCUMENT_FIELDS_V2,
 	GST_LAW,
 	HSN_RATES,
 	LABOUR_LAW,
@@ -219,6 +220,8 @@ describe('the lines GST documents print (RS-DOC-FIELDS)', () => {
 			{ line: 'gstin', print: 'locked' },
 			{ line: 'pan', print: 'ticked' },
 		]);
+		// The former name is for papers named one by one, none of them a GST document.
+		expect(documentFieldsOn(DOCUMENT_FIELDS_V2.entries, 'gst', '2025-01-01')).toHaveLength(5);
 		expect(documentFieldsOn(DOCUMENT_FIELDS.entries, 'gst', '2017-06-30')).toEqual([]);
 		expect(documentFieldsOn(GST_LAW.entries, 'gst', '2025-01-01')).toEqual([]);
 	});

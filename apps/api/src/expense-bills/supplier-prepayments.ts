@@ -85,7 +85,14 @@ export class SupplierPrepaymentsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'ensureRoleLedger' | 'chart' | 'voucher' | 'voucherByKey' | 'reverseForDocument' | 'undoByKeys'
+			| 'post'
+			| 'ensureRoleLedger'
+			| 'chart'
+			| 'ledgerName'
+			| 'voucher'
+			| 'voucherByKey'
+			| 'reverseForDocument'
+			| 'undoByKeys'
 		>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issueMoney'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
@@ -261,6 +268,8 @@ export class SupplierPrepaymentsService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: await this.ledger.ledgerName(paidFromLedgerId, context),
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,

@@ -169,6 +169,7 @@ function build(options: Options = {}) {
 		voucherByKey: vi.fn(async (_key: string, _context?: unknown) => null),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
+		ledgerName: vi.fn(async (id: string | null, _context?: unknown) => (id ? `${id} by name` : null)),
 	};
 	const company = { listRegistrations: vi.fn(async () => REGISTRATIONS) };
 	const vouchers = {
@@ -594,6 +595,7 @@ describe('paying a bill (EB2)', () => {
 			mode: 'bank_transfer',
 			reference: 'UTR 123',
 			paidFromLedgerId: 'led_hdfc',
+			paidFromName: 'led_hdfc by name',
 			reverseChargeTaxINR: null,
 			supplierPaymentId: null,
 			journalVoucherId: 'jv_9',
@@ -603,6 +605,7 @@ describe('paying a bill (EB2)', () => {
 			status: 'paid',
 		});
 		expect(vouchers.insert).toHaveBeenCalledWith(voucher, { session: 'tx' });
+		expect(ledger.ledgerName.mock.calls).toEqual([['led_hdfc', { session: 'tx' }]]);
 		// Paid in full: ₹10,000 before and the ₹13,600 left.
 		expect(paid).toMatchObject({
 			paidINR: 23_600,
@@ -634,7 +637,7 @@ describe('paying a bill (EB2)', () => {
 			lines: [{ ledger: { role: 'creditors_control' } }, { ledger: { role: 'cash' }, creditPaise: 500_00 }],
 		});
 		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
-		expect(voucher).toMatchObject({ paidFromLedgerId: null, createdBy: null });
+		expect(voucher).toMatchObject({ paidFromLedgerId: null, paidFromName: null, createdBy: null });
 	});
 
 	it('pays from the bank picked among several, and names a bill without its number by the supplier’s', async () => {

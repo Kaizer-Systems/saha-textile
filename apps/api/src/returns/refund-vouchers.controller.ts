@@ -137,6 +137,7 @@ export class RefundVouchersController {
 			id: voucher.id,
 			locationId: voucher.locationId ?? null,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const pdf = await this.formats.renderActive('refundVoucher', refundVoucherData(voucher, seller));
 		await this.refunds.printed(id, principal?.userId ?? null);

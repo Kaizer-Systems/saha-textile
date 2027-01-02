@@ -14,6 +14,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { CompanyProfileSettings } from './company-profile';
 
@@ -76,6 +77,7 @@ function setup(
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
+		names: () => of({ since: null, rows: [] }),
 		booksStart: vi.fn(() => of(options.start ?? started)),
 		turnover: () =>
 			of({ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], updatedAt: null }),
@@ -152,7 +154,38 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(gateway.saveProfile).toHaveBeenCalledWith(
 			expect.objectContaining({ kind: 'partnership' }),
 			'2026-11-23T10:00:00.000Z',
+			null,
 		);
+	});
+
+	it('asks what kind of change a new name is, and keeps what was typed when that window is left', async () => {
+		const ask = vi.spyOn(DetailChanges.prototype, 'save');
+		const { fixture, page, gateway, notifier } = setup(profile(), undefined, { start: empty });
+		await settle(fixture);
+		page.setProprietor({ name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 });
+		page.set('legalName', 'K.R. Marketing House');
+		ask.mockResolvedValueOnce(null);
+		await page.save();
+		expect([notifier.showSuccess.mock.calls.length, page.form()?.legalName, page.saving()]).toEqual([
+			0,
+			'K.R. Marketing House',
+			false,
+		]);
+		const change = { kind: 'day', on: '2026-12-26' } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await page.save();
+		expect(ask.mock.lastCall?.[0]).toEqual({
+			subject: { kind: 'company', id: 'company' },
+			was: { name: 'K.R. Marketing', tradeName: 'Saha Textile', pan: 'DBYPS6736R' },
+			is: { name: 'K.R. Marketing House', tradeName: 'Saha Textile', pan: 'DBYPS6736R' },
+		});
+		expect(gateway.saveProfile).toHaveBeenLastCalledWith(
+			expect.objectContaining({ legalName: 'K.R. Marketing House' }),
+			'2026-11-23T10:00:00.000Z',
+			change,
+		);
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
+		ask.mockRestore();
 	});
 
 	it('is read-only without company.edit', async () => {
@@ -238,10 +271,10 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 			profile({ updatedAt: null, proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } }),
 		);
 		await page.save();
-		expect(gateway.saveProfile).toHaveBeenLastCalledWith(expect.anything(), null);
+		expect(gateway.saveProfile).toHaveBeenLastCalledWith(expect.anything(), null, null);
 		page.form.set(profile({ proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } }));
 		await page.save();
-		expect(gateway.saveProfile).toHaveBeenLastCalledWith(expect.anything(), '2026-11-23T10:00:00.000Z');
+		expect(gateway.saveProfile).toHaveBeenLastCalledWith(expect.anything(), '2026-11-23T10:00:00.000Z', null);
 		page.setProprietor({ openingCapitalINR: 5 });
 		expect(page.form()?.proprietor).toMatchObject({ name: 'Owner', openingCapitalINR: 5 });
 		page.form.set(profile());

@@ -115,6 +115,17 @@ function isSettled(key: string): boolean {
 
 const everyCopy: Array<[string, CopiedValue]> = [...Object.entries(COPIED_VALUES), ...Object.entries(COPIES_OUTSIDE)];
 
+/** What a company, a registration and a location can be given ahead, for a day to come. */
+const AHEAD = Object.entries({
+	companyProfile: contracts.CompanyNames,
+	gstRegistrations: contracts.RegistrationNames,
+	locations: contracts.LocationPlace,
+}).flatMap(([collection, row]) =>
+	Object.keys(row.shape)
+		.filter((field) => !(field in contracts.DetailRow.shape))
+		.map((field) => `${collection}.${field}`),
+);
+
 describe('every copied value says how it follows its source', () => {
 	it('leaves out no field whose name looks copied', () => {
 		const unsaid = [...stored]
@@ -148,6 +159,17 @@ describe('every copied value says how it follows its source', () => {
 			return copy.asks && readFileSync(file, 'utf8').includes(copy.asks)
 				? []
 				: [`${key}: ${copy.by} never calls ${copy.asks}`];
+		});
+		expect(wrong).toEqual([]);
+	});
+
+	it('follows on its day too, where its source can be given ahead', () => {
+		expect(AHEAD).toContain('locations.name');
+		const ahead = (from: string) => from.split(', ').some((source) => AHEAD.includes(source));
+		const wrong = everyCopy.flatMap(([key, copy]) => {
+			const needed = copy.follows !== 'asIssued' && ahead(copy.from);
+			if (!copy.onItsDay) return needed ? [`${key}: nothing carries ${copy.from} over on its day`] : [];
+			return needed && existsSync(resolve(REPOSITORY, copy.onItsDay)) ? [] : [`${key}: ${copy.onItsDay}`];
 		});
 		expect(wrong).toEqual([]);
 	});

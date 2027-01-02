@@ -4,15 +4,18 @@ import {
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	OpeningStockModel,
+	ProductModel,
 	ProductVariantModel,
 } from '@saha-textile/adapters-db-mongo';
 import type { OpeningStockRow } from '@saha-textile/contracts';
 import { booksEve } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CompanyService } from '../src/company/company.service';
+import { DocumentFormatsService } from '../src/documents/document-formats.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
+import { StockPrints } from '../src/purchasing/stock-prints';
 import { bootOn, type Books, canRun, key, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
@@ -105,6 +108,41 @@ describe.skipIf(!canRun())('opening stock and the day the books start', () => {
 		expect(await standsOn(tant)).toEqual({ ...day, came: noonOf('2026-02-10') });
 		expect(await standsOn(banarasi)).toEqual({ ...day, came: noonOf('2026-03-31') });
 		expect(await books.trial('2026-04-01')).toEqual({});
+	});
+
+	it('prints a load as it was posted, whatever its items are called or sold by since', async () => {
+		const render = vi
+			.spyOn(service(app, DocumentFormatsService), 'renderActive')
+			.mockResolvedValue(new Uint8Array());
+		const printed = async () => {
+			const load = await OpeningStockModel.findOne({ 'rows.variantId': tant.variantId }).lean().exec();
+			await service(app, StockPrints).openingStock(String(load?._id), { permissions: ['stock.cost'] } as never);
+			return render.mock.lastCall?.[1];
+		};
+		const asPosted = await printed();
+		const cells = (paper: typeof asPosted) => paper?.rows?.map((row) => [row.cells['item'], row.cells['qty']]);
+		expect(cells(asPosted)).toEqual([
+			['Shantipur Tant Cotton Saree', '10'],
+			['Banarasi Katan Silk Saree', '10'],
+		]);
+
+		const product = ProductModel.collection;
+		const which = { _id: tant.productId as never };
+		const before = await product.findOne(which);
+		await product.updateOne(which, { $set: { title: { en: 'Tant saree, new name' }, soldBy: 'metre' } });
+		expect(await printed()).toEqual(asPosted);
+
+		// A load from before the items were kept prints what they are called today, as it always did.
+		const loads = OpeningStockModel.collection;
+		const kept = await loads.findOne({ 'rows.variantId': tant.variantId });
+		await loads.updateOne({ _id: kept?._id }, { $unset: { 'rows.$[].item': '' } });
+		expect(cells(await printed())).toEqual([
+			['Tant saree, new name', '1 m'],
+			['Banarasi Katan Silk Saree', '10'],
+		]);
+		await loads.replaceOne({ _id: kept?._id }, kept ?? {});
+		await product.replaceOne(which, before ?? {});
+		render.mockRestore();
 	});
 
 	it('refuses an item with stock already, and goods that came once the books had started', async () => {

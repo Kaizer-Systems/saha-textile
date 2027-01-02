@@ -24,7 +24,7 @@ The software makes the portal's JSON file; filing itself happens on the portal.
 One registration covers every place of business in its State. A location linked to a registration (Settings ›
 Locations) is that registration's. A location with no link falls under the home registration when it is in that
 registration's State, and under none otherwise. The home registration is the principal place of business: the
-registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents name for a
+registration Settings › Shop details names, the one invoices and printed documents name for a
 location with no registration of its own. The rule is `registrationOfLocation` in `location-gstin.ts`; in the API,
 `GstLocations` holds it: `under(registrationId)` gives a GSTIN's locations to every return, and
 `registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store

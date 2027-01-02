@@ -18,12 +18,20 @@ import { firstValueFrom } from 'rxjs';
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import {
+	apiIssueParams,
+	apiProblem,
+	shortDate,
+	ShortDatePipe,
+	ShortDateTimePipe,
+} from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { CompanyTurnover } from './company-turnover';
 
@@ -45,6 +53,8 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_changed',
 	'company_profile_needed',
 	'company_edit_needed',
+	'detail_has_begun',
+	'detail_row_unknown',
 	'kind_locked_books_exist',
 ];
 
@@ -52,6 +62,13 @@ const COMPANY_REFUSALS: readonly string[] = [
 const EXAMPLE_BOOK_PROFIT_INR = 1_000_000;
 
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+
+/** What is typed on the page: a step of its own (the names over time, the confirmed day, a turnover) changes the rest. */
+const typedOn = (profile: CompanyProfile): Partial<CompanyProfile> => ({
+	...profile,
+	...{ updatedAt: undefined, updatedBy: undefined, names: undefined, yearTurnovers: undefined },
+	...{ booksStartConfirmedAt: undefined, booksStartConfirmedBy: undefined, assetFirstMonth: undefined },
+});
 
 /**
  * Settings › Company (accounts brief J1 and CT1–CT5; owner-approved 2026-11-23). Pick the kind of
@@ -64,7 +81,10 @@ const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox, CompanyTurnover],
+	imports: [
+		...[PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox, ShortDatePipe, ShortDateTimePipe],
+		CompanyTurnover,
+	],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {
@@ -74,6 +94,7 @@ export class CompanyProfileSettings {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 	private readonly templates = inject(AccountsTemplatesGateway);
+	private readonly changes = inject(DetailChanges);
 
 	readonly kinds = BUSINESS_KIND_LIST;
 	readonly canEdit = computed(() => this.auth.permissions().includes('company.edit'));
@@ -81,7 +102,14 @@ export class CompanyProfileSettings {
 		queryKey: COMPANY_KEYS.profile,
 		queryFn: () => firstValueFrom(this.gateway.profile()),
 	}));
+	/** The earlier names, and one that holds from a day to come ("When a detail changes", approved 31 Dec 2026). */
+	readonly names = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.names,
+		queryFn: () => firstValueFrom(this.gateway.names()),
+	}));
 	readonly form = signal<CompanyProfile | null>(null);
+	/** The copy the form was filled from: a save over a newer one is refused. */
+	private readonly madeFrom = new MadeFrom<Partial<CompanyProfile>>();
 	/** AT1: what the kind picked opens, and whether the books are set up already. */
 	readonly opens = injectQuery(() => ({
 		queryKey: ACCOUNTS_TEMPLATE_KEYS.opens(this.form()?.kind ?? 'proprietorship'),
@@ -157,7 +185,14 @@ export class CompanyProfileSettings {
 	constructor() {
 		effect(() => {
 			const data = this.query.data();
-			if (data) untracked(() => this.form.set(structuredClone(data)));
+			if (!data) return;
+			const shown = untracked(this.form) ?? data;
+			const filled = this.madeFrom.fillsWith(
+				{ id: 'company', updatedAt: data.updatedAt },
+				typedOn(data),
+				typedOn(shown),
+			);
+			if (filled) this.form.set(structuredClone(data));
 		});
 	}
 
@@ -193,6 +228,21 @@ export class CompanyProfileSettings {
 			// The day's own query sits under the profile's key, so both are read again.
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
 			this.notifier.showSuccess(this.transloco.translate('co_books_start_confirmed'));
+		} catch (error) {
+			this.notifier.showError(this.refused(error));
+		} finally {
+			this.saving.set(false);
+		}
+	}
+
+	/** Takes back the names that hold from a day to come; what is typed in the form stays. */
+	async undoNames(id: string): Promise<void> {
+		if (!this.canEdit() || this.saving()) return;
+		this.saving.set(true);
+		try {
+			await firstValueFrom(this.gateway.undoNames(id, this.query.data()?.updatedAt ?? null));
+			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
+			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));
 		} finally {
@@ -364,7 +414,21 @@ export class CompanyProfileSettings {
 			void updatedBy;
 			// A kind without directors doesn't show them, so one still without a day can't be put right there.
 			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
-			await firstValueFrom(this.gateway.saveProfile(write, this.query.data()?.updatedAt ?? updatedAt ?? null));
+			const before = this.query.data();
+			const done = await this.changes.save(
+				{
+					subject: { kind: 'company', id: 'company' },
+					was: { name: before?.legalName, tradeName: before?.tradeName, pan: before?.pan },
+					is: { name: write.legalName, tradeName: write.tradeName, pan: write.pan },
+				},
+				(change) =>
+					firstValueFrom(
+						this.gateway.saveProfile(write, this.madeFrom.expectedUpdatedAt ?? updatedAt ?? null, change),
+					),
+			);
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			this.madeFrom.saved({ id: 'company', updatedAt: done.saved.updatedAt }, typedOn(form));
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
 			// AT1: the first save sets up the books from the templates the kind unlocks.
 			if (!this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit')) {

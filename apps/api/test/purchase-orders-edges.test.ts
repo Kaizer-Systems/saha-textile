@@ -430,6 +430,23 @@ describe('purchase orders: the PDF', () => {
 		expect(document.render).toHaveBeenCalled();
 	});
 
+	it('shows the supplier’s new details once it is ticked to go out again', async () => {
+		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
+		const kept = { supplierOnPaper: { legalName: 'Bishnupur Weavers & Sons' } };
+		for (const [more, printed] of [
+			[kept, kept],
+			[{ ...kept, sendNewDetails: true }, { supplierOnPaper: null }],
+		] as const) {
+			const { service, document } = build({ renderer, found: order({ status: 'sent', ...more }) });
+			await service.pdf('po_1');
+			expect(document.render).toHaveBeenCalledWith(
+				expect.objectContaining(printed),
+				expect.anything(),
+				expect.anything(),
+			);
+		}
+	});
+
 	it('prints our side as the Deliver-to location: a draft as today, a sent order as when it went (locations brief §9b)', async () => {
 		const formats = {
 			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: ['Madhyamgram'] })),

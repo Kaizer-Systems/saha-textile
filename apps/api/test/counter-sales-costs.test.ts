@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { CounterSalesService } from '../src/counter/counter-sales.service';
 
 /**
@@ -78,6 +79,7 @@ function setup() {
 		{ list: async () => [STORE] } as never,
 		{ boxes: async () => [], openSheet: async () => null } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		new LibphonenumberPhoneCodes(),
 		null,
 		// Salesman and commission: every counter sale names one of the shop's staff; commission is off in these cases.
 		{

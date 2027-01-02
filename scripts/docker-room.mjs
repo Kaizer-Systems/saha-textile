@@ -14,11 +14,14 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Free at the start, in MB. Reasoned, not measured yet: the three apps at once needed about 9 GB, and the Dockerfile builds
+ * Free at the start, in MB. Reasoned, never measured: the three apps at once needed about 9 GB, and the Dockerfile builds
  * one after another now, so the largest alone should stay under 6 GB. The rest is for what runs beside it.
  */
 export const BUILD_NEEDS_MB = 8_000;
-/** Free while it runs, in MB. An app's build can take a gigabyte within a few seconds, and ending it takes a moment. */
+/**
+ * Free while it runs, in MB. Reasoned, never measured: an app's build can take a gigabyte within a few seconds, and ending
+ * it takes a moment.
+ */
 export const LEAST_LEFT_MB = 3_000;
 export const NO_ROOM = 75;
 

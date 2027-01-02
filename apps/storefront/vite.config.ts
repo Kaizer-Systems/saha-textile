@@ -189,5 +189,8 @@ export default defineConfig(({ command }) => ({
 		setupFiles: ['src/test-setup.ts'],
 		include: ['**/*.spec.ts'],
 		reporters: ['default'],
+		// A worker that holds more is started anew. Without a limit each may take its share of the whole computer's memory (2 Jan
+		// 2027: 6 GB after half a minute), and the Mac once restarted for it.
+		vmMemoryLimit: '1GB',
 	},
 }));

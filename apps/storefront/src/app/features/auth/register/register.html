@@ -193,7 +193,7 @@
 							<div class="phone-field col-12">
 								<div class="form-floating log-in-form">
 									<input
-										type="number"
+										type="tel"
 										class="form-control"
 										id="phone"
 										id="phone"
@@ -204,6 +204,9 @@
 									@if (form.controls['phone'].touched && form.controls['phone'].errors?.['required'])
 									{
 									<div class="invalid-feedback">{{ 'phone_number_is_required' | transloco }}</div>
+									} @if (form.controls['phone'].touched && form.controls['phone'].errors?.['pattern'])
+									{
+									<div class="invalid-feedback">{{ 'phone_number_is_invalid' | transloco }}</div>
 									}
 									<select2
 										class="custom-select intl-tel-input"

@@ -61,6 +61,8 @@ describe.skipIf(!canRun())('an order, company or event step and its line in the 
 			legalName: 'Nila Traders and Sons',
 			sellsToUs: made.roles.supplier,
 			customer: made.roles.customer,
+			// Not changed on the form, so not sent.
+			setOff: undefined,
 		});
 		const changed = await oneWithItsLine('business.update', () =>
 			shop.businesses.update(id, change, OWNER_ID, true, true),

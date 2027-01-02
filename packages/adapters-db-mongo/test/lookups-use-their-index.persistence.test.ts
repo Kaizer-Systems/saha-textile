@@ -147,9 +147,12 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('lookups by a key (integration, 
 			'customer by email': () => customers.findByEmail('a@b.in'),
 			'customer credential': () => customers.findCredentialByEmail('a@b.in'),
 			'customer by mobile': () => customers.findByPhone('+919800000000'),
+			'customer by mobile, as read and as typed': () => customers.findByPhone('+447700900123', '+4407700900123'),
 			'customer signing in': () => new MongoCustomerAuthRepository().findAuthStateByIdentifier('a@b.in'),
 			'customer signing in by mobile': () =>
 				new MongoCustomerAuthRepository().findAuthStateByIdentifier('+919800000000'),
+			'customer signing in by mobile, as read and as typed': () =>
+				new MongoCustomerAuthRepository().findAuthStateByIdentifier('+447700900123', '+4407700900123'),
 			'customer signing in elsewhere': () => new MongoCustomerAuthRepository().findAuthStateByEmail('a@b.in'),
 			'staff by email': () => staff.findByEmail('a@b.in'),
 			'staff by username': () => staff.findByUsername('asha'),

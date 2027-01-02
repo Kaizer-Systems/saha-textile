@@ -3,7 +3,7 @@ title: Run a sale event
 description: Set up a sale with its dates, discounts, popup and customer message, check every sale price, publish it, watch it run, change or end it early, and read its results - with the differences for a launch.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: sale event launch new sale discount percent off rupees off fixed sale price category rule exception held back sets bundles countdown top bar popup pictures preview message offers email SMS send me a test review publish unpublish end now cancel event results units sold revenue discount given India time
 source_of_truth:
     - apps/admin/src/app/features/event
@@ -162,22 +162,22 @@ At the start, each draft product is checked once more. One that was edited since
 
 ## What can go wrong
 
-| The screen says                                                                      | What it means                                                          | What to do                                                                 |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| "… is missing in …"                                                                  | The shop title or the message is empty in one of the shop's languages. | Switch to that language and write it.                                      |
-| "Set a start time" / "Set an end time"                                               | A sale needs both.                                                     | Set them on **General**.                                                   |
-| "The start time has passed. Set a new one."                                          | The start is not in the future.                                        | Move the start.                                                            |
-| "The end must come after the start"                                                  | The end is at or before the start.                                     | Move the end.                                                              |
-| "Pick at least one category, tag or product"                                         | The sale discounts nothing.                                            | Add rows on **Discounts**.                                                 |
-| "The rule for … can never apply"                                                     | A rule gives no valid price for any of the item's products.            | Change the rule or its value.                                              |
-| "Already in another sale at that time: …"                                            | A product is in another published sale over the same time.             | Take it out of one of the two, or move the dates.                          |
-| A line under **Publish is waiting on:** names an item that is gone                   | A category, tag or product was deleted after it was picked.            | Remove its row on **Discounts** or **Items**.                              |
-| "This event changed after you opened it: …"                                          | Someone else saved it since, or it started or ended.                   | Open the event again and make your change on it as it is now.              |
-| "This event is already published"                                                    | **Publish** was pressed twice, or by two people.                       | Nothing; it is published.                                                  |
-| "Only a draft can be deleted. Cancel a published event instead."                     | **Delete** was pressed on a published event.                           | Use **Cancel event**.                                                      |
-| "The browser blocked the preview window. Allow pop-ups for the admin and try again." | The browser stopped the preview from opening.                          | Allow pop-ups for the admin's address.                                     |
-| "The test message could not be sent"                                                 | The email service refused or is switched off.                          | Try again; if it stays, ask the Administrator to check the email settings. |
-| There is no **Publish** button                                                       | You do not hold **Publish to the shop**.                               | Ask the person who does to open the **Review** tab.                        |
+| The screen says                                                                      | What it means                                                                                                      | What to do                                                                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| "… is missing in …"                                                                  | The shop title or the message is empty in one of the shop's languages.                                             | Switch to that language and write it.                                      |
+| "Set a start time" / "Set an end time"                                               | A sale needs both.                                                                                                 | Set them on **General**.                                                   |
+| "The start time has passed. Set a new one."                                          | The start is not in the future.                                                                                    | Move the start.                                                            |
+| "The end must come after the start"                                                  | The end is at or before the start.                                                                                 | Move the end.                                                              |
+| "Pick at least one category, tag or product"                                         | The sale discounts nothing.                                                                                        | Add rows on **Discounts**.                                                 |
+| "The rule for … can never apply"                                                     | A rule gives no valid price for any of the item's products.                                                        | Change the rule or its value.                                              |
+| "Already in another sale at that time: …"                                            | A product is in another published sale over the same time.                                                         | Take it out of one of the two, or move the dates.                          |
+| A line under **Publish is waiting on:** names an item that is gone                   | A product was deleted after it was picked. A category or a tag can't be deleted while a sale or a launch names it. | Remove its row on **Discounts** or **Items**.                              |
+| "This event changed after you opened it: …"                                          | Someone else saved it since, or it started or ended.                                                               | Open the event again and make your change on it as it is now.              |
+| "This event is already published"                                                    | **Publish** was pressed twice, or by two people.                                                                   | Nothing; it is published.                                                  |
+| "Only a draft can be deleted. Cancel a published event instead."                     | **Delete** was pressed on a published event.                                                                       | Use **Cancel event**.                                                      |
+| "The browser blocked the preview window. Allow pop-ups for the admin and try again." | The browser stopped the preview from opening.                                                                      | Allow pop-ups for the admin's address.                                     |
+| "The test message could not be sent"                                                 | The email service refused or is switched off.                                                                      | Try again; if it stays, ask the Administrator to check the email settings. |
+| There is no **Publish** button                                                       | You do not hold **Publish to the shop**.                                                                           | Ask the person who does to open the **Review** tab.                        |
 
 ## Behind this guide
 

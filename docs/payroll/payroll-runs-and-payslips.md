@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -422,7 +422,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never worked out again: undoing a posting takes it back to `approved`, not to `draft`. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
-- An added **Exempt allowance** is salary for the year's tax like any other earning, and a **Deduction before tax** does not lower it: the two kinds decide only where the line is listed and which ledger it posts to.
+- A **Deduction before tax** does not lower the year's tax: the kind decides only where the line is listed and which ledger it posts to.
 
 ## Related pages
 

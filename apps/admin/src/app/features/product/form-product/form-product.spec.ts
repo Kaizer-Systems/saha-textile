@@ -318,7 +318,7 @@ describe('FormProduct status rules', () => {
 		page.form.patchValue({ made_to_order: true });
 		page.form.patchValue({ status: 'disabled' });
 		expect(page.madeToOrderAllowed).toBe(false);
-		expect(page.form.value.made_to_order).toBe(false);
+		expect(page.form.getRawValue().made_to_order).toBe(false);
 		page.form.patchValue({ made_to_order: true });
 		page.form.patchValue({ status: 'live' });
 		expect(page.form.value.made_to_order).toBe(true);

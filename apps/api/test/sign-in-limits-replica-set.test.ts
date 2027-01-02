@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { HttpException, UnauthorizedException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuthRateLimitModel,
 	buildMongoConfig,
@@ -93,6 +94,7 @@ function authCopy(parts: { auth?: object; customerAuth?: object; customers?: obj
 		{} as never,
 		{} as never,
 		{} as never,
+		new LibphonenumberPhoneCodes(),
 	);
 }
 

@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -128,18 +128,18 @@ Commission's sale event condition and its "leave out pieces on a sale event", th
 
 `shopEventPublishProblems` in core-domain and the API's catalogue checks list everything that stops Publish, one problem per line:
 
-| Code                              | Stops Publish when                                                                                              |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty   |
-| `missing_start`, `start_passed`   | No start time, or a start that has passed                                                                       |
-| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                         |
-| `end_passed`                      | The end has passed                                                                                              |
-| `too_far_ahead`                   | A start or an end past the planning horizon of [Date rules](../admin/date-rules.md); the row names its last day |
-| `no_items`                        | No category, tag or product picked                                                                              |
-| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                                |
-| `overlap`                         | A product is in another published sale over the same time; the row names that sale                              |
-| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category, tag or product deleted since it was picked                          |
-| `not_draft`                       | The event is already published                                                                                  |
+| Code                              | Stops Publish when                                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty                                                              |
+| `missing_start`, `start_passed`   | No start time, or a start that has passed                                                                                                                                  |
+| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                                                                                    |
+| `end_passed`                      | The end has passed                                                                                                                                                         |
+| `too_far_ahead`                   | A start or an end past the planning horizon of [Date rules](../admin/date-rules.md); the row names its last day                                                            |
+| `no_items`                        | No category, tag or product picked                                                                                                                                         |
+| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                                                                                           |
+| `overlap`                         | A product is in another published sale over the same time; the row names that sale                                                                                         |
+| `bad_rule`, `unknown_item`        | A rule that can never apply, or an item that isn't there any more, such as a product deleted since it was picked. A category or a tag that an event names can't be deleted |
+| `not_draft`                       | The event is already published                                                                                                                                             |
 
 The times are judged by the [date rules](../admin/date-rules.md) when the event is published, not while it is a draft: a draft may hold any time. A start may be up to an hour old, so a sale can start at once. After Publish a changed time is judged on every save, and an unchanged one stays as it is, also after its start has passed or the horizon was shortened. **End now** needs no such check.
 

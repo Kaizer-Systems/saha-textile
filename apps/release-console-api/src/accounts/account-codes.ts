@@ -59,15 +59,20 @@ export class AccountCodes {
 		now = Date.now(),
 	): AccountCode {
 		const db = this.store.db();
-		db.prepare('DELETE FROM account_codes WHERE until < ? OR email = ? COLLATE NOCASE').run(now - 60_000, d.email);
 		const id = newId();
 		const token = randomBytes(32).toString('base64url');
 		const code = codeOf();
 		const until = now + JOIN_MINUTES * 60_000;
-		db.prepare(
-			`INSERT INTO account_codes (id, kind, code_hash, token_hash, account_id, name, email, login, asked_by, until)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		).run(id, kind, hashOf(code), hashOf(token), account, d.name, d.email, d.login, askedBy, until);
+		this.store.step(() => {
+			db.prepare('DELETE FROM account_codes WHERE until < ? OR email = ? COLLATE NOCASE').run(
+				now - 60_000,
+				d.email,
+			);
+			db.prepare(
+				`INSERT INTO account_codes (id, kind, code_hash, token_hash, account_id, name, email, login, asked_by, until)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			).run(id, kind, hashOf(code), hashOf(token), account, d.name, d.email, d.login, askedBy, until);
+		});
 		return {
 			id,
 			name: d.name,

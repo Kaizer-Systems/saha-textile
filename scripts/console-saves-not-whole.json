@@ -1,0 +1,129 @@
+{
+	"about": "What `pnpm check:saves-whole` finds in the Release Console's API (`apps/release-console-api`) and why it may stay. `byItself`: a save that stands for itself, so it counts for nobody who calls it. `several` and `each`: places where a stop between two saves loses nothing, or where another system is asked in between, each with its reason. Nothing of the console is waiting to be repaired, so there is no `toDo`.",
+	"byItself": [
+		{
+			"in": ["ConsoleStore.db", "ConsoleStore.tables"],
+			"reason": "The database and a part's own tables are made, or brought up to date, when they are first asked for, each in a step of its own. After a stop the next start does the rest."
+		},
+		{
+			"in": ["LockService.confirm"],
+			"reason": "A PIN is checked before the change it is for, and what it counts stays whatever becomes of that change: a wrong one is counted, a right one clears the count. `ConsoleStore.apart` refuses it inside a step."
+		},
+		{
+			"in": ["Deliveries.of"],
+			"reason": "Reading the alerts drops the deliveries of alerts that are gone. After a stop the next reading drops them."
+		}
+	],
+	"several": [
+		{
+			"in": ["ConsoleStore.db", "ConsoleStore.importLegacy"],
+			"reason": "An older console's state, audit lines and PIN are brought in once each: the state only while there is none, the lines in one step unless they are there, the PIN in the step that takes it out of the state. After a stop the next start brings in the rest."
+		},
+		{
+			"in": ["CloudConfirm.done"],
+			"reason": "The change is in the audit log before the other devices are told of it. A stop in between loses the push, and the audit log names the change."
+		},
+		{
+			"in": ["DeviceJoins.approve", "DevicesService.add"],
+			"reason": "The device and its audit line are saved in one step before the others are told of it. A stop in between loses the push, and the audit log names the device."
+		},
+		{
+			"in": ["PushController.changePush"],
+			"reason": "A device is told before its push is changed from another one, while it can still be reached. The change and its audit line are one step after it."
+		},
+		{
+			"in": ["PushService.consider"],
+			"reason": "What is held back is noted by itself, and what was sent is saved with its delivery in one step after the push. After a stop the same push is sent once more, and it replaces the first one by its tag."
+		},
+		{
+			"in": ["PushService.tick"],
+			"reason": "Each alert is looked at for each device by itself, and what is a week old is let go. The next look, ten seconds later, does what a stop left."
+		},
+		{
+			"in": ["PushEvents.send"],
+			"reason": "An event is marked as sent after its push. After a stop it is sent once more, and it replaces the first one by its tag."
+		},
+		{
+			"in": ["PushEvents.tick", "PushEvents.health"],
+			"reason": "Each environment's news is an event of its own, kept under its own id, so a second look adds none. The next look does what a stop left."
+		},
+		{
+			"in": ["StatsCollector.tick"],
+			"reason": "A reading's numbers, the requests counted and the alerts judged are three records of their own, each saved whole. The next reading starts from what is saved."
+		},
+		{
+			"in": ["ConsoleSnapshots.tick"],
+			"reason": "A snapshot made or deleted at DigitalOcean has its audit line at once. After a stop the next look reads DigitalOcean's own list, and only that line is missing."
+		},
+		{
+			"in": ["ConsoleMove.out"],
+			"reason": "The move and its audit line are saved in one step before the copy is made, and the copy is noted when it is ready. A move that stopped in between is still shown: it makes a fresh copy, or it is called off."
+		},
+		{
+			"in": ["prepareCopy", "withoutSecrets"],
+			"reason": "Written into the copy that is handed over, never into the console's own database. A copy that wasn't finished is deleted and made again."
+		},
+		{
+			"in": ["ProjectsService.linkKey"],
+			"reason": "The key and its audit line are saved in one step. What the vendor says of it is saved after its answer, and the key can be checked again at any time."
+		},
+		{
+			"in": ["ProductsService.send"],
+			"reason": "The vendor was asked before the audit line is written, and the vendor's answers that follow have a line of their own."
+		},
+		{
+			"in": ["LayoutsService.save"],
+			"reason": "What is to follow is kept before the pull request is opened at GitHub, and dropped when GitHub refuses. Once GitHub has it, an older one no longer waits; after a stop before that, each waits for the deploy of its own layout and lapses after 30 days without one. The audit line follows the Cloud Firewall's answer, which it names, and the pull request at GitHub says the rest."
+		},
+		{
+			"in": ["LayoutsService.schedule"],
+			"reason": "The move and its audit line are saved in one step. Its timer is set after it, and set again from the saved move at every start."
+		},
+		{
+			"in": ["MoveWatch.tick", "MoveWatch.look"],
+			"reason": "Each environment and each move is looked at by itself, and its news is kept under its own id. The next look does what a stop left."
+		},
+		{
+			"in": ["MoveWatch.watch"],
+			"reason": "A reading, its audit line and its news are saved in one step. The news is pushed after it, and the next look pushes what a stop left."
+		},
+		{
+			"in": ["MoveWatch.late", "MoveWatch.putBack"],
+			"reason": "Called only from inside the step in which `MoveWatch.watch` saves the reading: the check can't follow a function kept in a variable."
+		},
+		{
+			"in": [
+				"DropletJobs.startCreate",
+				"DropletJobs.startTools",
+				"DropletJobs.startLayout",
+				"DropletJobs.startDestroy",
+				"DropletJobs.startFix"
+			],
+			"reason": "That it was started is in the audit log before the first vendor is asked. What the job does and how it ended has lines of its own."
+		},
+		{
+			"in": [
+				"DropletJobs.runCreate",
+				"DropletJobs.runLayout",
+				"DropletJobs.runDestroy",
+				"DropletJobs.agentAccess",
+				"DropletJobs.dropAgentTokens"
+			],
+			"reason": "Each step asks a vendor and has its audit line at once. After a stop the audit log says that the job was started and what was done, and the vendors' own lists say the rest."
+		}
+	],
+	"each": [
+		{
+			"in": ["PushService.send"],
+			"reason": "One message to each device. What is saved of it is only that a device's push address has ended, and the next push finds that again."
+		},
+		{
+			"in": ["PushEvents.deploys", "PushEvents.certificates", "PushEvents.backups", "PushEvents.boots"],
+			"reason": "Each event is kept under its own id, so a second look adds none. The next look keeps those a stop left out."
+		},
+		{
+			"in": ["LayoutSettle.tick", "LayoutsService.onModuleInit"],
+			"reason": "Each saved layout and each waiting move stands by itself, and what it became is saved with its audit line in one step. The next look does the rest."
+		}
+	]
+}

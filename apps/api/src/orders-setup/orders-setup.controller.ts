@@ -3,6 +3,7 @@ import {
 	Body,
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
 	Header,
 	HttpCode,
@@ -17,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	BusinessCreate,
 	BusinessListQuery,
 	BusinessStandingWrite,
 	BusinessWrite,
@@ -34,10 +36,12 @@ import {
 	PriceZoneStatusWrite,
 	PriceZoneWrite,
 	SeriesFormatPreview,
+	type SavedAddressRow,
 	SetOffSettingWrite,
 	ZoneTryRequest,
 } from '@saha-textile/contracts';
 
+import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
@@ -57,6 +61,17 @@ import { NotPlaceBound } from '../locations/place.decorator';
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 const has = (principal: AuthenticatedPrincipal | undefined, code: string) =>
 	principal?.permissions?.includes(code) ?? false;
+const needs = (principal: AuthenticatedPrincipal | undefined, code: string): void => {
+	if (!has(principal, code)) throw new ForbiddenException('Insufficient permissions');
+};
+/** What a business's form saves with it needs the permission it needs on a route of its own. */
+function refuseParts(
+	{ standing, setOff }: Pick<BusinessWrite, 'standing' | 'setOff'>,
+	principal: AuthenticatedPrincipal | undefined,
+): void {
+	if (standing) needs(principal, 'business.hold');
+	if (setOff) needs(principal, 'business.settle');
+}
 
 /** Admin › Coupons (brief cp01–cp05; owner 2026-11-20: ticks, bulk Delete / Turn on / Turn off, row switch). */
 @ApiTags(API_TAGS.promotions)
@@ -336,6 +351,7 @@ export class AdminOrderSettingsController {
 export class AdminBusinessesController {
 	constructor(
 		private readonly businesses: BusinessesService,
+		private readonly addressBook: AddressBookService,
 		// `X | null` compiles to Object, so the class is named for Nest.
 		@Optional() @Inject(BusinessDocuments) private readonly documents: BusinessDocuments | null = null,
 	) {}
@@ -374,34 +390,44 @@ export class AdminBusinessesController {
 	@RequirePermissions('business.create')
 	@ApiOperation({
 		operationId: 'createBusiness',
-		summary: 'Add a business (zone and credit need their own permissions)',
+		summary:
+			'Add a business with the addresses typed (zone, credit, standing and set-off need their own permissions)',
 	})
-	create(
-		@Body(new ZodValidationPipe(BusinessWrite)) body: BusinessWrite,
+	async create(
+		@Body(new ZodValidationPipe(BusinessCreate)) { addresses = [], ...body }: BusinessCreate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
+		refuseParts(body, principal);
+		// As one added to a saved business.
+		if (addresses.length) needs(principal, 'business.edit');
 		return this.businesses.create(
 			body,
 			actor(principal),
 			has(principal, 'business.assign'),
 			has(principal, 'business.credit'),
+			{ principal, addresses: (await this.addressBook.checkedList(addresses)) as SavedAddressRow[] },
 		);
 	}
 
 	@Put(':id')
 	@RequirePermissions('business.edit')
-	@ApiOperation({ operationId: 'updateBusiness', summary: 'Save a business (names the revision it was edited from)' })
+	@ApiOperation({
+		operationId: 'updateBusiness',
+		summary: 'Save a business, its standing and its set-off setting (names the revision it was edited from)',
+	})
 	update(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(BusinessWrite)) body: BusinessWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
+		refuseParts(body, principal);
 		return this.businesses.update(
 			id,
 			body,
 			actor(principal),
 			has(principal, 'business.assign'),
 			has(principal, 'business.credit'),
+			{ principal },
 		);
 	}
 

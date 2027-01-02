@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -70,7 +70,7 @@ Staff manage search words under Products › Search words. A search word has a n
 
 ## Storefront settings (admin)
 
-Store front › Storefront settings holds small shop-wide settings, one group per side tab; see [Theme options and Storefront settings](../admin/theme-options-and-storefront-settings.md#storefront-settings). The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving puts every product on the shop on the search change queue, and the worker re-writes them in place.
+Store front › Storefront settings holds small shop-wide settings, one group per side tab; see [Theme options and Storefront settings](../admin/theme-options-and-storefront-settings.md#storefront-settings). The Search group sets the categories that show first when the words fit two products equally well (`storefront.search` site setting). With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first. Saving another choice puts every product on the shop on the search change queue, in the same step, and the worker re-writes them in place.
 
 ## What search records
 

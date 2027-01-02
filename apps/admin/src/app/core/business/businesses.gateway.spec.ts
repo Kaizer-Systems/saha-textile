@@ -26,7 +26,7 @@ describe('businesses gateway (bz01–bz06, so01–so04)', () => {
 		const cases: [Observable<unknown>, string, string][] = [
 			[gateway.list({ q: 'roy' }), 'GET', `${base}?q=roy`],
 			[gateway.get('b/1'), 'GET', `${base}/b%2F1`],
-			[gateway.save(null, body), 'POST', base],
+			[gateway.create(body), 'POST', base],
 			[gateway.save('b1', body), 'PUT', `${base}/b1`],
 			[gateway.setStanding('b1', body), 'POST', `${base}/b1/standing`],
 			[gateway.setZone('b1', body), 'POST', `${base}/b1/zone`],
@@ -36,7 +36,6 @@ describe('businesses gateway (bz01–bz06, so01–so04)', () => {
 			[gateway.removeAddress('b1', 'a1', 4), 'DELETE', `${base}/b1/addresses/a1?revision=4`],
 			[gateway.openOrders('b1'), 'GET', `${base}/b1/open-orders`],
 			[gateway.recordReceipt('b1', body), 'POST', `${base}/b1/receipts`],
-			[gateway.setSetOff('b1', body), 'POST', `${base}/b1/set-off-setting`],
 			[gateway.documentPdf('b1', 'd1'), 'GET', `${base}/b1/documents/d1/pdf`],
 			[gateway.receiptBounced('b1', 'r1', body), 'POST', `${base}/b1/receipts/r1/bounced`],
 			[gateway.receiptEnteredWrongly('b1', 'r1', 'Twice'), 'POST', `${base}/b1/receipts/r1/entered-wrongly`],

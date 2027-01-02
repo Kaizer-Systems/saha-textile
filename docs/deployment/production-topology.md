@@ -3,7 +3,7 @@ title: Hosting topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - docker/production/compose.yaml
     - scripts/deploy/layout/scaling.mjs

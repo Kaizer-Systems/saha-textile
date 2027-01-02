@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
-import { LayoutsService } from './layouts.service.js';
+import { type FollowedUp, LayoutsService } from './layouts.service.js';
 import { PushEvents } from '../push/push-events.js';
 
 /** How often saved layouts are looked at for their finished deploy. */
@@ -36,25 +36,26 @@ export class LayoutSettle implements OnModuleInit, OnModuleDestroy {
 		if (this.running) return;
 		this.running = true;
 		try {
-			for (const row of this.layouts.waitingFollowUps()) {
-				const out = await this.layouts.followUp(row).catch(() => null);
-				if (!out) continue;
-				this.events.note(
-					{
-						id: out.id,
-						kind: out.state === 'settled' ? 'layout-settled' : 'layout-failed',
-						where: out.label,
-						body: (out.state === 'settled'
-							? `The layout's deploy finished: ${out.words || 'nothing left to change'}.`
-							: `The layout's deploy finished, but ${out.words}`
-						).slice(0, 240),
-						url: out.url,
-					},
-					now,
-				);
-			}
+			for (const row of this.layouts.waitingFollowUps())
+				await this.layouts.followUp(row, (out) => this.tell(out, now)).catch(() => null);
 		} finally {
 			this.running = false;
 		}
+	}
+
+	private tell(out: FollowedUp, now: number): void {
+		this.events.note(
+			{
+				id: out.id,
+				kind: out.state === 'settled' ? 'layout-settled' : 'layout-failed',
+				where: out.label,
+				body: (out.state === 'settled'
+					? `The layout's deploy finished: ${out.words || 'nothing left to change'}.`
+					: `The layout's deploy finished, but ${out.words}`
+				).slice(0, 240),
+				url: out.url,
+			},
+			now,
+		);
 	}
 }

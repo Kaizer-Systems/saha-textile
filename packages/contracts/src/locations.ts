@@ -142,6 +142,15 @@ export const Location = z.object({
 });
 export type Location = z.infer<typeof Location>;
 
+/** B7: the location form's "Bank accounts" section: the accounts used at this location. */
+export const LocationBanksWrite = z.object({
+	/** The accounts the person ticked at this location. */
+	ticked: z.array(Id).max(200),
+	/** The accounts they took the tick off. One in neither list stays as it is, whoever changed it meanwhile. */
+	unticked: z.array(Id).max(200),
+});
+export type LocationBanksWrite = z.infer<typeof LocationBanksWrite>;
+
 export const LocationWrite = Location.omit({
 	id: true,
 	createdAt: true,
@@ -152,6 +161,8 @@ export const LocationWrite = Location.omit({
 	expectedUpdatedAt: IsoDateTime.nullable().default(null),
 	/** What kind of change a new name or address is; asked when papers carry the old one. */
 	change: DetailChange.nullable().optional(),
+	/** The bank accounts turned on the form: saved with the location in one step, or not at all. */
+	banks: LocationBanksWrite.optional(),
 });
 export type LocationWrite = z.infer<typeof LocationWrite>;
 

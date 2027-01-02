@@ -4,6 +4,7 @@ import { BOOKS_IMPORT_KEY, PAYOUT_HOLD_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { IS_TEXT } from './models/is-text';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
+import { IMPORT_UNDER_WAY_KEY } from './models/file-import.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import {
@@ -80,6 +81,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one done save per person, route and once-only key: a form saved twice, or again after a lost answer, adds one record (31 Dec 2026)',
 		collection: COLLECTION_NAMES.OnceKey,
 		key: ONCE_KEY_KEY.key,
+	},
+	{
+		rule: 'one file of a kind under way for a place: another one waits until the first has ended (1 Jan 2027)',
+		collection: COLLECTION_NAMES.FileImport,
+		key: IMPORT_UNDER_WAY_KEY.key,
+		partialFilterExpression: IMPORT_UNDER_WAY_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one live sold gift card per order line (MC-11, N-07)',

@@ -66,7 +66,6 @@ const mustShow = (endpoint: string): boolean => new URL(endpoint).hostname.endsW
 @Injectable()
 export class PushService implements OnModuleInit, OnModuleDestroy {
 	private timer: ReturnType<typeof setInterval> | null = null;
-	private ready: DatabaseSync | null = null;
 	private running = false;
 	/** Signs the notification buttons' tokens; a restart of the console makes earlier buttons open the app instead. */
 	private readonly secret = randomBytes(32);
@@ -103,12 +102,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private db(): DatabaseSync {
-		const db = this.store.db();
-		if (this.ready !== db) {
-			db.exec(TABLE);
-			this.ready = db;
-		}
-		return db;
+		return this.store.tables('push-sent', (db) => db.exec(TABLE));
 	}
 
 	/** Where a tap opens: the alert's own page on the console's first repository. */
@@ -229,10 +223,11 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 				clearMessage(a, { url, badge: await at.badge() }, mustShow(endpoint)),
 				'normal',
 			);
-			if (result === 'sent') {
-				this.markCleared(tag, d.id);
-				this.deliveries.cleared(a.id, d, new Date(at.now).toISOString());
-			}
+			if (result === 'sent')
+				this.store.step(() => {
+					this.markCleared(tag, d.id);
+					this.deliveries.cleared(a.id, d, new Date(at.now).toISOString());
+				});
 			return result;
 		}
 		const level = levelOf(a);
@@ -264,10 +259,11 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			showNames: at.showNames,
 		});
 		const result = await this.push(keys, d, message, level === 'critical' ? 'high' : 'normal');
-		if (result === 'sent') {
-			this.markSent(tag, d.id, version, at.now);
-			this.deliveries.sent(a.id, d, new Date(at.now).toISOString());
-		}
+		if (result === 'sent')
+			this.store.step(() => {
+				this.markSent(tag, d.id, version, at.now);
+				this.deliveries.sent(a.id, d, new Date(at.now).toISOString());
+			});
 		return result;
 	}
 
@@ -429,31 +425,29 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			throw new ForbiddenException('This button has expired. Open the console.');
 		const d = this.devices.get(device as string);
 		if (!d) throw new ForbiddenException('This device was removed from the console.');
-		// A push that is not an alert ("server not answering"): its own keeper acts on it (P14).
-		if ((alert as string).startsWith('e')) {
-			this.eventAct?.(Buffer.from((alert as string).slice(1), 'base64url').toString(), action, d, now);
-			this.devices.touch(
-				d.id,
-				`${action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h'} a push`,
-				new Date(now).toISOString(),
-			);
-			return null;
-		}
-		const id = Number(alert);
-		const done =
-			action === 'acknowledge'
-				? this.alerts.acknowledge(id, now, { device: d, method: 'notification' })
-				: this.alerts.snooze(id, 60, now);
 		const words = action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h';
-		// Recorded only when this press changed the alert (pressed again, or the alert has ended: nothing to record).
-		const at = action === 'acknowledge' ? done.acknowledgedAt : done.snoozedUntil;
-		if (at === new Date(action === 'acknowledge' ? now : now + 3_600_000).toISOString())
-			this.store.audit(
-				null,
-				`alert-${action === 'acknowledge' ? 'acknowledged' : 'snoozed'}`,
-				`${id} · ${done.title} · ${words} from a notification on ${d.name}`,
-			);
-		this.devices.touch(d.id, `${words} A-${id}`, new Date(now).toISOString());
-		return done;
+		return this.store.step((): Alert | null => {
+			// A push that is not an alert ("server not answering"): its own keeper acts on it (P14).
+			if ((alert as string).startsWith('e')) {
+				this.eventAct?.(Buffer.from((alert as string).slice(1), 'base64url').toString(), action, d, now);
+				this.devices.touch(d.id, `${words} a push`, new Date(now).toISOString());
+				return null;
+			}
+			const id = Number(alert);
+			const done =
+				action === 'acknowledge'
+					? this.alerts.acknowledge(id, now, { device: d, method: 'notification' })
+					: this.alerts.snooze(id, 60, now);
+			// Recorded only when this press changed the alert (pressed again, or the alert has ended: nothing to record).
+			const at = action === 'acknowledge' ? done.acknowledgedAt : done.snoozedUntil;
+			if (at === new Date(action === 'acknowledge' ? now : now + 3_600_000).toISOString())
+				this.store.audit(
+					null,
+					`alert-${action === 'acknowledge' ? 'acknowledged' : 'snoozed'}`,
+					`${id} · ${done.title} · ${words} from a notification on ${d.name}`,
+				);
+			this.devices.touch(d.id, `${words} A-${id}`, new Date(now).toISOString());
+			return done;
+		});
 	}
 }

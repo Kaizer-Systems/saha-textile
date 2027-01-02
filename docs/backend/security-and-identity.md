@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -234,6 +234,20 @@ The finalise request carries no email, phone or provider id. The server uses the
 
 One browser has one sign-up open, however many tabs it has. `signup/start` goes on with the open record (`PendingSignupRepository.open`): only an email or phone that differs is written, and only that one is verified again, while the same one keeps its proof, its counted sends and its wait. A field that is proved is sent no further code. A Google or Facebook round trip begins a record of its own, and so does a form that names another email than the provider gave.
 
+### One phone, one number
+
+An account's phone is the number read from what somebody typed beside the country they picked, never the text itself. `PhoneReadingPort.numberOf` (`packages/core-domain/src/ports/countries-not-offered.port.ts`) is the one place that reads it, with each country's own rules from libphonenumber: `+44 07700 900123` is `+447700900123`, while a 0 that belongs to the number stays (`+225 07 12 34 56 78`). A number read again stays the same.
+
+| Who asks                                                      | What they do with the number                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign-up, a changed phone, staff adding or changing a customer | Save it. A text that can't be read as a number is refused at its box with `phone_number_is_invalid` (`apps/api/src/auth/account-phone.ts`) |
+| Sign-in by password or code, forgotten password               | Look for the account by it and, in the same query, by the text as typed                                                                    |
+| Every limit and every code (`AuthService.countedName`)        | Count and keep them under it, so a second spelling gives no more tries, codes or links                                                     |
+
+The counter reads a bill's phone in the same way, but links the bill only to the account whose phone is exactly the one sent ([The buyer's phone](../accounts/counter.md#the-buyers-phone)).
+
+An account saved before numbers were read may hold the text (`+4407700900123`). It is found when its number is typed the same way, and is left as it is; the account that holds the number itself is opened first. The unique index compares texts, so it can't tell that two spellings are one phone: new saves keep them apart by saving the number alone.
+
 ### Provider tokens
 
 An identity is the provider plus its stable subject, never the email. Each round trip uses single-use state, stored as a hash.
@@ -274,17 +288,19 @@ Operators delete and restore customers from the CRM (`CustomerLifecycleService`,
 | `GET /admin/customers/deleted`              | `customer.restore` | Lists deleted customers; the live list refuses `status=deleted` |
 | `POST /admin/customers/:customerId/restore` | `customer.restore` | Restores the customer to the status they had before the delete  |
 
-A soft delete commits three writes in one transaction:
+A delete is refused with `customer_wallet_has_money` while the customer's wallet holds money, and with `customer_orders_open` and the order numbers while an order of theirs isn't finished or has money held or still to go back. A business account's orders don't count: they are not the person's.
+
+A soft delete is one transaction. It makes three changes:
 
 1. The row is set to `deleted`. Its previous status goes into `statusBeforeDelete`, the time into `deletedAt`, and `tokenVersion` increases, so every access token already issued fails on its next request.
 2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so removing the row lets the same provider account sign up again. Password identities are not affected.
 3. A `customer.delete` audit record is written with a `status` diff, an `identities` diff, and `metadata.releasedIdentities` listing each removed link's provider, subject and link time. The provider email is not copied into the record.
 
-After the commit, the service revokes what could still reach the account. Each step is idempotent, and the status and token version already block the account if one fails:
+It closes the customer's marketing consent, and in the same transaction it ends what could still reach the account:
 
 - All sessions, with reason `admin_action`.
 - Unused activation, password-reset and email-verification links.
-- Open one-time codes for the customer's id, email and phone, plus the new value of a contact change in flight. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
+- Open one-time codes sent for the customer's id, whichever address they went to, the new address of a contact change in flight included. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
 - The pending contact change itself.
 
 A restore puts back the status recorded at delete time. A deleted customer with no recorded status comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
@@ -412,7 +428,7 @@ Every identifier-scoped count is one atomic step in that store (`AuthRateLimitRe
 | Action                                                       | Counted against                                | When                                                                                                                                                      |
 | ------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `storefront_login`                                           | The account, whichever of its names was typed  | Reserved before the password is checked; a spent budget answers as a wrong password, after the same hash; a right password clears the account's budget    |
-| `otp_verify`                                                 | The email or number typed                      | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
+| `otp_verify`                                                 | The email, or the number read from the text    | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
 | `share_password`                                             | The share link                                 | Reserved before the password is checked; a right password gives back the one it took (`giveBack`), never the whole budget, because the password is shared |
 | `admin_login`                                                | The operator account, whichever name was typed | Reserved before the password is checked; a right password clears the budget                                                                               |
 | `admin_known_device`, `admin_known_device_pin`               | The operator account and this browser          | Reserved before the password or PIN is checked, in a browser that has signed in as the person; a right one clears it                                      |

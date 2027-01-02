@@ -44,6 +44,7 @@ interface Books {
 	employees?: Rows;
 	settlements?: Rows;
 	paperBooks?: Rows;
+	fileImports?: Rows;
 	locations?: { id: string; active: boolean }[];
 }
 
@@ -80,6 +81,7 @@ const resolvers = (books: Books = {}) => {
 		get(books.settlements),
 		{ list: vi.fn(async () => books.locations ?? []) } as never,
 		get(books.paperBooks),
+		{ find: read(books.fileImports) } as never,
 	);
 };
 const placesOf = (books: Books, kind: PlaceKind, id = 'one', params: Record<string, unknown> = {}) =>
@@ -113,6 +115,17 @@ describe('a record at one location', () => {
 	it.each(kinds)('%s: its own location, and none yet for one not placed', async (kind, books) => {
 		expect(await placesOf(books, kind)).toEqual([MAD]);
 		expect(await placesOf(books, kind, 'unplaced')).toEqual([null]);
+	});
+});
+
+describe('a file that is brought in', () => {
+	it('belongs where the record it is for does, and nowhere when that one is gone', async () => {
+		const expenseBills = { bill: { locationId: MAD } };
+		const fileImports = { one: { kind: 'parcels', placeId: 'bill' }, lost: { kind: 'parcels', placeId: 'gone' } };
+		const books = { expenseBills, fileImports };
+		expect(await placesOf(books, 'fileImport')).toEqual([MAD]);
+		expect(await placesOf(books, 'fileImport', 'lost')).toBeUndefined();
+		expect(await placesOf(books, 'fileImport', 'none')).toBeUndefined();
 	});
 });
 

@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -65,6 +65,7 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 | `media/email/{assetId}/{slug}-{width}w-{hash8}.jpg`                   | The picture order emails show, in the email pictures' own folder      | Public                                |
 | `youtube/{videoId}-{hash8}.webp`                                      | The shop's own copy of a YouTube video's picture                      | Public                                |
 | `zips/{zipId}.zip`                                                    | A folder download, kept 24 hours                                      | Private: a five-minute signed address |
+| `imports/{importId}/{id}`                                             | A [file brought in](./file-imports.md), kept until the import is over | Private                               |
 
 - **Addresses never change.** `{hash8}` is the first eight characters of the file's SHA-256, so a different picture always has a different key. Every made file is written once with `Cache-Control: public, max-age=31536000, immutable`.
 - **`{slug}`** is the photo's web file name: lower-case ASCII words joined by hyphens, at most 80 characters, made from the uploaded file name (`mediaSlug`). A review photo's slug names the product and nothing about the customer.
@@ -315,6 +316,7 @@ Where stored files are named, and who asks before they are deleted:
 | `giftCardDesigns`, and sold cards through their design's version                               | `gift-cards/designs/…`, `gift-cards/uploads/…` | An upload once its design is saved, or a day later by `upload-sweep` when no save took it and no design names it; the files made for a design's save that failed |
 | `documentSignatures`, by the record's id                                                       | `document-signatures/…`                        | Nobody                                                                                                                                                           |
 | `mediaZips`                                                                                    | `zips/…`                                       | `zip-sweep`, by the record                                                                                                                                       |
+| `fileImports`: the file being brought in                                                       | `imports/<import>/…`                           | The worker's round of files brought in, once the import counts or is given up                                                                                    |
 
 Products, categories, pages, blog posts, legal pages, reviews, orders and the other records of `MEDIA_OWNER_REGISTRY` name a photo by its id and read its address from the photo each time, so they follow a Replace by themselves, and a photo one of them names is never deleted.
 

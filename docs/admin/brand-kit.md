@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Brand Kit screen, what each field stores, how the admin's own logos and theme colour work, and how the values reach the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/setting/brand-kit
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders
@@ -84,7 +84,7 @@ Charts read the colour at run time through `themeColor()`.
 
 ## Saving
 
-Save sends the whole value, so it stays off until the kit is read; when the reading failed, reload the page. A logo whose picture can't be read keeps a placeholder tile, and its picture, until someone takes it off. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`; the notice asks to choose the picture again), drops stored versions of pictures the kit does not point at, then stores the value. Each API copy keeps the shop's view of the kit in memory: the save bumps the change record `brand`, and every copy builds its view again on its next read. A changed computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
+Save sends the whole value, so it stays off until the kit is read; when the reading failed, reload the page. A logo whose picture can't be read keeps a placeholder tile, and its picture, until someone takes it off. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`; the notice asks to choose the picture again), drops stored versions of pictures the kit does not point at, then stores the value together with its audit line (`settings.brand.update`). Each API copy keeps the shop's view of the kit in memory: the save bumps the change record `brand`, and every copy builds its view again on its next read. A changed computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
 
 A save goes through only from the kit the page was filled from: it names that kit's `updatedAt` (`expectedUpdatedAt`, null before the first save), and an older one is refused with "Someone else saved this first. Reload to see their changes."; what was typed stays. A save under Storefront settings that changes the X account changes the kit, so it counts as a newer one. The answer carries the new `updatedAt`, which the page's next save names.
 

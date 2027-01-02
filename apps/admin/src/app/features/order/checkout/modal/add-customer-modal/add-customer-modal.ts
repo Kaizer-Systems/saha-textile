@@ -21,6 +21,8 @@ import { injectCountryList } from '@core/geo/geo.gateway';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 function atLeastOneChannel(group: AbstractControl): ValidationErrors | null {
 	const email = group.get('channelEmail')?.value;
@@ -95,7 +97,7 @@ export class AddCustomerModal {
 				name: new FormControl('', [Validators.required]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				country_code: new FormControl('91', [Validators.required]),
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				status: new FormControl('pending', [Validators.required]),
 				channelEmail: new FormControl(true),
 				channelSms: new FormControl(false),
@@ -133,12 +135,6 @@ export class AddCustomerModal {
 		}
 	}
 
-	private composePhone(countryCode: string, phone: string): string | undefined {
-		const digits = phone.trim();
-		if (!digits) return undefined;
-		return `+${countryCode}${digits}`;
-	}
-
 	private selectedChannels(): NotificationChannel[] {
 		const channels: NotificationChannel[] = [];
 		if (this.form.get('channelEmail')?.value) channels.push('email');
@@ -151,7 +147,7 @@ export class AddCustomerModal {
 		this.form.markAllAsTouched();
 		if (!this.form.valid) return;
 
-		const phone = this.composePhone(
+		const phone = typedPhone(
 			String(this.form.get('country_code')?.value ?? '91'),
 			String(this.form.get('phone')?.value ?? ''),
 		);

@@ -51,5 +51,20 @@ export interface PhoneCodePort {
 	countriesUsing(callingCode: string): readonly string[];
 }
 
-/** Whose a mobile number is, and who else uses its calling code. */
-export type PhoneNumbersPort = PhoneCountryPort & PhoneCodePort;
+/** Reads a phone number as a person writes it. */
+export interface PhoneReadingPort {
+	/**
+	 * The number somebody typed beside the country they picked (`+44 07700 900123`), as we store it and look for it
+	 * (`+447700900123`); null when it can't be read as a phone number. Each country's own rules say whether a 0 in front
+	 * belongs to the number (Italy's landlines, Ivory Coast) or is only dialled at home (the UK), so there is no list of
+	 * them here. A number with no country's code is an Indian one where the forms take it for one (`98300 12345`). Read
+	 * again, a number that was read stays the same.
+	 *
+	 * The one place that turns what was typed into the number of an account: whatever saves, counts or looks for one
+	 * asks here.
+	 */
+	numberOf(typed: string): string | null;
+}
+
+/** Whose a mobile number is, who else uses its calling code, and the number somebody typed. */
+export type PhoneNumbersPort = PhoneCountryPort & PhoneCodePort & PhoneReadingPort;

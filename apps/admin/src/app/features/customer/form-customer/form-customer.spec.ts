@@ -384,6 +384,26 @@ describe('FormCustomer.submit', () => {
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
 	});
 
+	it('sends the phone as it was typed or pasted, with its code, and a saved one as the account holds it', async () => {
+		const { page, gateway } = setup('edit', 'c1');
+		// Saved as it was typed, with the 0 dialled at home: a changed name sends the same number back.
+		customer.set(saved({ phone: '+6507700900123' }));
+		TestBed.tick();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+6507700900123' }]);
+		page.form.patchValue({ country_code: '91', phone: '+44 7700 900123' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+447700900123' }]);
+		gateway.update.mockClear();
+		page.form.patchValue({ phone: 'call me' });
+		page.submit();
+		expect(page.form.controls['phone']?.errors).toMatchObject({ pattern: {} });
+		expect(gateway.update).not.toHaveBeenCalled();
+	});
+
 	it('updates an existing customer, and needs an id', async () => {
 		const { page, gateway } = setup('edit', 'c1');
 		customer.set(saved());

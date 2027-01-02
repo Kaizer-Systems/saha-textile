@@ -3,7 +3,7 @@ title: The console on its own server
 description: Running the Release Console on the tools server behind Cloudflare Access; its settings, what stays on the Mac, the two-step confirmation of cloud changes, moving the console between the server and the Mac, Deploy tools, the tools server's agent and the daily volume snapshot.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console server mode tools server cloudflare access CONSOLE_MODE on the mac only cloud change confirm token 5 seconds console:move console:tunnel deploy tools volume snapshot fleet reader service token
 source_of_truth:
     - apps/release-console-api/src/server-mode
@@ -222,7 +222,7 @@ Console settings opens with **Where the console runs**: where this console runs 
 1. On the console that holds the data, press **Move to its server…** (on the server, **Move to the Mac…**) and pass the PIN. It hands the data over, and the agents keep their frames. The copy is saved on the device you use (`copy-….db.gz`, read in parts of 24 MiB).
 2. On the other console, press **Bring a copy in…** and choose that file. It is sent in parts; nothing changes until it is brought in.
 3. Read what the console says about the copy: who made it and when, its rows, agents, alerts and activity lines, whether it is of the same version, and each agent this console holds newer figures for.
-4. Pass the PIN (and tick _Replace them anyway_ when it holds newer figures). The console saves its own data first, then brings the copy in.
+4. Pass the PIN (and tick _Replace them anyway_ when it holds newer figures). The console saves its own data first, then brings the copy in: its rows, the record of the move and the activity line in one step. When a copy cannot be brought in, nothing changes, and **Undo the last copy…** still means the copy before it.
 
 **Undo the last copy…** puts the saved data back. A console that handed over shows an amber banner with **Take it back · PIN**, and **Save the copy again** while its copy is still there. Sending the copy straight from one console to the other is not offered.
 

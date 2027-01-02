@@ -618,7 +618,7 @@ describe('the agents’ routes', () => {
 			onFrame: vi.fn(() => () => undefined),
 		};
 		const lock = { confirm: vi.fn() };
-		const store = { audit: vi.fn() };
+		const store = { audit: vi.fn(), step: (work: () => unknown) => work() };
 		const runner = { call: vi.fn(async () => ({ publicKey: 'made-on-the-mac', folder: '/servers/app-1' })) };
 		const repo = {
 			name: 'shop',

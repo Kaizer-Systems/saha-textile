@@ -124,7 +124,7 @@ describe('projects: keys', () => {
 		const signedOut = await projects.checkKeyNow('acme', 'gh-cli');
 		expect(signedOut.note).toBe('The GitHub CLI is not signed in where the console runs.');
 		await expect(projects.checkKeyNow('acme', 'nope')).rejects.toThrow('No key nope.');
-		await expect(projects.removeKey('acme', 'nope')).rejects.toThrow('No key nope.');
+		expect(() => projects.removeKey('acme', 'nope')).toThrow('No key nope.');
 	});
 
 	it('unlinks a key from every slot that holds it, in this project only', async () => {
@@ -143,7 +143,7 @@ describe('projects: keys', () => {
 		projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'cloud', slotId: 'do', keyIds: ['k1'] });
 		// A key checked again knows which repositories read with it.
 		expect((await projects.checkKeyNow('acme', 'k1')).id).toBe('k1');
-		await projects.removeKey('acme', 'k1');
+		projects.removeKey('acme', 'k1');
 		const shop = projects.repository('acme', 'shop').repo;
 		expect([shop.sourceCode.keyId, shop.edge[0]?.keyIds, shop.secrets[0]?.keyIds, shop.cloud[0]?.keyIds]).toEqual([
 			null,
@@ -155,7 +155,7 @@ describe('projects: keys', () => {
 });
 
 describe('projects: slots, tags, rotations and the SSH list', () => {
-	it('sets each kind of slot’s keys, refuses unknown keys and slots, and words an empty list', async () => {
+	it('gives each kind of slot its keys, and refuses unknown keys and slots', async () => {
 		await projects.linkKey('acme', {
 			id: 'k2',
 			kind: 'do-read',
@@ -170,11 +170,13 @@ describe('projects: slots, tags, rotations and the SSH list', () => {
 		).toThrow('No key ghost in Acme.');
 		for (const slot of ['cloud', 'edge', 'secrets'] as const)
 			expect(() =>
-				projects.setSlotKeys('acme', { repositoryId: 'shop', slot, slotId: 'missing', keyIds: [] }),
+				projects.setSlotKeys('acme', { repositoryId: 'shop', slot, slotId: 'missing', keyIds: ['k2'] }),
 			).toThrow('No such');
 		const repos = (p: ReturnType<ProjectsService['project']>) => p.repositories.map((r) => r.id);
 		expect(
-			repos(projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'source-code', slotId: '', keyIds: [] })),
+			repos(
+				projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'source-code', slotId: '', keyIds: ['k2'] }),
+			),
 		).toEqual(['shop', 'blog']);
 		const withTwo = repo('two', {
 			cloud: [

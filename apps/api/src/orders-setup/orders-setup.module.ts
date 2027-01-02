@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AddressesModule } from '../addresses/addresses.module';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { PickedCategories } from '../catalog/picked-categories';
@@ -33,7 +34,16 @@ import { ZonesService } from './zones.service';
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
 	// DateRulesModule: the days of a coupon, of a zone's rules and of the agreement a business's set-offs stand on.
 	// DetailChangesModule: what a business's new name, GSTIN or address does to the papers that carry it.
-	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule, DetailChangesModule],
+	// AddressesModule: the delivery addresses typed with a new business, checked as a customer's are.
+	imports: [
+		AddressesModule,
+		AuthModule,
+		DocumentsModule,
+		AccountsTemplatesModule,
+		GstModule,
+		DateRulesModule,
+		DetailChangesModule,
+	],
 	controllers: [
 		AdminCouponsController,
 		AdminZonesController,

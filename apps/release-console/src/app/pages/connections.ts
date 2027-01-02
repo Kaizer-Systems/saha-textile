@@ -51,7 +51,7 @@ interface SlotChoice {
 	id: string;
 	label: string;
 	vendor: Vendor;
-	slot: SlotKeys;
+	slot: Omit<SlotKeys, 'keyIds'>;
 }
 
 /** A key's state as the brief's pill: colour and words. */
@@ -390,7 +390,7 @@ export class Connections {
 					id: `${r.id}:sc`,
 					label: `${r.name} · ${VENDOR_NAMES[r.sourceCode.vendor]}`,
 					vendor: r.sourceCode.vendor,
-					slot: { repositoryId: r.id, slot: 'source-code', slotId: '', keyIds: [] },
+					slot: { repositoryId: r.id, slot: 'source-code', slotId: '' },
 				});
 			if (info.slot === 'cloud')
 				for (const c of r.cloud.filter((c) => c.vendor === info.vendor))
@@ -398,7 +398,7 @@ export class Connections {
 						id: `${r.id}:c:${c.id}`,
 						label: `${r.name} · ${VENDOR_NAMES[c.vendor]}`,
 						vendor: c.vendor,
-						slot: { repositoryId: r.id, slot: 'cloud', slotId: c.id, keyIds: c.keyIds },
+						slot: { repositoryId: r.id, slot: 'cloud', slotId: c.id },
 					});
 			if (info.slot === 'edge')
 				for (const e of r.edge.filter((e) => e.vendor === info.vendor))
@@ -406,7 +406,7 @@ export class Connections {
 						id: `${r.id}:e:${e.id}`,
 						label: `${r.name} · ${VENDOR_NAMES[e.vendor]} (${e.zones.join(', ') || 'no domain'})`,
 						vendor: e.vendor,
-						slot: { repositoryId: r.id, slot: 'edge', slotId: e.id, keyIds: e.keyIds },
+						slot: { repositoryId: r.id, slot: 'edge', slotId: e.id },
 					});
 		}
 		return out;
@@ -722,11 +722,7 @@ export class Connections {
 				check,
 			);
 			for (const c of this.slotChoices().filter((c) => this.picked().has(c.id)))
-				await this.api.setSlotKeys(
-					p.id,
-					{ ...c.slot, keyIds: c.slot.slot === 'source-code' ? [id] : [...new Set([...c.slot.keyIds, id])] },
-					check,
-				);
+				await this.api.setSlotKeys(p.id, { ...c.slot, keyIds: [id] }, check);
 			this.formMessage.set(`${ref.label}: ${keyPill(ref).text}${ref.note ? ` · ${ref.note}` : ''}`);
 			await this.refresh();
 		} catch (err) {

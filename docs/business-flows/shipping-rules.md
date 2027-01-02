@@ -4,7 +4,7 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
@@ -99,7 +99,7 @@ The currency decides the gateway: rupees go to the one INR gateway the admin has
 | `shippingExceptions`      | Category and product exceptions, per zone                                                                                                        |
 | `shippingProviderConfigs` | One document: home country, how each zone is priced, how mixed rule sets combine, shop-wide default charges, and the path for orders sent abroad |
 
-Every save names the revision it started from, so a second admin's save over newer work is refused rather than overwriting it. Stored bodies are parsed with the contracts on every read. The release step `0008-shipping-premade-rule-sets` writes the seven pre-made rule sets once: Add up per unit, Highest charge only, First and further units, Free above an amount, Weight bands, Flat per order, and Courier quote. Zone settings are not seeded; until a shop sets them, checkout reports that shipping isn't set up. A new shop's path for orders sent abroad is India only.
+Every save names the revision it started from (an exception: when it was last saved), so a second admin's save over newer work is refused rather than overwriting it. Stored bodies are parsed with the contracts on every read. The release step `0008-shipping-premade-rule-sets` writes the seven pre-made rule sets once: Add up per unit, Highest charge only, First and further units, Free above an amount, Weight bands, Flat per order, and Courier quote. Zone settings are not seeded; until a shop sets them, checkout reports that shipping isn't set up. A new shop's path for orders sent abroad is India only.
 
 ## Admin API
 

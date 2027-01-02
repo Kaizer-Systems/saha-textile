@@ -14,6 +14,7 @@ import {
 } from '@saha-textile/release-console-contracts';
 
 import { keepPeople, ownPeople, withoutSecrets } from './move-people.js';
+import { oneStep } from '../store/one-step.js';
 
 /** This console's own move record, and the copy's note of where it came from: never carried from one to the other. */
 export const OWN_TABLES: readonly string[] = ['console_move', 'move_source'];
@@ -196,37 +197,41 @@ export function newerHere(here: Record<string, string | null>, copy: Record<stri
 	);
 }
 
+/** What a copy brought in: the rows of each table, and the id each of this console's people has now. */
+export interface BroughtIn {
+	tables: Record<string, number>;
+	people: Map<string, string>;
+}
+
 /**
  * Replaces every table this console shares with the copy at `path` by the copy's rows, in one transaction; `state`
- * goes through `writeState`, and people keep the PINs and passkeys they have here (move-people.ts). Answers the rows
+ * goes through `writeState`, and people keep the PINs and passkeys they have here (move-people.ts). `also` saves what
+ * goes with it in the same transaction: the move's record and its audit line. Both get what this answers: the rows
  * brought in, and the id each of this console's people has now.
  */
 export function replaceFrom(
 	db: DatabaseSync,
 	path: string,
 	writeState: (copyJson: string | null) => void,
-): { tables: Record<string, number>; people: Map<string, string> } {
+	also: (done: BroughtIn) => void = () => undefined,
+): BroughtIn {
 	db.exec(`ATTACH DATABASE ${quoted(path)} AS moved`);
 	try {
 		const theirs = new Set(tablesOf(db, 'moved'));
 		const shared = tablesOf(db).filter((t) => theirs.has(t) && t !== 'state');
 		const own = ownPeople(db);
-		db.exec('BEGIN');
-		try {
-			const counts: Record<string, number> = {};
+		return oneStep(db, () => {
+			const tables: Record<string, number> = {};
 			for (const t of shared) {
 				db.exec(`DELETE FROM main."${t}"`);
-				counts[t] = Number(db.prepare(`INSERT INTO main."${t}" SELECT * FROM moved."${t}"`).run().changes);
+				tables[t] = Number(db.prepare(`INSERT INTO main."${t}" SELECT * FROM moved."${t}"`).run().changes);
 			}
 			const state = db.prepare('SELECT json FROM moved.state WHERE id = 1').get() as { json: string } | undefined;
 			writeState(state?.json ?? null);
-			const people = keepPeople(db, own);
-			db.exec('COMMIT');
-			return { tables: counts, people };
-		} catch (err) {
-			db.exec('ROLLBACK');
-			throw err;
-		}
+			const done = { tables, people: keepPeople(db, own) };
+			also(done);
+			return done;
+		});
 	} finally {
 		db.exec('DETACH DATABASE moved');
 	}

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { Customer } from '@saha-textile/contracts';
 import { DuplicateIdentifierError, type PendingContactChange } from '@saha-textile/core-domain';
 
+import { phoneToSave } from '../src/auth/account-phone';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { contactNoticesInMemory, wholeRound } from './waiting-messages-copy';
 
@@ -110,6 +112,7 @@ function harness(
 
 	const auth = {
 		normalizeEmail: (value: string) => value.trim().toLowerCase(),
+		phoneToSave: (typed: string, path: string) => phoneToSave(new LibphonenumberPhoneCodes(), typed, path),
 		publicCustomer: async () => result.row,
 		assertStepUp: async (_id: string, proof: { password?: string; otpCode?: string }) => {
 			result.stepUpCalls += 1;
@@ -387,6 +390,17 @@ describe('the old value keeps working until the new one is proven', () => {
 
 		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP, noOtherDevices);
 		expect(h.row.phone).toBe('+919900000002');
+	});
+
+	it('takes a phone as the number read from it, and refuses one that can’t be read at its box', async () => {
+		const h = harness();
+		await startEmail(h, { field: 'phone', rawValue: '+44 07700 900123' });
+		expect(h.sent[0]).toMatchObject({ identifier: '+447700900123', channel: 'sms' });
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP, noOtherDevices);
+		expect(h.row.phone).toBe('+447700900123');
+		await expect(startEmail(harness(), { field: 'phone', rawValue: '+12' })).rejects.toMatchObject({
+			response: { issues: [{ code: 'phone_number_is_invalid', path: 'newPhone' }] },
+		});
 	});
 
 	it('ends the links and codes already sent for the account', async () => {

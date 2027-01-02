@@ -50,7 +50,7 @@ export interface PageLayoutRepository {
 		also?: ScheduleEntry[];
 		at: string;
 	}): Promise<void>;
-	/** The page's own settings (P3): search title, description, main heading and share picture. */
+	/** The page's own settings (P3): search title, description, main heading and share picture, and when they were saved. */
 	saveSettings(pageType: PageTypeKey, target: string, settings: PageSettings, at: string): Promise<void>;
 	/** Replaces a page's schedule (cancelling or moving a switch). */
 	setSchedule(pageType: PageTypeKey, target: string, schedule: ScheduleEntry[], at: string): Promise<void>;

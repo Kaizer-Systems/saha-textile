@@ -19,6 +19,7 @@ import type {
 	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	GiftCardOccasion,
+	GiftCardOccasionUpdate,
 	GiftCardOccasionWrite,
 	GiftCardSettings,
 	GiftCardSettingsWrite,
@@ -89,12 +90,13 @@ export class GiftCardsGateway {
 		return this.http.post<GiftCardOccasion>(this.designs('/occasions'), write);
 	}
 
-	saveOccasion(id: string, write: GiftCardOccasionWrite): Observable<GiftCardOccasion> {
+	saveOccasion(id: string, write: GiftCardOccasionUpdate): Observable<GiftCardOccasion> {
 		return this.http.put<GiftCardOccasion>(this.designs(`/occasions/${this.id(id)}`), write);
 	}
 
-	orderOccasions(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/occasions/order'), { ids });
+	/** `expectedIds`: the order they stood in before. */
+	orderOccasions(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/occasions/order'), { ids, expectedIds });
 	}
 
 	/** `file` names one of several added from their files. */
@@ -106,8 +108,8 @@ export class GiftCardsGateway {
 		return this.http.put<GiftCardDesign>(this.designs(`/designs/${this.id(id)}`), write);
 	}
 
-	orderDesigns(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/designs/order'), { ids });
+	orderDesigns(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/designs/order'), { ids, expectedIds });
 	}
 
 	/** Each file put in storage, and its key there. */

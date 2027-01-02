@@ -250,6 +250,20 @@ describe('Add a design', () => {
 		expect(popup.busy()).toBe(false);
 	});
 
+	it('sends a change again from the copy it saved, when only its picture failed', async () => {
+		const { popup, gateway, modal, file } = render();
+		popup.prepare(occasions, 'o1', design);
+		await popup.choose(file);
+		gateway.saveDesign.mockReturnValueOnce(of({ ...design, updatedAt: '2027-01-02T04:30:00.000Z' }));
+		gateway.artSave.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.save();
+		expect(popup.problem()).toBe('gd_save_failed');
+		await popup.save();
+		const again = expect.objectContaining({ expectedUpdatedAt: '2027-01-02T04:30:00.000Z' });
+		expect(gateway.saveDesign).toHaveBeenLastCalledWith('d1', again);
+		expect(modal.close).toHaveBeenCalledOnce();
+	});
+
 	it('keeps a design’s words side, right when it says so (gift card face brief)', async () => {
 		const { popup, gateway } = render();
 		popup.prepare(occasions, 'o1', { ...design, wordsSide: 'right' } as GiftCardDesign);

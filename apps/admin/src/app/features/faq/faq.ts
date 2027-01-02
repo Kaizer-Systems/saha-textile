@@ -93,11 +93,13 @@ export class Faq {
 		void this.router.navigateByUrl(`/faq/edit/${data.id}`);
 	}
 
-	/** The table hands back the switch's new value (1 on, 0 off) in `status`. */
+	/**
+	 * The table hands back the switch's new value (1 on, 0 off) in `status`. The whole entry goes with it, so one that
+	 * somebody else has saved since the list was read is refused, and the list reads what stands now.
+	 */
 	status(data: IFaq) {
-		this.faqService
-			.save({ ...data, status: Number(data.status) === 1 })
-			.subscribe(() => void this.faqsQuery.refetch());
+		const read = () => void this.faqsQuery.refetch();
+		this.faqService.save({ ...data, status: Number(data.status) === 1 }).subscribe({ next: read, error: read });
 	}
 
 	delete(data: IFaq) {

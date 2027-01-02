@@ -67,7 +67,7 @@ describe('why a mailbox step is refused', () => {
 	});
 
 	it('tells a change Gmail refused from Gmail being busy or not answering', async () => {
-		const books = new MailboxBookkeeping({ save: async (box: Mailbox) => box } as never);
+		const books = new MailboxBookkeeping({ change: async (box: Mailbox) => box } as never);
 		const refused = (error: unknown) =>
 			books
 				.guard(care, () => Promise.reject(error))

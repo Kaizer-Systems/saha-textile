@@ -60,6 +60,11 @@ vi.mock('../src/repositories/page-layout.repository', () => ({
 		goLive = async () => undefined;
 	},
 }));
+vi.mock('../src/transaction-manager', () => ({
+	MongoTransactionManager: class {
+		withTransaction = (work: () => unknown) => work();
+	},
+}));
 vi.mock('@saha-textile/core-domain', async (original) => ({
 	...(await original<object>()),
 	todaysHomePage: () => [

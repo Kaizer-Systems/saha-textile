@@ -58,9 +58,9 @@ describe.skipIf(!canRun())('a new customer saved with their addresses', { timeou
 		ask(copies[copy], person, { url: CUSTOMERS, body, headers });
 	const kept = (collection: string, filter: object) =>
 		getMongoose().connection.db?.collection(collection).countDocuments(filter);
-	/** How much there is of each thing such a save writes: the customer, the lines in the edit log, the links. */
+	/** How much there is of each thing such a save writes: the customer, the lines in the edit log, the links, their messages. */
 	const everything = () =>
-		Promise.all(['customers', 'auditLogs', 'passwordResetTokens'].map((name) => kept(name, {})));
+		Promise.all(['customers', 'auditLogs', 'passwordResetTokens', 'waitingMessages'].map((name) => kept(name, {})));
 	const lines = (customer: Customer) => kept('auditLogs', { action: 'customer.address.add', entityId: customer.id });
 	const pathsOf = ({ body }: Answer) =>
 		(body as { error: { issues: { path: string[]; code: string }[] } }).error.issues.map(({ path, code }) => [

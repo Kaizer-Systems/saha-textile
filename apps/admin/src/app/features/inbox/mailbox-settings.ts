@@ -1,16 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import {
-	Component,
-	DestroyRef,
-	computed,
-	effect,
-	inject,
-	input,
-	linkedSignal,
-	signal,
-	untracked,
-	viewChild,
-} from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -25,6 +14,7 @@ import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
+import { MadeFrom } from '@shared/util/made-from';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { EDITOR_TOOLBAR, frameDocument } from './inbox-drafts';
@@ -147,8 +137,10 @@ export class MailboxSettingsPanel {
 
 	// ── Vacation reply ────────────────────────────────────────────────────────────
 
-	/** The vacation reply being changed; it follows Gmail's whenever the settings are read again. */
-	readonly vacation = linkedSignal<MailboxVacation | null>(() => this.settings()?.vacation ?? null);
+	/** The vacation reply being changed. It follows Gmail's while nothing was changed here; what was typed stays. */
+	readonly vacation = signal<MailboxVacation | null>(null);
+	/** The reply as the form read it, which its save names. */
+	private readonly vacationFrom = new MadeFrom<MailboxVacation>();
 
 	editVacation<K extends keyof MailboxVacation>(field: K, value: MailboxVacation[K]) {
 		const vacation = this.vacation();
@@ -172,7 +164,8 @@ export class MailboxSettingsPanel {
 
 	async saveVacation() {
 		const vacation = this.vacation();
-		if (!vacation) return;
+		const asRead = this.vacationFrom.asRead;
+		if (!vacation || !asRead) return;
 		if (vacation.enabled && !vacation.message.trim()) {
 			this.problem.set(found('inbox_vacation_need_message'));
 			return;
@@ -182,7 +175,13 @@ export class MailboxSettingsPanel {
 			this.problem.set(found('inbox_vacation_end_before_start'));
 			return;
 		}
-		await this.run(() => firstValueFrom(this.gateway.saveVacation(this.mailboxId(), vacation)));
+		const id = this.mailboxId();
+		await this.run(async () => {
+			const kept = await firstValueFrom(this.gateway.saveVacation(id, { ...vacation, asRead }));
+			this.vacationFrom.saved({ id }, kept);
+			// Something typed since stays, and the next save names the reply as Gmail keeps it now.
+			if (this.vacation() === vacation) this.vacation.set(kept);
+		});
 	}
 
 	// ── Signature ─────────────────────────────────────────────────────────────────
@@ -190,6 +189,8 @@ export class MailboxSettingsPanel {
 	readonly editor = signal<Editor | null>(null);
 	readonly editorToolbar = EDITOR_TOOLBAR as Toolbar;
 	private readonly signatureHtml = signal('');
+	/** The signature as the editor read it, which its save names. */
+	private readonly signatureFrom = new MadeFrom<string>();
 	private editorWatch: Subscription | null = null;
 	/** A signature with pictures, shown as it is in the Inbox's sandboxed frame. */
 	readonly signaturePreview = computed<SafeHtml | null>(() => {
@@ -200,7 +201,15 @@ export class MailboxSettingsPanel {
 	});
 
 	async saveSignature() {
-		await this.run(() => firstValueFrom(this.gateway.saveSignature(this.mailboxId(), this.signatureHtml())));
+		const id = this.mailboxId();
+		const html = this.signatureHtml();
+		const asRead = this.signatureFrom.asRead;
+		if (asRead === null) return;
+		await this.run(async () => {
+			const kept = (await firstValueFrom(this.gateway.saveSignature(id, { html, asRead }))).html;
+			this.signatureFrom.saved({ id }, kept);
+			if (this.signatureHtml() === html) this.signatureHtml.set(kept);
+		});
 	}
 
 	fitFrame(event: Event) {
@@ -220,15 +229,33 @@ export class MailboxSettingsPanel {
 				this.filterEdit.set({ ...emptyFilterForm(), ...prefill });
 			});
 		});
-		// The signature editor holds what Gmail has whenever the settings are read.
+		// The vacation reply as Gmail has it, each time the settings are read.
+		effect(() => {
+			const read = this.settings()?.vacation ?? null;
+			const id = this.mailboxId();
+			untracked(() => {
+				const shown = this.vacation();
+				if (read && shown && !this.vacationFrom.fillsWith({ id }, read, shown)) return;
+				if (read) this.vacationFrom.saved({ id }, read);
+				this.vacation.set(read);
+			});
+		});
+		// The signature editor holds what Gmail has, each time the settings are read, until something is typed in it.
 		effect(() => {
 			const signature = this.settings()?.signature;
+			const id = this.mailboxId();
 			untracked(() => {
+				if (!signature?.editable) {
+					this.stopEditor();
+					return;
+				}
+				const html = signature.html;
+				if (this.editor() && !this.signatureFrom.fillsWith({ id }, html, this.signatureHtml())) return;
 				this.stopEditor();
-				if (!signature?.editable) return;
+				this.signatureFrom.saved({ id }, html);
 				const editor = new Editor();
-				editor.setContent(signature.html || '<p></p>');
-				this.signatureHtml.set(signature.html);
+				editor.setContent(html || '<p></p>');
+				this.signatureHtml.set(html);
 				this.editorWatch = editor.valueChanges.subscribe((doc) => this.signatureHtml.set(toHTML(doc)));
 				this.editor.set(editor);
 			});

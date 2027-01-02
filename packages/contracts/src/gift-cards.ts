@@ -139,6 +139,9 @@ export const GiftCardOccasionWrite = z.object({
 	live: z.boolean().default(false),
 });
 export type GiftCardOccasionWrite = z.infer<typeof GiftCardOccasionWrite>;
+/** `PUT /admin/gift-card-designs/occasions/:id`: the occasion, over the copy it was changed from. */
+export const GiftCardOccasionUpdate = GiftCardOccasionWrite.extend(filledFrom);
+export type GiftCardOccasionUpdate = z.infer<typeof GiftCardOccasionUpdate>;
 
 /** One size made once by the image worker, served from the CDN. */
 export const GiftCardArtSize = z.object({
@@ -201,8 +204,11 @@ export type GiftCardDesignWrite = z.infer<typeof GiftCardDesignWrite>;
 export const GiftCardDesignUpdate = GiftCardDesignWrite.extend(filledFrom);
 export type GiftCardDesignUpdate = z.infer<typeof GiftCardDesignUpdate>;
 
-/** Drag to reorder: occasions, or one occasion's designs. */
-export const GiftCardOrderWrite = z.object({ ids: z.array(Id).min(1).max(200) });
+/** Drag to reorder: occasions, or one occasion's designs. `expectedIds`: the order they stood in before. */
+export const GiftCardOrderWrite = z.object({
+	ids: z.array(Id).min(1).max(200),
+	expectedIds: z.array(Id).min(1).max(200),
+});
 export type GiftCardOrderWrite = z.infer<typeof GiftCardOrderWrite>;
 
 /** The art's size: the shape of a bank card. */

@@ -101,11 +101,17 @@ function harness(
 		},
 	};
 
-	/**
-	 * Models the port's contract: the work runs, and a thrown error aborts it and propagates
-	 * unchanged. The rollback is modelled by the individual fakes' own state below.
-	 */
-	const transactions = { withTransaction: async <T>(work: () => Promise<T>): Promise<T> => work() };
+	/** The port's contract: a thrown error aborts the work, the proof spent in it included, and propagates unchanged. */
+	const transactions = {
+		withTransaction: async <T>(work: () => Promise<T>): Promise<T> => {
+			try {
+				return await work();
+			} catch (error) {
+				result.consumed = false;
+				throw error;
+			}
+		},
+	};
 
 	result.controller = new StorefrontAuthController(
 		auth as never,
@@ -208,6 +214,16 @@ describe('the unique index has the last word', () => {
 		const h = harness({ saveFails: new Error('replica set unavailable') });
 
 		expect(await refusalCodeOf(finalise(h))).toBe('replica set unavailable');
+	});
+
+	/** The proof goes with the account it makes: nothing made, nothing spent, and Sign Up can be pressed again. */
+	it('keeps the proof and its cookie when the account was not saved', async () => {
+		const h = harness({ saveFails: new Error('replica set unavailable') });
+		await finalise(h).catch(() => undefined);
+
+		expect(h.saves).toBe(1);
+		expect(h.consumed).toBe(false);
+		expect(clearedSignupCookie(h)).toBe(false);
 	});
 });
 

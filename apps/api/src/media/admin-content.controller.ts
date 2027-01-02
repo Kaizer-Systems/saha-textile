@@ -19,7 +19,7 @@ import {
 	BrandLoaderUpload,
 	BrandSettingsWrite,
 	type ContentBlock,
-	ContentBlockInput,
+	ContentBlockUpdate,
 	ContentBlockListQuery,
 	type HomeHeroLayout,
 	StorefrontHomeSettings,
@@ -110,7 +110,7 @@ export class AdminContentController {
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'saveContentBlock', summary: 'Create or replace the banner at its position and slot' })
 	save(
-		@Body(new ZodValidationPipe(ContentBlockInput)) body: ContentBlockInput,
+		@Body(new ZodValidationPipe(ContentBlockUpdate)) body: ContentBlockUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<ContentBlock> {
 		return this.blocks.upsert(body, by(principal));

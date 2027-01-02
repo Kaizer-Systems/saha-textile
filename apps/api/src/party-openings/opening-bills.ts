@@ -39,11 +39,14 @@ export class OpeningBills {
 	}
 
 	/** The part of each of a business's opening bills that one receipt, set-off or advance settled and that stands. */
-	async settledBy(businessId: string, setOffId: string): Promise<{ id: string; share: BusinessSetOffShare }[]> {
+	async settledBy(
+		businessId: string,
+		setOffId: string,
+	): Promise<{ id: string; number: string; share: BusinessSetOffShare }[]> {
 		return (await this.store.forBusiness(businessId)).flatMap((opening) =>
 			(opening.businessSetOffs ?? [])
 				.filter((share) => share.setOffId === setOffId && !share.undone)
-				.map((share) => ({ id: opening.id, share })),
+				.map((share) => ({ id: opening.id, number: opening.number, share })),
 		);
 	}
 

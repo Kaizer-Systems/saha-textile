@@ -71,6 +71,15 @@ export interface AuthSessionRepository {
 	/** Reuse detection and password/role changes revoke a whole family at once. */
 	revokeFamily(refreshFamilyId: string, reason: SessionRevokeReason, at: string): Promise<number>;
 	revokeAllForUser(userId: string, reason: SessionRevokeReason, at: string): Promise<number>;
+	/**
+	 * Ends every other session of the same person in the same app, in one write, and answers how many. Joins the
+	 * caller's transaction.
+	 */
+	revokeOthers(
+		keep: Pick<AuthSession, 'id' | 'userId' | 'audience'>,
+		reason: SessionRevokeReason,
+		at: string,
+	): Promise<number>;
 	touch(sessionId: string, lastSeenAt: string): Promise<void>;
 	/**
 	 * Admin presence: the operator was active at `at` (typing or clicking in the admin). Only the

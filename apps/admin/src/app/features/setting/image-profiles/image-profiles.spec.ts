@@ -122,7 +122,7 @@ describe('ImageProfilesSettings', () => {
 		const { page, gateway, notifier } = setup([row('hero_21x9')]);
 		const input = { checked: false } as HTMLInputElement;
 		await page.toggle(page.rows()[0] as never, { target: input } as never);
-		expect(gateway.update).toHaveBeenCalledWith('hero_21x9', { enabled: false });
+		expect(gateway.update).toHaveBeenCalledWith('hero_21x9', { enabled: false, expectedUpdatedAt: null });
 		expect(notifier.showSuccess).toHaveBeenCalled();
 		gateway.update.mockReturnValueOnce(
 			throwError(
@@ -136,11 +136,15 @@ describe('ImageProfilesSettings', () => {
 	});
 
 	it('turns off a profile photos use instead of deleting it (F03), and deletes an unused one after asking', async () => {
-		const used = setup([row('hero_16x9', {}, 12)]);
+		const updatedAt = '2026-12-01T00:00:00.000Z';
+		const used = setup([row('hero_16x9', { updatedAt }, 12)]);
 		used.page.askDelete(used.page.rows()[0] as never);
 		expect(used.page.ask()?.kind).toBe('turn_off');
 		await flush();
-		expect(used.gateway.update).toHaveBeenCalledWith('hero_16x9', { enabled: false });
+		expect(used.gateway.update).toHaveBeenCalledWith('hero_16x9', {
+			enabled: false,
+			expectedUpdatedAt: updatedAt,
+		});
 		expect(used.gateway.remove).not.toHaveBeenCalled();
 
 		const unused = setup([row('saree_2x3')]);

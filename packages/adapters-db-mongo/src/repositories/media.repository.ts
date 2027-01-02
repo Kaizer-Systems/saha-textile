@@ -188,7 +188,7 @@ export class MongoMediaAssetRepository
 	}
 
 	async create(asset: MediaAsset): Promise<MediaAsset> {
-		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }]);
+		await MediaAssetModel.create([{ _id: asset.id, ...toDoc(asset) }], { session: sessionFrom() });
 		return asset;
 	}
 
@@ -227,6 +227,7 @@ export class MongoMediaAssetRepository
 	async findCutsOf(photoId: string): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({ 'cutFrom.assetId': photoId, deletedAt: null, trashedAt: null })
 			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<MediaAssetDoc[]>()
 			.exec();
 		return docs.map(toAsset);
@@ -374,7 +375,7 @@ export class MongoMediaAssetRepository
 		const doc = await MediaAssetModel.findOneAndUpdate(
 			{ _id: input.assetId, deletedAt: null, $and: guards },
 			[{ $set: { versions: { $concatArrays: [kept, { $literal: [...input.add] }] } } }],
-			{ returnDocument: 'after', updatePipeline: true },
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -390,7 +391,7 @@ export class MongoMediaAssetRepository
 				'versions.state': { $ne: 'making' },
 			},
 			{ $set: { replacing } },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -411,11 +412,12 @@ export class MongoMediaAssetRepository
 							Object.entries(change).map(([field, value]) => [`replacing.${field}`, value]),
 						),
 					},
-					{ returnDocument: 'after' },
+					{ returnDocument: 'after', session: sessionFrom() },
 				)
 			: MediaAssetModel.findOneAndUpdate(inPhase, [{ $set: clearedReplace(new Date().toISOString()) }], {
 					returnDocument: 'after',
 					updatePipeline: true,
+					session: sessionFrom(),
 				});
 		const doc = await moving.lean<MediaAssetDoc>().exec();
 		if (!doc) return null;
@@ -435,7 +437,7 @@ export class MongoMediaAssetRepository
 					replacing: null,
 				},
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -473,7 +475,7 @@ export class MongoMediaAssetRepository
 	}
 
 	async setFocal(assetId: string, focal: { x: number; y: number } | null): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }).exec();
+		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { focal } }, { session: sessionFrom() }).exec();
 	}
 
 	async listKeptDue(before: string, limit: number): Promise<MediaAsset[]> {
@@ -491,11 +493,40 @@ export class MongoMediaAssetRepository
 		).exec();
 	}
 
-	async removeVersion(assetId: string, versionId: string): Promise<MediaAsset | null> {
+	async removeVersion(assetId: string, versionId: string, now: string): Promise<MediaAsset | null> {
+		const versions = { $ifNull: ['$versions', []] };
+		const derivatives = { $ifNull: ['$derivatives', []] };
+		const own = { $filter: { input: derivatives, as: 'd', cond: { $eq: ['$$d.versionId', versionId] } } };
+		const gone = {
+			keys: { $map: { input: own, as: 'd', in: '$$d.storageKey' } },
+			bytes: { $sum: { $map: { input: own, as: 'd', in: '$$d.byteSize' } } },
+			deleteAfter: now,
+			reason: 'removed',
+		};
 		const doc = await MediaAssetModel.findOneAndUpdate(
-			{ _id: assetId, versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } } },
-			{ $pull: { versions: { id: versionId }, derivatives: { versionId } } },
-			{ returnDocument: 'before' },
+			{
+				_id: assetId,
+				versions: { $elemMatch: { id: versionId, state: { $ne: 'making' } } },
+				// A Replace that is being made writes every version at once.
+				'replacing.phase': { $nin: ['queued', 'making'] },
+			},
+			[
+				{
+					$set: {
+						versions: { $filter: { input: versions, as: 'v', cond: { $ne: ['$$v.id', versionId] } } },
+						derivatives: {
+							$filter: { input: derivatives, as: 'd', cond: { $ne: ['$$d.versionId', versionId] } },
+						},
+						keptFiles: {
+							$concatArrays: [
+								{ $ifNull: ['$keptFiles', []] },
+								{ $cond: [{ $eq: [own, []] }, [], [gone]] },
+							],
+						},
+					},
+				},
+			],
+			{ returnDocument: 'after', updatePipeline: true, session: sessionFrom() },
 		)
 			.lean<MediaAssetDoc>()
 			.exec();
@@ -547,11 +578,19 @@ export class MongoMediaAssetRepository
 	}
 
 	async softDelete(assetId: string, at: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: new Date(at) } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: new Date(at) } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async restore(assetId: string): Promise<void> {
-		await MediaAssetModel.updateOne({ _id: assetId }, { $set: { deletedAt: null } }).exec();
+		await MediaAssetModel.updateOne(
+			{ _id: assetId },
+			{ $set: { deletedAt: null } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	/**
@@ -560,10 +599,10 @@ export class MongoMediaAssetRepository
 	 * removing the Spaces objects is the caller's job too, since storage is a separate port.
 	 */
 	async hardDelete(assetId: string, from?: readonly MediaAsset['processing']['state'][]): Promise<boolean> {
-		const { deletedCount } = await MediaAssetModel.deleteOne({
-			_id: assetId,
-			...(from ? { 'processing.state': { $in: [...from] } } : {}),
-		}).exec();
+		const { deletedCount } = await MediaAssetModel.deleteOne(
+			{ _id: assetId, ...(from ? { 'processing.state': { $in: [...from] } } : {}) },
+			{ session: sessionFrom() },
+		).exec();
 		return deletedCount > 0;
 	}
 
@@ -572,7 +611,7 @@ export class MongoMediaAssetRepository
 			photos.map(({ id, trashedAt }) => ({
 				deleteOne: { filter: { _id: id, trashedAt: new Date(trashedAt) } },
 			})),
-			{ ordered: false },
+			{ ordered: false, session: sessionFrom() },
 		);
 	}
 
@@ -821,6 +860,7 @@ export class MongoMediaAssetRepository
 			const owners = await entry.model.collection
 				.find({ [entry.path]: { $in: [...ids] } } as never, {
 					projection: { [entry.path]: 1, title: 1, name: 1, key: 1, slug: 1 },
+					session: sessionFrom(),
 				})
 				.toArray();
 			for (const owner of owners) {

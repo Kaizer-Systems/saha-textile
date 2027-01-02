@@ -3,8 +3,8 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { languageName } from '@saha-textile/core-domain/languages';
+import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';

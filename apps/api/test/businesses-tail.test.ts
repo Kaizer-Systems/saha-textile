@@ -224,10 +224,15 @@ describe('businesses: the last cases', () => {
 		const buyer = setup({ stored: { id: 'biz_1', roles: { supplier: false, customer: customerRole } } });
 		const entry = await buyer.service.recordReceipt(
 			'biz_1',
-			{ amountINR: 100, receivedOn: '2026-11-20', method: 'upi', reference: null, note: null } as never,
+			{ amountINR: 100, receivedOn: '2026-11-20', method: 'upi', reference: 'UPI-100', note: null } as never,
 			null,
 			{ outer: true } as never,
 		);
-		expect(entry).toMatchObject({ amountINR: -100, by: 'system', documentNumber: 'RC/26-27/000002' });
+		expect(entry).toMatchObject({
+			amountINR: -100,
+			by: 'system',
+			documentNumber: 'RC/26-27/000002',
+			reference: 'UPI-100',
+		});
 	});
 });

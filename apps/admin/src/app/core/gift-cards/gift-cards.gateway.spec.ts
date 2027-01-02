@@ -65,10 +65,20 @@ describe('the gift cards gateway', () => {
 			[gateway.listDesigns(), 'GET', designs, null],
 			[gateway.addOccasion({ kind: 'festival' } as never), 'POST', `${designs}/occasions`, { kind: 'festival' }],
 			[gateway.saveOccasion('o1', { live: true } as never), 'PUT', `${designs}/occasions/o1`, { live: true }],
-			[gateway.orderOccasions(['b', 'a']), 'PUT', `${designs}/occasions/order`, { ids: ['b', 'a'] }],
+			[
+				gateway.orderOccasions(['b', 'a'], ['a', 'b']),
+				'PUT',
+				`${designs}/occasions/order`,
+				{ ids: ['b', 'a'], expectedIds: ['a', 'b'] },
+			],
 			[gateway.addDesign({ occasionId: 'o1' } as never), 'POST', `${designs}/designs`, { occasionId: 'o1' }],
 			[gateway.saveDesign('d1', { live: false } as never), 'PUT', `${designs}/designs/d1`, { live: false }],
-			[gateway.orderDesigns(['d2', 'd1']), 'PUT', `${designs}/designs/order`, { ids: ['d2', 'd1'] }],
+			[
+				gateway.orderDesigns(['d2', 'd1'], ['d1', 'd2']),
+				'PUT',
+				`${designs}/designs/order`,
+				{ ids: ['d2', 'd1'], expectedIds: ['d1', 'd2'] },
+			],
 		];
 		for (const [call, method, url, body] of cases) {
 			const done = firstValueFrom(call);

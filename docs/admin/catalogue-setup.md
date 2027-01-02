@@ -64,6 +64,8 @@ A category is saved with any HSN, and warns when the code has no GST rate today:
 
 `POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category, syncs its placements, gives every address that changed because of a move or a slug rename a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working, and writes the audit line `catalog.category.save`, with the HSN and returnable changes in its details. The category and its old addresses are saved together, or neither is.
 
+A form filled before somebody else saved the category is refused (`409 stale_revision`): the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. Moving a category also saves the categories under it, so an open form of one of them is refused too.
+
 A category keeps the line of the categories above it (`ancestors`, `path`, `depth`), a copy of what the parents say. `categoryPlaces` in core works it out from `parentId` alone. A category given another parent takes every category under it along in the same transaction, so a product two or three levels down takes the delivery charges, zone prices, sales and coupons of its new parents as soon as the save commits. The save reads the tree inside its transaction and holds the parents it stands on, so two moves at the same moment never make a circle: the second one starts from what the first saved, and is refused when it would put a category under itself (`category_under_itself`).
 
 Only the main place moves. A place under **Also appears under** stays where it is, with what stands under it, until that parent is taken off the list. A save compares the main place with the category itself, so a place that stands wrong is put right by opening the category and saving it with the right parent.
@@ -158,7 +160,7 @@ A template describes a priced add-on (for example stitching) and what the custom
 
 The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
 
-- **Name** per language (required in English), **Code** (the template's key: adding one under a code that exists replaces that template, and a saved template's code can't be changed) and **Price**, in whole rupees. A product may override the price.
+- **Name** per language (required in English), **Code** (the template's key: a code that exists can't be added again, and a saved template's code can't be changed) and **Price**, in whole rupees. A product may override the price.
 - **Add Measurement** adds a field. Each field has a label per language (the English label makes its code), a unit (inches or centimetres), **Min**, **Max** and **Step**. An empty range allows any value. A range must have **Min** below **Max** and divide evenly by the step.
 - **Size guide**: rows of a **Size** and a value for each measurement. It is written once and shown on every product that uses the template. Leaving it empty hides the link on the product page.
 
@@ -172,7 +174,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 | `POST /admin/catalog/addon-templates`         | `product.edit` and `product.price` |
 | `DELETE /admin/catalog/addon-templates/:code` | `product.edit`                     |
 
-`POST` saves by code, so an edit replaces the template. A template carries its price, so saving one needs `product.price` as well as `product.edit`. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
+`POST` saves by code, so an edit replaces the template. It names the copy its form was filled from (`expectedUpdatedAt`, `null` for a new one): when somebody else has saved the template since, or a new one takes a code that exists, it is refused (`409 stale_revision`), the page says "Someone else saved this first. Reload to see their changes." and what was typed stays. A template carries its price, so saving one needs `product.price` as well as `product.edit`. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
 
 ## Redirects
 
@@ -188,7 +190,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses of the earlier WooCommerce shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
 
-Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page, also when two people save at once: one save is then worked out again on the other's. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
+Saving is by source path, so editing a row replaces it. A form filled before somebody else saved the row is refused (`409 stale_revision`), and so is a new row for a path that has one: the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. Saved under another path, an edited row becomes a new one. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page, also when two people save at once: one save is then worked out again on the other's. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
 
 An address that is a page on the shop leads nowhere else. When a product, a category (with every category under it) or a blog post takes an address that has a row, because it had that address before or another page left it, the row goes in the same transaction, and the address left behind leads to the new one. A row somebody typed goes too; the audit line `catalog.redirect.remove` names the address and where it led. While the page is a draft, or is kept off the shop, the row stays, and goes when the page comes onto the shop. The rules are in `apps/api/src/catalog/old-addresses.ts`, the same for all three.
 

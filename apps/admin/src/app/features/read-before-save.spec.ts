@@ -422,7 +422,7 @@ const FORMS: Opened[] = [
 		},
 		typed: { '[formControlName=title]': 'Do you send parcels abroad?' },
 		save: '#faq_btn',
-		saved: 'catalog/faq',
+		saved: 'catalog/faq/one',
 		with: { inputs: { type: 'edit' } },
 	},
 	{

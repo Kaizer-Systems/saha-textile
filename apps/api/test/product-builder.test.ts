@@ -384,6 +384,7 @@ describe('TaxonomyService', () => {
 			parentId: null,
 			alsoUnder: [],
 			displayOrder: 0,
+			expectedUpdatedAt: null,
 			...over,
 		}) as never;
 
@@ -604,6 +605,21 @@ describe('TaxonomyService', () => {
 			parentCategoryId: 'cat_1',
 			depth: 1,
 		});
+	});
+
+	it('refuses a category’s form made from an older copy, and one deleted while it was being saved', async () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		rows = [category({ updatedAt })];
+		const { service, categories } = repositories();
+		for (const expectedUpdatedAt of ['2026-12-31T00:00:00.000Z', null])
+			await expect(service.saveCategory('cat_1', body({ expectedUpdatedAt }), null)).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(await service.listCategories()).toMatchObject([{ id: 'cat_1', updatedAt }]);
+		categories.tree.mockResolvedValue([]);
+		const gone = service.saveCategory('cat_1', body({ expectedUpdatedAt: updatedAt }), null);
+		await expect(gone).rejects.toMatchObject({ response: { issues: [{ code: 'category_not_found' }] } });
+		expect(categories.save).not.toHaveBeenCalled();
 	});
 
 	it('refuses bad categories', async () => {

@@ -224,7 +224,7 @@ export class AdminCartService {
 				sku: row?.sku ?? '',
 				quantity: line.quantity,
 				soldBy: row?.soldBy ?? page?.soldBy ?? 'piece',
-				imageUrl: page && row ? imageOf(page, row.galleryIndex) : null,
+				...pictureOf(page && row ? page : null, row?.galleryIndex ?? null),
 				measurements: (row?.measurements ?? []).map((field) => ({
 					code: field.code,
 					label: field.label,
@@ -694,7 +694,7 @@ export class AdminCartService {
 					Object.entries(variant.selections)
 						.map(([group, term]) => termLabel(group, term))
 						.join(' · ') || variant.sku,
-				imageUrl: imageOf(page, variant.galleryIndex),
+				imageUrl: pictureOf(page, variant.galleryIndex).imageUrl,
 				stock: fact?.variant
 					? (counts.get(fact.variant.id)?.stock ?? Math.max(0, this.onlineFree(fact.variant)))
 					: variant.quantity,
@@ -722,7 +722,13 @@ export class AdminCartService {
 	}
 }
 
-function imageOf(page: CatalogProductPage, index: number | null): string | null {
-	const image = page.gallery[index ?? 0] ?? page.gallery[0];
-	return image?.roles['card']?.[0]?.url ?? image?.roles['gallery']?.[0]?.url ?? null;
+function pictureOf(
+	page: CatalogProductPage | null,
+	index: number | null,
+): { imageAssetId: string | null; imageUrl: string | null } {
+	const image = page?.gallery[index ?? 0] ?? page?.gallery[0];
+	return {
+		imageAssetId: image?.assetId ?? null,
+		imageUrl: image?.roles['card']?.[0]?.url ?? image?.roles['gallery']?.[0]?.url ?? null,
+	};
 }

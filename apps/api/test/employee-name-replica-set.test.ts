@@ -7,11 +7,11 @@ import {
 	EmployeeEdit,
 	EmployeeWrite,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository, DetailPapersPort } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuditLogsService } from '../src/admin/audit-logs.service';
-import { AUDIT_LOG_REPOSITORY } from '../src/infra/tokens';
+import { AUDIT_LOG_REPOSITORY, DETAIL_PAPERS } from '../src/infra/tokens';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { bootOn, canRun, owner, refusal, service, shutDown } from './accuracy/boot';
@@ -130,5 +130,14 @@ describe.skipIf(!canRun())('an employee’s new name', { timeout: 120_000 }, () 
 		expect(saves.calls()).toBe(2);
 		expect(await now()).toMatchObject({ name: OLD, designation: 'Weaver' });
 		expect(await names()).toEqual([OLD, OLD]);
+	});
+
+	it('leaves a month that is paid while the name is being saved: both write its run, so the save runs again', async () => {
+		for (const to of ['approved', 'posted'] as const) await step('2026-12', to);
+		const papers = app.get<DetailPapersPort>(DETAIL_PAPERS, { strict: false });
+		const paying = meanwhile(papers, 'carried', 'after', () => step('2026-12', 'paid'));
+		await save(await typed({ name: NEW, change: change(TODAY) }));
+		expect(paying.calls()).toBe(2);
+		expect([(await now()).name, await names()]).toEqual([NEW, [OLD, OLD]]);
 	});
 });

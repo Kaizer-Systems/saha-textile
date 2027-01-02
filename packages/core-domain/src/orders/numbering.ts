@@ -10,7 +10,7 @@ import type {
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
-import { istDay } from '../days/days';
+import { addMonths, istDay } from '../days/days';
 import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { gstYearOf } from '../templates/law-values';
 
@@ -268,6 +268,49 @@ export function seriesKey(
 	year: string,
 ): NumberSeriesKey {
 	return { series: type, scope, year: format.reset === 'fy' ? year : 'all' };
+}
+
+/**
+ * The series whose papers go out of the house with our details or somebody else's on them: to a customer, a supplier or
+ * an employee. A purchase order goes out too, but is numbered as a draft; a stock transfer's own number is on no paper
+ * but its challan.
+ */
+export const HANDED_SERIES = [
+	'taxInvoice',
+	'creditNote',
+	'commercialCreditNote',
+	'debitNote',
+	'commercialDebitNote',
+	'receipt',
+	'moneyReceipt',
+	'refundVoucher',
+	'deliveryChallan',
+	'paymentVoucher',
+	'supplierPayment',
+	'selfInvoice',
+	'purchaseReturnNote',
+	'payslip',
+] as const satisfies readonly NumberedDocumentType[];
+export type HandedSeries = (typeof HANDED_SERIES)[number];
+
+/**
+ * Every counter such a paper issued on a day could take: the company's and each registration's, for the year of that day
+ * and, as a paper may be dated back, for the year before.
+ */
+export function handedCounters(
+	formats: DocumentNumberingSettings['series'],
+	gstRegistrationIds: readonly string[],
+	day: string,
+	years: NumberingYears,
+): NumberSeriesKey[] {
+	const days = [day, addMonths(day, -12)];
+	return HANDED_SERIES.flatMap((type) => {
+		const scopes = new Set([null, ...gstRegistrationIds].map((id) => seriesScope(type, id)));
+		const named = new Set(days.map((one) => seriesYearOf(type, one, years)));
+		return [...scopes].flatMap((scope) =>
+			[...named].flatMap((year) => (year ? [seriesKey(type, formats[type], scope, year)] : [])),
+		);
+	});
 }
 
 /** `TI/26-27/000123`. */

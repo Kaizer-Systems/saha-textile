@@ -176,13 +176,13 @@ export class CompanyService implements OnModuleInit {
 		private readonly people: Pick<AdminUserRepository, 'findById' | 'namesOf'> | null = null,
 		/** What a changed name or PAN must answer once papers carry the old one. Not optional where the app wires it. */
 		@Inject(DetailChangesService)
-		private readonly details: Pick<DetailChangesService, 'keep' | 'onPapers'> | null = null,
+		private readonly details: Pick<DetailChangesService, 'keep' | 'meetIssuing' | 'onPapers'> | null = null,
 		/** The suppliers whose tax type follows the home State. Not optional where the app wires it. */
 		@Inject(HomeStateSuppliers)
 		private readonly suppliers: Pick<HomeStateSuppliers, 'follow'> | null = null,
 	) {}
 
-	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
+	private step<Saved>(write: (context?: TransactionContext) => Promise<Saved>): Promise<Saved> {
 		return this.transactions ? this.transactions.withTransaction(write) : write();
 	}
 
@@ -593,7 +593,8 @@ export class CompanyService implements OnModuleInit {
 
 	/**
 	 * Takes back names that hold from a day to come, as if they had never been typed: no paper carries them yet. Once their
-	 * day has come they stay, and a second press finds nothing to take back.
+	 * day has come they stay, and a second press finds nothing to take back. Undone just before midnight while the first
+	 * paper of the new day is being issued, one of the two runs again, so the day is asked for in the step.
 	 */
 	async undoNames(
 		rowId: string,
@@ -602,20 +603,23 @@ export class CompanyService implements OnModuleInit {
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
-		const before = await this.repository.getProfile();
-		const now = new Date();
-		const left = detailsWithout(before?.names ?? [], rowId, istDay(now));
-		if (!before || 'problem' in left)
-			throw new ConflictException(accountsRefusal('problem' in left ? left.problem : 'detail_row_unknown'));
-		const next = { ...before, names: left.rows, updatedAt: now.toISOString(), updatedBy: actorId };
-		const shown = companyNames(before);
-		await this.saveProfileWithLine('company.names.undo', before, next, expectedUpdatedAt, actorId, undefined, {
-			shown,
-			rows: left.rows,
-			diffs: changedFields(detailFields(left.undone), shown),
-			said: { on: left.undone.from },
+		return this.step(async (context) => {
+			const before = await this.repository.getProfile(context);
+			const now = new Date();
+			const left = detailsWithout(before?.names ?? [], rowId, istDay(now));
+			if (!before || 'problem' in left)
+				throw new ConflictException(accountsRefusal('problem' in left ? left.problem : 'detail_row_unknown'));
+			await this.details?.meetIssuing(context);
+			const next = { ...before, names: left.rows, updatedAt: now.toISOString(), updatedBy: actorId };
+			const shown = companyNames(before);
+			await this.saveProfileWithLine('company.names.undo', before, next, expectedUpdatedAt, actorId, context, {
+				shown,
+				rows: left.rows,
+				diffs: changedFields(detailFields(left.undone), shown),
+				said: { on: left.undone.from },
+			});
+			return next;
 		});
-		return next;
 	}
 
 	registrations(): Promise<GstRegistration[]> {

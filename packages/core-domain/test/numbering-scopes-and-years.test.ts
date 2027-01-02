@@ -1,9 +1,16 @@
-import type { DocumentNumberingSettings, OrderNumberFormat, SeriesFormat } from '@saha-textile/contracts';
+import {
+	DEFAULT_DOCUMENT_NUMBERING,
+	type DocumentNumberingSettings,
+	type OrderNumberFormat,
+	type SeriesFormat,
+} from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
 	COMPANY_NUMBER_SCOPE,
+	HANDED_SERIES,
 	MONEY_PAPERS,
+	handedCounters,
 	moneyMovedDay,
 	moneyPaper,
 	numberingExamples,
@@ -48,6 +55,36 @@ describe('a paper’s day', () => {
 		expect(paperDay('receipt', '2026-11-02', '2026-11-05')).toBe('2026-11-05');
 		expect(moneyMovedDay('receipt', '2026-11-02', '2026-11-05')).toBe('2026-11-02');
 		expect(moneyMovedDay('receipt', '2026-11-05', '2026-11-05')).toBeNull();
+	});
+});
+
+describe('the counters of the papers that go out of the house', () => {
+	const { series } = DEFAULT_DOCUMENT_NUMBERING;
+	const named = (of: string, registrations: string[] = [], formats = series) =>
+		handedCounters(formats, registrations, '2026-11-20', { ...years, booksStartMonth: 4 })
+			.filter((key) => key.series === of)
+			.map(({ scope, year }) => `${scope} ${year}`);
+
+	it('are the company’s and each registration’s, of this year and the one before', () => {
+		expect(named('taxInvoice', ['gst_wb', 'gst_br'])).toEqual([
+			'company 2026-27',
+			'company 2025-26',
+			'gst_wb 2026-27',
+			'gst_wb 2025-26',
+			'gst_br 2026-27',
+			'gst_br 2025-26',
+		]);
+		expect(named('payslip', ['gst_wb'])).toEqual(['company 2026-27', 'company 2025-26']);
+		expect(named('purchaseOrder')).toEqual([]);
+		for (const type of HANDED_SERIES) expect(named(type)).toHaveLength(2);
+	});
+
+	it('are one for ever where a series never restarts, and none for a year GST has no rule for', () => {
+		const never = { ...series, moneyReceipt: { ...series.moneyReceipt, reset: 'never' as const } };
+		expect(new Set(named('moneyReceipt', [], never))).toEqual(new Set(['company all']));
+		const none = handedCounters(series, [], '2026-11-20', { gstYears: [], booksStartMonth: 4 });
+		expect(none.map((key) => key.series)).not.toContain('taxInvoice');
+		expect(none.map((key) => key.series)).toContain('moneyReceipt');
 	});
 });
 

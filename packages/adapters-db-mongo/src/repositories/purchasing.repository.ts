@@ -1452,6 +1452,24 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		await SequenceModel.updateOne({ _id: counterId(key) }, { $max: { seq: from + 1 } }, { upsert: true }).exec();
 	}
 
+	async meet(keys: readonly NumberSeriesKey[], context: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session?.inTransaction()) throw new Error('number_outside_transaction');
+		const ids = keys.map(counterId);
+		// Counted, because a write that changes nothing is no write to the database, and the other step would not meet it.
+		await SequenceModel.bulkWrite(
+			ids.map((_id) => ({
+				updateOne: { filter: { _id }, update: { $inc: { met: 1 }, $setOnInsert: { seq: 0 } }, upsert: true },
+			})),
+			{ session },
+		);
+		// Those made just now go again in the same step: a series that hasn't begun can still be given its opening number.
+		await SequenceModel.deleteMany(
+			{ _id: { $in: ids }, seq: 0, 'opening.setAt': { $exists: false } },
+			{ session },
+		).exec();
+	}
+
 	async peek(key: NumberSeriesKey): Promise<number> {
 		const counter = await SequenceModel.findById(counterId(key)).lean().exec();
 		const highest = await this.highestIssued(key);

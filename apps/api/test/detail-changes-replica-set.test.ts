@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogListQuery,
@@ -8,13 +10,16 @@ import {
 	LocationUpdate,
 	LocationWrite,
 } from '@saha-textile/contracts';
-import { getMongoose } from '@saha-textile/adapters-db-mongo';
+import { getMongoose, SequenceModel, sessionFrom } from '@saha-textile/adapters-db-mongo';
 import type {
 	AuditLogRepository,
 	CompanyRepository,
 	DetailPapersPort,
 	DocumentIssuerRepository,
 	LocationRepository,
+	NumberAllocatorPort,
+	TransactionContext,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,8 +32,11 @@ import {
 	DETAIL_PAPERS,
 	DOCUMENT_ISSUER_REPOSITORY,
 	LOCATION_REPOSITORY,
+	NUMBER_ALLOCATOR,
+	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
 import { LocationsService } from '../src/locations/locations.service';
+import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { bootOn, canRun, gstin, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
@@ -43,6 +51,10 @@ const DATABASE = 'saha_textile_details_test';
 const PAN = 'AAAPS4321Q';
 const OLD = 'Saha Textile (old name)';
 const NEW = 'Saha Textile (new name)';
+const HELD = { kind: 'taxInvoice' as const, id: 'ti_1' };
+
+/** Taken before any step runs: a save made through it has a step of its own. */
+const apart = AsyncLocalStorage.snapshot();
 
 describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, () => {
 	let app: NestFastifyApplication;
@@ -98,6 +110,20 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 			holder: { kind: 'taxInvoice', id: number },
 		});
 	};
+	const steps = () => app.get<TransactionManagerPort>(TRANSACTION_MANAGER, { strict: false });
+	/** The next invoice, whose number the one allocator gives in the step that saves it, as every issuing step does. */
+	const invoiced = (gstRegistrationId: string | null, locationId: string | null, context: TransactionContext) =>
+		service(app, DocumentNumbersService)
+			.issue('taxInvoice', { date: new Date(), gstRegistrationId, holder: HELD }, context)
+			.then(async (number) => {
+				const date = new Date().toISOString().slice(0, 10);
+				const row = { _id: number as never, number, date, locationId, status: 'issued' };
+				const session = sessionFrom(context);
+				await getMongoose().connection.collection('taxInvoices').insertOne(row, { session });
+				return number;
+			});
+	const issued = (gstRegistrationId: string | null = null, locationId: string | null = null) =>
+		steps().withTransaction((context) => invoiced(gstRegistrationId, locationId, context));
 	/** The name an invoice prints, issued at a moment. */
 	const printed = async (id: string, issuedAt: string, locationId: string | null = null) =>
 		service(app, DocumentFormatsService).sellerOf({ doc: 'taxInvoice', id, locationId, issuedAt });
@@ -157,6 +183,31 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		expect((await company().profile()).legalName).toBe(OLD);
 	});
 
+	it('asks after all when the first paper is issued after the papers were looked up', async () => {
+		const asked = meanwhile(papers(), 'carried', 'after', () => issued());
+		expect(await refusal(saveName(NEW, null))).toBe('detail_change_needed');
+		// Both write the counter of the invoice's number, so the database ran the save once more, which found the invoice.
+		expect(asked.calls()).toBe(2);
+		expect((await company().profile()).legalName).toBe(OLD);
+	});
+
+	it('is on the first paper when that one is saved after it, and leaves no counter behind', async () => {
+		const names: string[] = [];
+		const counters = await SequenceModel.countDocuments({});
+		await steps().withTransaction(async (context) => {
+			const store = app.get<CompanyRepository>(COMPANY_REPOSITORY, { strict: false });
+			names.push(String((await store.getProfile(context))?.legalName));
+			if (names.length === 1) {
+				await apart(() => saveName(NEW, null));
+				expect(await SequenceModel.countDocuments({})).toBe(counters);
+			}
+			await invoiced(null, null, context);
+		});
+		expect(names).toEqual([OLD, NEW]);
+		expect(await company().profile()).toMatchObject({ legalName: NEW });
+		expect((await company().profile()).names).toBeUndefined();
+	});
+
 	it('goes on a paper that was ticked, and is refused when somebody has printed that paper meanwhile', async () => {
 		await issue('INV-1');
 		await issue('INV-2');
@@ -208,6 +259,23 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		expect(await refusal(company().undoNames(rowId, OWNER_ID, false, updatedAt))).toBe('company_edit_needed');
 		await getMongoose().connection.collection('companyProfile').deleteMany({});
 		expect(await refusal(company().undoNames(rowId, OWNER_ID, true, null))).toBe('detail_row_unknown');
+	});
+
+	it('stays when the first paper of its day is issued while it is being taken back', async () => {
+		await issue('INV-1');
+		await saveName(NEW, { kind: 'day', on: '2027-01-15' });
+		const { names = [], updatedAt } = await company().profile();
+		// The last second of the day before, in India: the undo finds a name still to come, and then the clock strikes twelve.
+		at('2027-01-14T18:29:59.000Z');
+		const allocator = app.get<NumberAllocatorPort>(NUMBER_ALLOCATOR, { strict: false });
+		const met = meanwhile(allocator, 'meet', 'before', async () => {
+			at('2027-01-14T18:30:01.000Z');
+			await issued();
+		});
+		const undo = company().undoNames(String(names[1]?.id), OWNER_ID, true, updatedAt);
+		expect(await refusal(undo)).toBe('detail_has_begun');
+		expect(met.calls()).toBe(1);
+		expect((await company().profile()).names).toHaveLength(2);
 	});
 
 	const terms = {
@@ -270,6 +338,22 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		expect((await lines('company.registration.save'))[0]).toMatchObject({
 			metadata: { change: 'day', on: '2026-12-20' },
 		});
+	});
+
+	it('leaves the GSTIN of a registration, and asks about a location, whose first paper is issued meanwhile', async () => {
+		await register(null, {});
+		const made = await locations().create(open({}), OWNER_ID);
+		const first = meanwhile(papers(), 'carried', 'after', () => issued('gst_1', made.id));
+		expect(await refusal(register('gst_1', { gstin: gstin('19', PAN, '2') }))).toBe(
+			'gst_registration_gstin_on_papers',
+		);
+		expect(first.calls()).toBe(2);
+		vi.restoreAllMocks();
+		const other = await locations().create(open({ name: 'Garia store', shortCode: 'GAR' }), OWNER_ID);
+		const second = meanwhile(papers(), 'carried', 'after', () => issued('gst_1', other.id));
+		const moved = over(other, { name: 'Garia store', shortCode: 'GAR', address: '9 Example Lane' });
+		expect(await refusal(locations().update(other.id, moved, OWNER_ID))).toBe('detail_change_needed');
+		expect(second.calls()).toBe(2);
 	});
 
 	it('is kept with the location: its papers print the address of their own day', async () => {

@@ -532,6 +532,13 @@ export interface NumberAllocatorPort {
 	 * next count prints is already an order's. Never for a GST series, whose numbers run without a gap.
 	 */
 	skip(key: NumberSeriesKey): Promise<void>;
+	/**
+	 * Meets whoever is issuing a number of these counters at this moment, without taking one: of the two steps, the one
+	 * that saves later runs again and sees what the other saved. For a save that has just found no paper and goes on as if
+	 * there were none. No count moves, and a counter that wasn't there isn't there afterwards. Refuses to run outside a
+	 * transaction.
+	 */
+	meet(keys: readonly NumberSeriesKey[], context: TransactionContext): Promise<void>;
 	/** The count the next document would get, without taking it (the post confirmation, p09). */
 	peek(key: NumberSeriesKey): Promise<number>;
 	/**

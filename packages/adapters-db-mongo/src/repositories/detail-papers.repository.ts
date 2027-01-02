@@ -1,8 +1,9 @@
-import { DetailPaperPage, type DocumentKind, EDocKind, type NumberedDocumentType } from '@saha-textile/contracts';
+import { DetailPaperPage, type DocumentKind, EDocKind } from '@saha-textile/contracts';
 import type {
 	DetailPapersOf,
 	DetailPapersPort,
 	CarryingPaper,
+	HandedSeries,
 	OpenWork,
 	TransactionContext,
 } from '@saha-textile/core-domain';
@@ -75,12 +76,13 @@ const papers = (model: unknown, match: Filter, shape: Shape, before: Stages = []
 	],
 });
 
+type RegisteredSeries = Exclude<HandedSeries, 'payslip'>;
 /**
- * The series whose papers go to somebody, and the document each prints as. Purchase orders and payslips are read from
- * their own records: an order is numbered before it is sent, and a payslip's details are kept by its month. A stock
- * transfer's own number is on no paper but its challan.
+ * The series whose papers go to somebody (core `HANDED_SERIES`), and the document each prints as. Purchase orders and
+ * payslips are read from their own records: an order is numbered before it is sent, and a payslip's details are kept by
+ * its month.
  */
-const HANDED: Partial<Record<NumberedDocumentType, { paper: DocumentKind; doc?: DocumentKind | null }>> = {
+const HANDED: Record<RegisteredSeries, { paper: DocumentKind; doc?: DocumentKind | null }> = {
 	taxInvoice: { paper: 'taxInvoice' },
 	creditNote: { paper: 'creditNote' },
 	commercialCreditNote: { paper: 'commercialNote', doc: 'creditNote' },
@@ -95,7 +97,7 @@ const HANDED: Partial<Record<NumberedDocumentType, { paper: DocumentKind; doc?: 
 	selfInvoice: { paper: 'selfInvoice' },
 	purchaseReturnNote: { paper: 'purchaseReturnNote', doc: null },
 };
-const SERIES = Object.entries(HANDED) as [NumberedDocumentType, { paper: DocumentKind; doc?: DocumentKind | null }][];
+const SERIES = Object.entries(HANDED) as [RegisteredSeries, { paper: DocumentKind; doc?: DocumentKind | null }][];
 const bySeries = (of: (kind: (typeof SERIES)[number][1]) => unknown) => ({
 	$switch: { branches: SERIES.map(([series, kind]) => ({ case: { $eq: ['$series', series] }, then: of(kind) })) },
 });

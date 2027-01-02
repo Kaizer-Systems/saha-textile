@@ -101,7 +101,9 @@ function setup({
 	const company = {
 		getProfile: async () => profile,
 		getRegistration: async (id: string) => (id === 'gst_1' ? ({ names: [row('2026-06-01')] } as never) : null),
+		listRegistrations: async () => [{ id: 'gst_1' }, { id: 'gst_2' }] as never,
 	};
+	const numbers = { meetIssuing: vi.fn(async () => undefined) };
 	const work = {
 		any: vi.fn(async () => openWork),
 		list: vi.fn(async () => ({
@@ -121,8 +123,9 @@ function setup({
 		{ findById: async () => business },
 		work,
 		{ get: async () => ShopDetails.parse({ locationId: 'hat' }) },
+		numbers,
 	);
-	return { service, papers, access, asked, work };
+	return { service, papers, access, asked, work, numbers };
 }
 
 const company: DetailSubject = { kind: 'company', id: 'company' };
@@ -170,6 +173,29 @@ describe('what a save must answer once papers carry the old detail', () => {
 		});
 		await expect(service.keep(save(null, { sameCopy }))).rejects.toThrow('saved by somebody else');
 		expect(sameCopy).toHaveBeenCalledOnce();
+	});
+
+	it('meets every paper being issued at that moment, once it has looked for the papers', async () => {
+		const { service, papers, numbers } = setup({ newest: null });
+		const step = {};
+		numbers.meetIssuing.mockImplementation(async () => {
+			expect(papers.carried).toHaveBeenCalledOnce();
+		});
+		await service.keep(save(null), step);
+		expect(numbers.meetIssuing.mock.calls).toEqual([[['gst_1', 'gst_2'], step]]);
+		numbers.meetIssuing.mockReset();
+		// An employee's payslip is given with the month's run, which the save of the name writes too.
+		await service.keep(save(null, { subject: { kind: 'employee', id: 'emp_1' } }), step);
+		// Nothing changed, and no step to meet in.
+		await service.keep(save(null, { next: names('K.R. Marketing') as never }), step);
+		await service.keep(save(null));
+		expect(numbers.meetIssuing).not.toHaveBeenCalled();
+		await service.onPapers(company, step);
+		expect(numbers.meetIssuing).toHaveBeenCalledOnce();
+		// A paper was found: that is the answer, whatever is issued beside it.
+		const carried = setup();
+		expect(await carried.service.onPapers(company, step)).toBe(true);
+		expect(carried.numbers.meetIssuing).not.toHaveBeenCalled();
 	});
 
 	it('asks nothing of a service made by hand, which hands back the rows it was given', async () => {

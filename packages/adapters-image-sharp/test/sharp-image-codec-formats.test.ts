@@ -37,36 +37,25 @@ describe('SharpImageCodec formats', () => {
 	});
 
 	it.each([
-		// A TIFF is read from top to bottom only, and the sharpening reads the background in any order: most cards 600 wide failed.
+		// A TIFF is read from top to bottom only, and the sharpening reads in any order: most blurred cards 600 wide failed.
 		['tiff', 'png'],
 		['jpeg', 'jpeg'],
 		['png', 'png'],
 		['webp', 'webp'],
 		['gif', 'gif'],
 		['avif', 'heif'],
-	] as const)(
-		'keeps the blurred background of a photo in %s as %s until the card is sharpened',
-		async (own, kept) => {
-			const backdrop = vi.spyOn(codec as unknown as { backdrop: () => Promise<Buffer> }, 'backdrop');
-			const source = await bytesOf(solid()[own]());
-			for (const [fit, height] of [
-				['blur', 80],
-				['story', 107],
-			] as const) {
-				const card = await codec.render(source, {
-					width: 60,
-					height,
-					fit,
-					format: 'image/webp',
-					quality: 80,
-				} as never);
-				expect([card.width, card.height]).toEqual([60, height]);
-				const background = await backdrop.mock.results.at(-1)?.value;
-				expect((await sharp(background).metadata()).format).toBe(kept);
-			}
-			backdrop.mockRestore();
-		},
-	);
+	] as const)('sharpens a photo in %s from %s, however it is fitted', async (own, from) => {
+		const sharpen = vi.spyOn(sharp.prototype, 'sharpen');
+		const source = await bytesOf(solid()[own]());
+		for (const fit of ['blur', 'story', 'inside', 'cover', 'pad'] as const) {
+			const made = await codec.render(source, { width: 30, height: 40, fit, format: 'image/webp', quality: 80 });
+			expect(made.width).toBe(30);
+			const sharpened = sharpen.mock.contexts.at(-1) as sharp.Sharp;
+			expect([fit, (await sharpened.metadata()).format]).toEqual([fit, from]);
+		}
+		expect(sharpen).toHaveBeenCalledTimes(5);
+		sharpen.mockRestore();
+	});
 
 	it('refuses an image over the pixel limit', async () => {
 		const small = new SharpImageCodec({ maxInputPixels: 10 });

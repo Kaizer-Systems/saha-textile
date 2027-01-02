@@ -45,6 +45,13 @@ const colourOf = (hex: string | undefined) => {
 			}
 		: WHITE;
 };
+
+/**
+ * A TIFF's picture kept as a PNG before it is sharpened: a TIFF can only be read from top to bottom, and the sharpening reads it in
+ * any order.
+ */
+const keptAsPng = (pipeline: Sharp): Promise<Buffer> => pipeline.png({ compressionLevel: 0 }).toBuffer();
+
 /** ThumbHash encodes at most 100×100; it only needs a soft preview. */
 const THUMBHASH_EDGE = 100;
 
@@ -165,6 +172,7 @@ export class SharpImageCodec implements ImageCodecPort, ImageCutPort {
 						background,
 						withoutEnlargement: false,
 					});
+		if (kind === 'tiff') pipeline = sharp(await keptAsPng(pipeline));
 		pipeline = pipeline.sharpen({ sigma: 0.5 });
 		pipeline = this.encode(pipeline, spec);
 		return this.finish(pipeline);
@@ -257,14 +265,14 @@ export class SharpImageCodec implements ImageCodecPort, ImageCutPort {
 
 	/**
 	 * The photo enlarged to fill the card, blurred and slightly darkened, kept in the photo's own format until the card is
-	 * sharpened. A TIFF's is kept as a PNG: a TIFF can only be read from top to bottom, and the sharpening reads it in any order.
+	 * sharpened (a TIFF's as a PNG).
 	 */
 	private backdrop(bytes: Uint8Array, width: number, height: number, kind: PhotoKind | null): Promise<Buffer> {
 		const blurred = this.base(bytes)
 			.resize({ width, height, fit: 'cover', position: 'centre' })
 			.blur(Math.max(12, Math.round(width / 40)))
 			.modulate({ brightness: 0.82 });
-		return (kind === 'tiff' ? blurred.png({ compressionLevel: 0 }) : blurred).toBuffer();
+		return kind === 'tiff' ? keptAsPng(blurred) : blurred.toBuffer();
 	}
 
 	/** A white strip along the card's foot with the logo at its right, inset from the edges. */

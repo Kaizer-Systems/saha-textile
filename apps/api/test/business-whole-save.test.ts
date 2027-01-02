@@ -55,7 +55,7 @@ function desk({ setOffOn = true } = {}) {
 	let stored: Business | null = null;
 	const rows: AuditLog[] = [];
 	const revisions: (number | null)[] = [];
-	const check = vi.fn(async (..._asked: unknown[]) => null);
+	const check = vi.fn(async (_rule: string, _day: string, _how: { path: string }) => null);
 	const service = new BusinessesService(
 		{
 			findById: async () => stored,

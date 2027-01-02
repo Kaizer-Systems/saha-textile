@@ -18152,7 +18152,7 @@
 	"ins_d16_title": "When to order again",
 	"ins_d16_read": "One saree's stock over four months. When it falls to the orange line, an order goes out; the goods arrive some days later. The shaded strip at the bottom is the safety stock that covers a busy week.",
 	"ins_d16_act": "The Running out soon list uses this rule for every saree, so you only act on the ones that need it.",
-	"ins_d16_how": "Reorder point = average daily pieces × supplier's delivery days + safety stock.\nSafety stock = 1.65 × day-to-day swing in pieces × √(delivery days) (covers 95% of days).\nOrder = 6 weeks of selling + reorder point − in stock − already on order.\nFabric is counted in metres.\nDelivery days come from purchase orders (ordered → received).",
+	"ins_d16_how": "Reorder point = average daily pieces × supplier's delivery days + safety stock.\nSafety stock = 1.65 × day-to-day swing in pieces × √(delivery days) (covers 95% of days).\nOrder = 6 weeks of selling + reorder point − free to sell − already on order.\nFabric is counted in metres.\nDelivery days come from purchase orders (ordered → received).",
 	"ins_d17_title": "Weeks of stock by kind",
 	"ins_d17_read": "How many weeks each kind's stock lasts at today's selling speed. The green band is the healthy range.",
 	"ins_d17_act": "Red: order now. Orange-brown, beyond 14 weeks: hold off buying and push it instead.",

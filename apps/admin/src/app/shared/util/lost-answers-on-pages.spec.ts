@@ -20,6 +20,7 @@ import { CounterGateway } from '@core/counter/counter.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
 import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
+import { madeHead, madeImport } from '@core/file-imports/made-import.testing';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
@@ -174,6 +175,20 @@ const PAGES: Record<string, Press> = {
 		page.chosen.set(new File(['AWB,Amount\nDL1,82\n'], 'list.csv'));
 		await page.send();
 		return { said: page.error(), kept: page.chosen()?.name === 'list.csv', waits: page.busy() };
+	},
+	'a parcel list that is matched': async (lang, failure) => {
+		const importing = madeImport({ state: 'placing', placeId: 'bill_1', head: madeHead, choices: 2 });
+		const { page } = refusedScreen(BillParcelsUploadPopup, lang, failure, {
+			gateways: gatewayOf(
+				[DeliveryBillsGateway],
+				[FileImportsGateway, { view: () => of(importing) }],
+				[MediaLibraryGateway],
+			),
+		});
+		page.start({ ...PARCELS, importing } as never);
+		await page.match();
+		// The list stays where it stood, with its answers, for the next press.
+		return { said: page.error(), kept: page.file()?.choices === 2, waits: page.busy() };
 	},
 	'a cheque that bounced': async (lang, failure) => {
 		const { page } = refusedScreen(ReceiptBouncedPopup, lang, failure, {

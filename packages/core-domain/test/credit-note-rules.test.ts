@@ -652,11 +652,12 @@ describe('a draft by what its invoice has left (2 Jan 2027)', () => {
 			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR }]),
 		});
 		const before = inForce(piece(2));
-		expect(linesByWhatIsLeft([line()], cut(4_680), ...before)[0]).toMatchObject({
-			unitPriceINR: 1_560,
-			totalINR: 4_680,
-			taxableINR: 4_457.15,
-		});
+		const [lowered] = linesByWhatIsLeft([line()], cut(4_680), ...before);
+		expect(lowered).toMatchObject({ unitPriceINR: 1_560, totalINR: 4_680 });
+		// All the line has left: with the two pieces it is the invoice line, in every column.
+		const [two] = piece(2);
+		for (const column of ['taxableINR', 'cgstINR', 'sgstINR'] as const)
+			expect((two?.[column] ?? 0) + (lowered?.[column] ?? 0)).toBeCloseTo(line()[column], 5);
 		// More than the line has left stays as it was agreed, for its refusal to name what is left.
 		expect(linesByWhatIsLeft([line()], cut(5_000), ...before)).toEqual(cut(5_000).lines);
 		const elsewhere = { ...cut(100), lines: cut(100).lines.map((row) => ({ ...row, lineId: 'z' })) };

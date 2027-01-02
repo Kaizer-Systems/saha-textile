@@ -29,13 +29,29 @@
  *
  * It reads the code only. A function kept in a field of an object that is handed on is read as one that runs by itself.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { each, isFunction, placeOf, readCode, ROOT, STORE, ts } from './code-calls.mjs';
+import { CONSOLE, each, isFunction, placeOf, readCode, ROOT, SHOP, ts } from './code-calls.mjs';
 
 export const LIST = 'scripts/saves-not-whole.json';
+export const CONSOLE_LIST = 'scripts/console-saves-not-whole.json';
+/** What is read, each with the list of its places, how its findings are headed and what puts them in one step. */
+const CODES = [
+	{
+		code: SHOP,
+		list: LIST,
+		head: 'Saves whole',
+		step: 'Put one step round them (`withTransaction`, or `SettingsLog.step` for a setting and its line in the edit log) and hand\nit on to the store.',
+	},
+	{
+		code: CONSOLE,
+		list: CONSOLE_LIST,
+		head: 'Saves whole in the Release Console',
+		step: 'Put one step round them (`ConsoleStore.step`), with the line in the audit log in it.',
+	},
+];
 
 /** Array methods that run the function they are given once for each row. */
 const FOR_EACH_ROW = new Set('map flatMap forEach filter some every find findIndex reduce sort from'.split(' '));
@@ -68,12 +84,11 @@ const then = (a, b) => (a && b ? [...a, ...b] : null);
  * counts for nobody who calls them; `used` are those of them that save at all. `once` and `inStep` count the operations
  * (a route, a job, a command) that save one record, and that save everything in one step.
  */
-export function readSaves(root = ROOT, byItself = []) {
-	const { checker, ours, fileOf, lineOf, calls, targets, callers, handedIn, queryOf } = readCode(root);
+export function readSaves(root = ROOT, byItself = [], code = SHOP) {
+	const { checker, ours, fileOf, lineOf, calls, targets, callers, handedIn, queryOf, isStep } = readCode(root, code);
 	const at = (node) => `${fileOf(node)}:${lineOf(node)}`;
 	const nameOf = (call) =>
 		ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : call.expression.getText();
-	const isStep = (call) => ts.isPropertyAccessExpression(call.expression) && nameOf(call) === 'withTransaction';
 
 	/** Everything a function calls itself, the functions written inside it left out. */
 	const ownCalls = new Map();
@@ -522,23 +537,21 @@ export const line = (place) =>
 		`    the way: ${place.way.join(' > ')}`,
 	].join('\n');
 
-export function main(argv = process.argv.slice(2), root = ROOT, say = console.log) {
-	const list = JSON.parse(readFileSync(join(root, LIST), 'utf8'));
-	const { places, used, once, inStep } = readSaves(
-		root,
-		(list.byItself ?? []).flatMap((entry) => entry.in),
-	);
-	if (argv.includes('--all')) {
-		say(JSON.stringify(places, null, '\t'));
-		return 0;
-	}
+const listAt = (root, file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
+/** The saves that stand for themselves, by name. */
+const aloneIn = ({ byItself = [] }) => byItself.flatMap((entry) => entry.in);
+
+/** One code read and held against its list; true when something of it is wrong. */
+function checked({ code, list: file, head, step }, argv, root, say) {
+	const list = listAt(root, file);
+	const { places, used, once, inStep } = readSaves(root, aloneIn(list), code);
 	if (argv.includes('--tidy')) {
 		const toDo = tidied(places, list.toDo);
-		writeFileSync(join(root, LIST), `${JSON.stringify({ ...list, toDo }, null, '\t')}\n`);
+		writeFileSync(join(root, file), `${JSON.stringify({ ...list, toDo }, null, '\t')}\n`);
 		say(
-			`${LIST}: ${olderPlaces(list.toDo ?? {}).size - olderPlaces(toDo).size} repaired places taken off \`toDo\`.`,
+			`${file}: ${olderPlaces(list.toDo ?? {}).size - olderPlaces(toDo).size} repaired places taken off \`toDo\`.`,
 		);
-		return 0;
+		return false;
 	}
 	const { refused, grown, stale, unexplained, older } = compare(places, list, used);
 	for (const place of [...refused, ...grown]) say(line(place));
@@ -549,20 +562,34 @@ export function main(argv = process.argv.slice(2), root = ROOT, say = console.lo
 			[
 				'',
 				`${refused.length} new. A server that stops between two of these saves leaves the first without the second.`,
-				'Put one step round them (`withTransaction`, or `SettingsLog.step` for a setting and its line in the edit log) and hand',
-				'it on to the store. What another system does is a queued job written in the step, or is claimed first and carries a',
-				`key. Where a stop loses nothing, name the place in ${LIST} and say why in plain words.`,
+				`${step} What another system does is a queued job written in the step,`,
+				`or is claimed first and carries a key. Where a stop loses nothing, name the place in ${file} and say why in plain words.`,
 			].join('\n'),
 		);
 	for (const name of stale)
-		say(`${LIST}: ${name} is not found any more. Take it off the list (\`--tidy\` does it for \`toDo\`).`);
-	for (const entry of unexplained) say(`${LIST}: say why for ${entry.in.join(', ')}.`);
+		say(`${file}: ${name} is not found any more. Take it off the list (\`--tidy\` does it for \`toDo\`).`);
+	for (const entry of unexplained) say(`${file}: say why for ${entry.in.join(', ')}.`);
 	const wrong = refused.length + grown.length + stale.length + unexplained.length;
 	if (!wrong)
 		say(
-			`Saves whole: ${once} operations save one record, ${inStep} everything in one step; ${places.length - older} functions save in more than one, each with its reason, and ${older} older ones are still to be repaired.`,
+			`${head}: ${once} operations save one record, ${inStep} everything in one step; ${places.length - older} functions save in more than one, each with its reason, and ${older} older ones are still to be repaired.`,
 		);
-	return wrong ? 1 : 0;
+	return wrong > 0;
+}
+
+export function main(argv = process.argv.slice(2), root = ROOT, say = console.log) {
+	const here = CODES.filter(({ code }) => code.folders.some((folder) => existsSync(join(root, folder))));
+	if (argv.includes('--all')) {
+		say(
+			JSON.stringify(
+				here.flatMap(({ code, list }) => readSaves(root, aloneIn(listAt(root, list)), code).places),
+				null,
+				'\t',
+			),
+		);
+		return 0;
+	}
+	return here.map((one) => checked(one, argv, root, say)).some(Boolean) ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main();

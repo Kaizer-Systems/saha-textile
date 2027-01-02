@@ -141,6 +141,8 @@ Where a stop between two saves loses nothing, name the function in `scripts/save
 
 The places older than the check stand under `toDo`, by the part of the code they belong to, each with how often it saves. That list only gets shorter. A new place is refused, and so is an older one that saves more often than its number says. After a repair, `node scripts/check-saves-whole.mjs --tidy` takes the places off; it never adds one.
 
+The Release Console's API is read the same way, by `ConsoleStore.step` in place of `withTransaction`. Its reasons stand in a list of their own, `scripts/console-saves-not-whole.json`, which holds no `toDo`.
+
 Say in the reason what a server that stops between the two saves leaves behind, and what puts it right. An entry that nothing matches any more fails too, and is deleted with the change that ended it. `node scripts/check-saves-whole.mjs --all` prints every place found, listed or not, as JSON.
 
 ## Security

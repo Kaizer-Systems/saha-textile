@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
+import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { PaymentGateway } from './order';
 import { ParcelPiece, PaymentMethod, ShipmentStatus } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
-import { InvoiceAddress, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
+import { InvoiceAddress, PaperPayment, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
@@ -784,6 +784,13 @@ export const DebitNote = z
 		roundOffINR: z.number(),
 		totalINR: z.number().nonnegative(),
 		voucherId: Id.nullable().default(null),
+		/**
+		 * An extra charge: the money the order held when the note was made, as far as it paid the charge, and the payments it
+		 * came from, for the supplementary invoice's Payment line. Copied values, kept as issued on purpose, written with the
+		 * note in its own transaction. The money that came after it is read when the paper is printed. Absent on every other
+		 * note, and on a note made before they were kept, which prints without the line.
+		 */
+		paidAhead: z.object({ amountINR: PriceINR, payments: z.array(PaperPayment) }).optional(),
 		createdAt: IsoDateTime,
 		createdBy: Id.nullable().default(null),
 	})

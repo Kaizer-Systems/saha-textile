@@ -972,7 +972,12 @@ describe('e-invoice and e-way bill', () => {
 		});
 		const result = await service.raise('ord_1', 'eInvoice', nobody, NOW);
 		expect(result.outcome).toBe('raised');
-		expect(invoices.issueBeforeDispatch).toHaveBeenCalledWith(expect.anything(), null, NOW.toISOString());
+		expect(invoices.issueBeforeDispatch).toHaveBeenCalledWith(
+			expect.anything(),
+			null,
+			NOW.toISOString(),
+			expect.any(Function),
+		);
 		expect(current().eInvoice).toMatchObject({ irn: record.irn, by: 'unknown' });
 		expect(edocs.recordForOrder).toHaveBeenCalledWith(expect.anything(), 'eInvoice', 'irpDirect', 'unknown', {
 			id: 'inv_1',

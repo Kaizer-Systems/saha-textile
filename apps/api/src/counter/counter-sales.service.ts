@@ -18,6 +18,7 @@ import {
 	type OrderAddress,
 	type OrderLine,
 	type OrderPayment,
+	type InvoicePaid,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
@@ -60,6 +61,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { stamped } from '../date-rules/date-stamp';
+import { paperPayment } from '../documents/payment-line';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -560,6 +562,20 @@ export class CounterSalesService {
 			updatedAt: at,
 			shipsFromLocationId: write.locationId,
 		};
+		// The payments saved below come to the total, or the sale was refused above, so the bill is paid in full.
+		const paidAtCounter: InvoicePaid = {
+			payments: write.payments.map(({ method, amountINR, reference }, i) =>
+				paperPayment({
+					method,
+					amountINR,
+					currency: 'INR',
+					amount: amountINR,
+					reference: reference || null,
+					methodName: picks[i]?.pick.methodName,
+				}),
+			),
+			dueINR: 0,
+		};
 		const sell = async (context: TransactionContext) => {
 			// A-65: this bill's cash beside the same buyer's other cash today, added up in the sale's own transaction.
 			await this.cashReceipts?.refuseOver({ day, buyer: cashBuyerOf(base), cashINR: receivedINR }, context);
@@ -609,6 +625,7 @@ export class CounterSalesService {
 				onPaper && books
 					? await onPaper.paper.invoiceOf(onPaper.leaf, books, onPaper.booksOn, context, now)
 					: null,
+				async () => paidAtCounter,
 			);
 			if (onPaper && books)
 				await onPaper.paper.entered(

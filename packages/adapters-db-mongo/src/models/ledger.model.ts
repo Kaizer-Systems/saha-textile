@@ -136,6 +136,8 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 		taxIn: { type: String },
 		// The day its order was made, kept as issued; absent on an invoice made before it was kept.
 		orderDate: { type: String },
+		// How its order had been paid when it was made, kept as issued; absent on an invoice made before it was kept.
+		paid: { type: Schema.Types.Mixed },
 		// An invoice on credit (days, due day, settled day), and the messages about it that went to its buyer: read and
 		// written by the reminder round and "Send tax invoice". Both are absent on an invoice that has none.
 		credit: { type: Schema.Types.Mixed },

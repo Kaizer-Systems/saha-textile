@@ -25,15 +25,6 @@ export interface InvoiceEDocs {
 	ewayBill: string | null;
 }
 
-/**
- * The Payment line of a tax invoice on credit while money is still due on its order (picture 22). The days and the due
- * day are the invoice's own, kept as issued.
- */
-export function creditPaymentLine(credit: NonNullable<TaxInvoice['credit']>): string {
-	const days = credit.days === 1 ? '1 day’s credit' : `${credit.days} days’ credit`;
-	return `Not paid yet · on ${days} · payment due by ${longDate(credit.dueOn)}`;
-}
-
 /** "Shipped to" when the parcel goes to another address than the billed one: who is named there, the address, its State. */
 export const shippedToLines = (address: InvoiceAddress): string[] =>
 	[address.name, invoiceAddressText(address), address.stateCode ? gstPlaceName(address.stateCode) : ''].filter(
@@ -56,11 +47,7 @@ export function taxInvoiceData(
 	 * line out (R3-4), as do counter bills made before salesmen were kept.
 	 */
 	salesman: string | null = null,
-	/**
-	 * The Payment line of an invoice on credit that is not paid yet (Order to Invoice brief, picture 22): "Not paid yet
-	 * · on 30 days’ credit · payment due by 21 Jan 2027" (`creditPaymentLine`). Null: no Payment line, as on every paid
-	 * invoice.
-	 */
+	/** The Payment line, "Paid · UPI · ref 425519904417" (`invoicePaymentLine`). Null: the paper has none. */
 	payment: string | null = null,
 ): DocumentData {
 	const rows: DocumentRow[] = invoice.lines.map((line, index) => ({

@@ -118,6 +118,25 @@ describe('the debit note for an extra charge on an earlier invoice', () => {
 		);
 	});
 
+	it('keeps the money the order held for the charge and the payments it came from, when told how it was paid', async () => {
+		const payments = [
+			{ method: 'upi' as const, amountINR: 5_000, reference: 'A' },
+			{ method: 'cash' as const, amountINR: 100 },
+		];
+		const paid = vi.fn(async () => ({ payments, dueINR: 0 }));
+		const held = (advanceINR: number) =>
+			setup({ advanceINR }).service.extraChargeDebitNote(write, null, undefined, NOW, paid);
+		expect((await held(0)).paidAhead).toEqual({ amountINR: 0, payments: [] });
+		expect((await held(100)).paidAhead).toEqual({ amountINR: 100, payments: [payments[1]] });
+		expect((await held(900)).paidAhead).toEqual({ amountINR: 150, payments });
+		expect(await setup().service.extraChargeDebitNote(write, null, undefined, NOW)).not.toHaveProperty('paidAhead');
+		// The note already made for the parcel is returned as it is: nothing is read.
+		paid.mockClear();
+		const again = setup({ made: [{ id: 'dn_old', kind: 'extra_charge', shipmentId: 'shp_2' }] });
+		await again.service.extraChargeDebitNote(write, null, undefined, NOW, paid);
+		expect(paid).not.toHaveBeenCalled();
+	});
+
 	it('keeps the parcel’s own address from the invoice it adds to, and none when the invoice names none', async () => {
 		const shippedTo = {
 			name: 'Kaberi Dutta',

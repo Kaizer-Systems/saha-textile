@@ -561,8 +561,9 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 		const rows = new MongoWaitingMessageRepository();
 		const row = { id: 'media_job:gone', request: 'one' };
 		await rows.add(
-			{ ...row, kind: 'media_job', recordId: 'gone', about: { type: 'delete-objects' }, files: ['gone.webp'] },
+			{ ...row, kind: 'media_job', recordId: 'gone', about: { type: 'delete-objects' } },
 			{ sendWithinMs: null, holdMs: 0 },
+			{},
 		);
 		expect(await onWorklist('photo_work_stuck')).toEqual([]);
 		await rows.stuck(row, 'storage away', 60_000);

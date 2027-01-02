@@ -180,9 +180,9 @@ describe('a customer’s sign-in address changed by staff', () => {
 			await waiting.service.round(wholeRound);
 		}
 		expect(await names({})).toEqual([['Asha', 'both']]);
-		expect(await names({ displayName: null })).toEqual([['new@example.test', 'both']]);
-		expect(await names({ displayName: null, email: null })).toEqual([['+919000000001', 'both']]);
-		expect(await names({ displayName: null, email: null, phone: null })).toEqual([['', 'both']]);
+		expect(await names({ displayName: undefined })).toEqual([['new@example.test', 'both']]);
+		expect(await names({ displayName: undefined, email: undefined })).toEqual([['+919000000001', 'both']]);
+		expect(await names({ displayName: undefined, email: undefined, phone: undefined })).toEqual([['', 'both']]);
 		notifications.send.mockResolvedValue({ status: 'sent' });
 	});
 

@@ -396,8 +396,8 @@ describe('the worklist (WL1)', () => {
 		const en = JSON.parse(
 			readFileSync(resolve(__dirname, '../../../../public/assets/i18n/en.json'), 'utf8'),
 		) as Record<string, string>;
-		// These three name their words by what is missing or why, never by the kind alone.
-		const byReason = ['setup', 'order_waiting', 'reversal_waiting'];
+		// These name their words by what is missing or why, never by the kind alone.
+		const byReason = ['setup', 'order_waiting', 'reversal_waiting', 'photo_work_stuck', 'customer_not_warned'];
 		const wordless = WorklistKind.options.filter((kind) => !byReason.includes(kind) && !(`wl_what_${kind}` in en));
 		expect(wordless).toEqual([]);
 	});

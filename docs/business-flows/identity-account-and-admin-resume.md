@@ -45,7 +45,7 @@ An account staff created is activated from its emailed link. `/auth/activate` is
 
 Guest browsing is always available, and public pages never return 401 to a guest. Login, registration, one-time-code and forgot-password are guest-only screens: a signed-in customer is redirected to `/account/dashboard`. `/account/*` routes redirect guests through the storefront `AuthGuard`.
 
-After sign-in, and after each session refresh, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
+After sign-in, after each session refresh and when the bag is read, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
 
 Password recovery accepts an email or phone, but the phone only finds the account. The reset link always goes to the email on the account, and the answer is the same for a known or unknown identifier.
 

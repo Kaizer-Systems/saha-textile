@@ -86,6 +86,7 @@ const harness = () => {
 		}),
 		refresh: vi.fn(async () => ({ session })),
 		resolveLiveSessionFromRequest: vi.fn(async () => session as unknown),
+		findByRefreshCookie: vi.fn(async () => session as unknown),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),
 		clearCookies: vi.fn(),
@@ -339,17 +340,49 @@ describe('guest cart adoption', () => {
 		expect(response.setCookie).toHaveBeenCalledTimes(1);
 	});
 
-	it('never fails a sign-in because a merge failed, and leaves the browser its guest cookie', async () => {
+	it('never fails a sign-in because a merge failed, and leaves the browser its guest cookie for as long as the session', async () => {
 		h.carts.mergeGuestCartForUser.mockRejectedValue(new Error('cart down'));
-		const response = reply();
-		await expect(
-			h.controller.login(
-				{ identifier: 'a@example.test', password: 'p' } as never,
-				request({ [names.guest]: 'token' }),
-				response as never,
-			),
-		).resolves.toBeDefined();
-		expect(response.setCookie).not.toHaveBeenCalled();
+		const signIn = async (cookies: Record<string, string>) => {
+			const response = reply();
+			await expect(
+				h.controller.login(
+					{ identifier: 'a@example.test', password: 'p' } as never,
+					request(cookies),
+					response as never,
+				),
+			).resolves.toBeDefined();
+			return response.setCookie.mock.calls;
+		};
+		// A session that ends with the browser takes the waiting bag along; a remembered one keeps it as long as itself.
+		const [[name, value, options]] = (await signIn({ [names.guest]: 'token' })) as [[string, string, object]];
+		expect([name, value, 'maxAge' in options]).toEqual([names.guest, 'token', false]);
+		const expiresAt = new Date(Date.now() + 90_500).toISOString();
+		h.sessions.establish.mockResolvedValueOnce({ session: { ...session, persistent: true, expiresAt } });
+		expect(await signIn({ [names.guest]: 'token' })).toEqual([
+			[names.guest, 'token', expect.objectContaining({ maxAge: 90 })],
+		]);
+		expect(await signIn({})).toEqual([]);
+	});
+
+	it('takes a bag left beside an earlier session only for that session’s own person', async () => {
+		const signIn = async () => {
+			const response = reply();
+			const left = request({ [names.guest]: 'token', [names.refresh]: 'an ended one' });
+			await h.controller.login({ identifier: 'a@example.test', password: 'p' } as never, left, response as never);
+			return response.setCookie.mock.calls;
+		};
+		const gone = [[names.guest, '', expect.objectContaining({ maxAge: 0 })]];
+		expect(await signIn()).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+
+		// Somebody else's, one nobody knows any more, or a store that did not say whose: it goes out of reach.
+		h.carts.mergeGuestCartForUser.mockClear();
+		h.sessions.findByRefreshCookie
+			.mockResolvedValueOnce({ ...session, userId: 'cus_2' })
+			.mockResolvedValueOnce(null)
+			.mockRejectedValueOnce(new Error('the database did not answer'));
+		for (let times = 0; times < 3; times += 1) expect(await signIn()).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
 	});
 
 	it('copes with a request that has no cookies at all', async () => {
@@ -574,7 +607,7 @@ describe('sign-in methods', () => {
 		);
 		await expect(h.controller.setPassword({} as never, undefined)).rejects.toBeInstanceOf(UnauthorizedException);
 		expect(() => h.controller.listSessions(undefined)).toThrow(UnauthorizedException);
-		await expect(h.controller.revokeSession('s', undefined, reply() as never)).rejects.toBeInstanceOf(
+		await expect(h.controller.revokeSession('s', undefined, request(), reply() as never)).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
 		await expect(h.controller.revokeOtherSessions(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
@@ -841,15 +874,25 @@ describe('session and password routes', () => {
 	});
 
 	it('completes a reset and clears this browser’s cookies', async () => {
-		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never);
+		const response = reply();
+		const reset = (cookies: Record<string, string>) =>
+			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, request(cookies), response as never);
+		// A guest who forgot the password keeps the bag for the sign-in that follows.
+		await reset({ [names.guest]: 'token' });
+		expect(response.setCookie).not.toHaveBeenCalled();
 		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'storefront');
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
+
+		// Somebody signed in here takes a bag that still waits along to their account.
+		await reset({ [names.guest]: 'token', [names.refresh]: 'theirs' });
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+		expect(response.setCookie.mock.calls).toEqual([[names.guest, '', expect.anything()]]);
 	});
 
 	it('refuses a bad reset token', async () => {
 		h.auth.completePasswordReset.mockResolvedValue(null);
 		await expect(
-			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never),
+			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, request(), reply() as never),
 		).rejects.toBeInstanceOf(UnauthorizedException);
 	});
 });
@@ -897,8 +940,13 @@ describe('account links: activation and "verify your email" (consent brief, 23 D
 
 	it('signs in from a verify-email link only an account that may sign in', async () => {
 		const { controller } = withLinks();
-		const signedIn = await controller.verifyEmail({ token: 't' }, request(), reply() as never);
+		const signedIn = await controller.verifyEmail(
+			{ token: 't' },
+			request({ [names.guest]: 'token' }),
+			reply() as never,
+		);
 		expect(signedIn.session?.audience).toBe('storefront');
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
 		h.repo.findAuthStateById.mockResolvedValueOnce({ ...activeUser, status: 'pending' });
 		expect(await controller.verifyEmail({ token: 't' }, request(), reply() as never)).toEqual({
 			user: null,
@@ -929,11 +977,19 @@ describe('who is signed in', () => {
 
 	it('lists and revokes own sessions, clearing cookies for the current one', async () => {
 		expect(await h.controller.listSessions(principal)).toEqual({ items: [] });
-		await h.controller.revokeSession('s', principal, reply() as never);
+		const response = reply();
+		const waiting = request({ [names.guest]: 'token', [names.refresh]: 'theirs' });
+		await h.controller.revokeSession('another', principal, waiting, response as never);
 		expect(h.sessions.clearCookies).not.toHaveBeenCalled();
+		expect([h.carts.mergeGuestCartForUser.mock.calls, response.setCookie.mock.calls]).toEqual([[], []]);
 		h.sessions.revokeOwnSession.mockResolvedValue({ wasCurrent: true });
-		await h.controller.revokeSession('s', principal, reply() as never);
+		await h.controller.revokeSession(principal.sessionId, principal, request(), response as never);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
+		expect(response.setCookie).not.toHaveBeenCalled();
+		// This device's own session, with a bag that still waits to join: it joins before the session ends.
+		await h.controller.revokeSession(principal.sessionId, principal, waiting, response as never);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+		expect(response.setCookie.mock.calls).toEqual([[names.guest, '', expect.anything()]]);
 		expect(await h.controller.revokeOtherSessions(principal)).toEqual({ revoked: 2 });
 	});
 

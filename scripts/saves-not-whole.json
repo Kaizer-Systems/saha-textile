@@ -176,7 +176,8 @@
 				"StorefrontAuthController.refresh",
 				"StorefrontAuthController.signInFromSignup",
 				"StorefrontAuthController.completeOAuth",
-				"StorefrontAuthController.finaliseSignup"
+				"StorefrontAuthController.finaliseSignup",
+				"StorefrontAuthController.signInFromLink"
 			],
 			"reason": "The bag of a guest joins the account's after the sign-in. After a stop the browser still has the bag, and the next sign-in or renewal of the session joins it, once."
 		},
@@ -283,6 +284,10 @@
 		{
 			"in": ["MailboxesAdminService.disconnect"],
 			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
+		},
+		{
+			"in": ["CartController.current"],
+			"reason": "The bag that still waits joins the account in one step of the store. What follows reads the bag; all it may save is a guest's bag under the newer key, which the next request does too."
 		}
 	],
 	"each": [

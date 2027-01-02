@@ -1,4 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { DATA_MIGRATIONS } from '@saha-textile/adapters-db-mongo';
 import {
 	type AttendanceDay,
 	type Business,
@@ -76,12 +77,14 @@ describe.skipIf(!canRun())('a form of pay or the accounts two people have open',
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		// The RETAIL zone, which every business belongs to until it is given another.
+		await DATA_MIGRATIONS.find((row) => row.id.startsWith('0010'))?.up();
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-02-01T12:30:00+05:30') });
 		const shop = await oneStore(app, '2026-04-01');
 		({ storeId, registrationId } = shop);
 		ledgers = [shop.bankId, shop.books.ledgerId('Cash')];
 		await service(app, CompanyService).saveFeatures(
-			{ payroll: true, business_set_off: true },
+			{ payroll: true, business_accounts: true, business_set_off: true },
 			OWNER_ID,
 			true,
 			null,

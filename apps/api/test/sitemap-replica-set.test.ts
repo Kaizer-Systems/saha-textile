@@ -94,8 +94,10 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			...over,
 		});
 	};
-	const saveCategory = (id: string | null, slug: string) =>
-		save<{ id: string }>(id ? `/admin/catalog/categories/${id}` : '/admin/catalog/categories', {
+	/** A new category, or one that is there saved again from the copy the form was filled from. */
+	const saveCategory = (copyOf: { id: string; updatedAt: string } | null, slug: string) =>
+		save<{ id: string; updatedAt: string }>(`/admin/catalog/categories${copyOf ? `/${copyOf.id}` : ''}`, {
+			...(copyOf ? { expectedUpdatedAt: copyOf.updatedAt } : {}),
 			name: { en: 'Jamdani', bn: 'জামদানি' },
 			description: {},
 			seoTitle: {},
@@ -158,7 +160,7 @@ describe.skipIf(!canRun())('the sitemap after a save in the admin', { timeout: 1
 			entityId: tant,
 		});
 		await saveForm(tant, 'SM-1', { slug: 'phulia-tant' });
-		await saveCategory(category.id, 'jamdani-sarees');
+		await saveCategory(category, 'jamdani-sarees');
 		const renamed = [
 			'/bn/',
 			'/bn/collections/jamdani-sarees',

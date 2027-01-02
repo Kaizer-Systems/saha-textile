@@ -321,14 +321,20 @@ export class AccountsTemplatesService {
 
 	/**
 	 * T3: every template the kind unlocks is recorded as installed at its newest version, by the person who set up the
-	 * books; installed ones keep theirs. RI: each is logged. With the set-up's own `context` they are saved together.
+	 * books; installed ones keep theirs. RI: each is logged. With the set-up's own `context` they are saved together, for
+	 * the kind it names: the company may be saved in the same step.
 	 */
-	async installUnlocked(by: string | null, now = new Date(), context?: TransactionContext): Promise<void> {
+	async installUnlocked(
+		by: string | null,
+		now = new Date(),
+		context?: TransactionContext,
+		ofKind?: BusinessKind,
+	): Promise<void> {
 		await this.ensureLibrary();
 		// One after the other: a step's session takes one operation at a time.
 		const templates = await this.templates.list();
 		const installs = await this.installs.list(context);
-		const kind = await this.kind();
+		const kind = ofKind ?? (await this.kind());
 		const have = new Set(installs.map((install) => install.code));
 		const actor: InstallActor = by ? { by: 'person', userId: by } : { by: 'system', reason: 'set_up' };
 		for (const template of published(unlockedFor(templates, kind)).filter((t) => !have.has(t.code)))
@@ -433,10 +439,15 @@ export class AccountsTemplatesService {
 		return template;
 	}
 
-	/** The chart a company's books start from: the shared chart templates and its own kind's, newest versions (AT1). */
-	async startingChart(): Promise<{ chart: ReturnType<typeof mergeCharts>; picks: TemplatePick[] }> {
+	/**
+	 * The chart a company's books start from: the shared chart templates and its own kind's, newest versions (AT1). The
+	 * kind is the saved one, or the one named: a company that is saved together with its books.
+	 */
+	async startingChart(
+		ofKind?: BusinessKind,
+	): Promise<{ chart: ReturnType<typeof mergeCharts>; picks: TemplatePick[] }> {
 		await this.ensureLibrary();
-		const kind = await this.kind();
+		const kind = ofKind ?? (await this.kind());
 		const charts = published(unlockedFor(await this.templates.list(), kind))
 			.map((template) => ({ code: template.code, version: latestVersion(template) }))
 			.filter((pick): pick is { code: string; version: ChartVersion } => pick.version.content.kind === 'chart');

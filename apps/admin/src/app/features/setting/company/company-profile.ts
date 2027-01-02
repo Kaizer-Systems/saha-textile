@@ -16,6 +16,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { refusalCode } from '@core/admin-users/refusals';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
@@ -24,6 +25,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import { CompanyTurnover } from './company-turnover';
 
@@ -36,7 +38,7 @@ import type {
 	Shareholder,
 } from '@saha-textile/contracts';
 
-/** The refusals of a books start day, each with words of its own; any other failure keeps the page's general line. */
+/** The refusals with words of their own on this page; any other failure keeps its general line. */
 const COMPANY_REFUSALS: readonly string[] = [
 	'books_start_needed',
 	'books_start_after_first_entry',
@@ -46,6 +48,7 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_needed',
 	'company_edit_needed',
 	'kind_locked_books_exist',
+	'location_out_of_scope',
 ];
 
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
@@ -74,6 +77,7 @@ export class CompanyProfileSettings {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 	private readonly templates = inject(AccountsTemplatesGateway);
+	private readonly reach = injectLocationReach();
 
 	readonly kinds = BUSINESS_KIND_LIST;
 	readonly canEdit = computed(() => this.auth.permissions().includes('company.edit'));
@@ -88,6 +92,24 @@ export class CompanyProfileSettings {
 		queryFn: () => firstValueFrom(this.templates.opens(this.form()?.kind ?? 'proprietorship')),
 	}));
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
+	/**
+	 * Whether this person may set up the books; null while that hangs on where they work and the answer is on its way, and
+	 * no once it couldn't be read. The books belong to the whole company, so the API lets only an Administrator, or a
+	 * person who works at every open location.
+	 */
+	private readonly maySetUpBooks = computed<boolean | null>(() => {
+		if (!this.auth.permissions().includes('accounts_template.edit')) return false;
+		if (this.auth.administrator()) return true;
+		if (this.reach.ready()) return this.reach.everyOpen().every((id) => !this.reach.lookOnly(id));
+		return this.reach.failed() ? false : null;
+	});
+	/** The first reading is in: the page shows, with the button it keeps. */
+	private readonly opened = signal(false);
+	/**
+	 * AT1: whether Save sets up the books as well; otherwise it saves the company by itself. Said once, as the page opens,
+	 * from what is known then, so the button doesn't change under the hand: after that only its own press changes it.
+	 */
+	readonly setsUpBooks = signal(false);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
 	/** The day the books start as the books themselves stand, and whether a person confirmed the one set. */
@@ -155,9 +177,18 @@ export class CompanyProfileSettings {
 	});
 
 	constructor() {
+		// The page opens once the company, what its kind opens and where the person works have been read, each waited for
+		// until it has answered or failed for good, its further tries included. With one of the last two failed it opens
+		// all the same, and Save saves the company by itself.
+		effect(() => {
+			const maySetUp = this.maySetUpBooks();
+			if (this.opened() || !this.query.data() || this.opens.isPending() || maySetUp === null) return;
+			this.setsUpBooks.set(maySetUp && this.opens.data()?.booksSetUp === false);
+			this.opened.set(true);
+		});
 		effect(() => {
 			const data = this.query.data();
-			if (data) untracked(() => this.form.set(structuredClone(data)));
+			if (data && this.opened()) untracked(() => this.form.set(structuredClone(data)));
 		});
 	}
 
@@ -174,8 +205,8 @@ export class CompanyProfileSettings {
 	private refused(error: unknown): string {
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
-		const code = apiProblem(error, '');
-		if (!COMPANY_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		const code = [refusalCode(error), apiProblem(error, '')].find((said) => COMPANY_REFUSALS.includes(said));
+		if (!code) return this.transloco.translate('company_save_failed');
 		const { first, from, count } = apiIssueParams(error);
 		const day = (on: unknown) => (on ? shortDate(String(on)) : '');
 		return this.transloco.translate(`co_problem_${code}`, { first: day(first), from: day(from), count });
@@ -364,16 +395,22 @@ export class CompanyProfileSettings {
 			void updatedBy;
 			// A kind without directors doesn't show them, so one still without a day can't be put right there.
 			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
-			await firstValueFrom(this.gateway.saveProfile(write, this.query.data()?.updatedAt ?? updatedAt ?? null));
+			const copy = this.query.data()?.updatedAt ?? updatedAt ?? null;
+			// AT1: the first save sets up the books from the templates the kind unlocks, in the same step.
+			const withBooks = this.setsUpBooks();
+			await firstValueFrom(
+				withBooks ? this.gateway.saveWithBooks(write, copy) : this.gateway.saveProfile(write, copy),
+			);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
-			// AT1: the first save sets up the books from the templates the kind unlocks.
-			if (!this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit')) {
-				await firstValueFrom(this.templates.setUpBooks());
+			if (withBooks) {
+				this.setsUpBooks.set(false);
 				await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 			}
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));
+			// From now on the button saves the company by itself, as the refusal says.
+			if (refusalCode(error) === 'location_out_of_scope') this.setsUpBooks.set(false);
 		} finally {
 			this.saving.set(false);
 		}

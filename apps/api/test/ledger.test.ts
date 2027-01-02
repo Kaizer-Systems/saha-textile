@@ -25,6 +25,10 @@ class MemoryBooks {
 	async chart(): Promise<ChartOfAccounts> {
 		return { groups: this.groups, ledgers: this.ledgers };
 	}
+	/** As the step read it then: what it adds after that doesn't show in it. */
+	async chartIn(): Promise<ChartOfAccounts> {
+		return { groups: [...this.groups], ledgers: [...this.ledgers] };
+	}
 	async seedChart(chart: ChartOfAccounts) {
 		if (this.groups.length) return false;
 		this.groups = chart.groups;
@@ -354,6 +358,14 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			groupId: 'grp_capital_account',
 		});
 		expect(books.ledgers.some((l) => l.systemKey === 'drawings')).toBe(true);
+		// Set up before anything read the chart: the kind's own chart is there whole, and nothing of another kind's.
+		const unread = setup({ kind: 'private_limited' });
+		await unread.service.setUpBooks('adm_owner');
+		const named = ({ groups, ledgers }: ChartOfAccounts) => [
+			groups.map((one) => [one.id, one.parentId, one.order]),
+			ledgers.map((one) => [one.id, one.groupId, one.roles]),
+		];
+		expect(named(await unread.books.chart())).toEqual(named(chart));
 		// The ledger module brings the templates library with it.
 		expect(new LedgerModule()).toBeInstanceOf(LedgerModule);
 	});

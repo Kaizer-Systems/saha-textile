@@ -266,9 +266,11 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 		it('deletes a swatch cut that a value replaced meanwhile, and a second request for it finds it gone', async () => {
 			const cutFrom = { assetId: await photo(), region: { x: 0, y: 0, width: 0.1, height: 0.1 } };
 			const [old, next] = [await photo({ cutFrom }), await photo({ cutFrom })];
-			const { updatedAt } = await service(app, TaxonomyService).saveAttribute(colour(old, null), OWNER_ID);
+			const taxonomy = service(app, TaxonomyService);
+			await taxonomy.saveAttribute(colour(old, null), OWNER_ID);
+			const read = (await taxonomy.listAttributes()).find(({ code }) => code === 'color');
 			await redis.shut();
-			await service(app, TaxonomyService).saveAttribute(colour(next, updatedAt as string), OWNER_ID);
+			await taxonomy.saveAttribute(colour(next, read?.updatedAt as string), OWNER_ID);
 			expect(await waits()).toEqual([`media_job:drop-cut:${old}`]);
 			const rows = await WaitingMessageModel.find({}).lean().exec();
 			await redis.openAgain();

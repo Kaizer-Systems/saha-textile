@@ -5,6 +5,7 @@ import {
 	type CreditNote,
 	GstReturnPrepare,
 	type Order,
+	type OrderBalance,
 	type ParcelPiece,
 	PriceAdjustmentWrite,
 } from '@saha-textile/contracts';
@@ -59,8 +60,9 @@ interface Sale {
 	/** One return for each of these, in this order. */
 	back: Pieces[];
 	coupon?: string;
-	/** So much promotional gift card money pays for a part of it. */
+	/** So much promotional gift card money pays for a part of it; such cards are for whole hundreds. */
 	promotionalINR?: number;
+	/** What a delivery costs for each piece. */
 	deliveryINR?: number;
 	abroadOfState?: true;
 	/** Cancelled once the other pieces have left. */
@@ -177,10 +179,10 @@ const SALES: Sale[] = [
 		undone: { note: 1, how: 'refund' },
 	},
 	{
-		of: '2 × ₹999 paid in full by promotional money',
-		bought: { p_999: 2 },
-		back: [{ p_999: 1 }, { p_999: 1 }],
-		promotionalINR: 1_998,
+		of: '2 × ₹1,000 paid in full by promotional money',
+		bought: { p_1000: 2 },
+		back: [{ p_1000: 1 }, { p_1000: 1 }],
+		promotionalINR: 2_000,
 		issued: [1, 0],
 	},
 	{
@@ -233,7 +235,7 @@ const SALES: Sale[] = [
 		bought: { p_999: 3, p_47: 4 },
 		cancelled: { p_999: 1, p_47: 1 },
 		back: [{ p_47: 2 }, { p_999: 1, p_47: 1 }, { p_999: 1 }],
-		promotionalINR: 250,
+		promotionalINR: 300,
 		issued: [2, 1, 0],
 	},
 ];
@@ -241,6 +243,8 @@ const SALES: Sale[] = [
 describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
 	let shop: DiscountShop;
+	/** What the sales of this file were charged for their delivery, which no return gives back. */
+	let deliveriesINR = 0;
 	const returns = () => service(app, ReturnsService);
 	const notes = new MongoCreditNoteRepository();
 
@@ -386,7 +390,9 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 			expect(sum([...COLUMNS.slice(0, 4).map((column) => note[column]), note.roundOffINR])).toBe(note.totalINR);
 			expect(Number.isInteger(note.totalINR)).toBe(true);
 		}
-		const deliveryINR = sale.deliveryINR ?? 0;
+		const deliveryINR = order.shipping?.chargeINR ?? 0;
+		expect(deliveryINR > 0).toBe(!!sale.deliveryINR);
+		deliveriesINR += deliveryINR;
 		// An invoice's lines are its goods; the delivery charge stands beside them.
 		const goods = invoice?.lines ?? [];
 		for (const column of COLUMNS) {
@@ -399,7 +405,8 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		expect(await inWallet()).toBe(WALLET - deliveryINR);
 		const kept = await shop.stored(order.id);
 		for (const draw of kept.giftCardDiscounts ?? []) expect(draw.refundedINR).toBe(draw.amountINR);
-		expect(kept.balance).toMatchObject({ totalINR: deliveryINR, dueINR: 0, paidAheadINR: 0 });
+		const { totalINR, creditedINR = 0, dueINR, paidAheadINR } = kept.balance as OrderBalance;
+		expect([totalINR - creditedINR, dueINR, paidAheadINR]).toEqual([deliveryINR, 0, 0]);
 		await expect(back(sale.back[0] as Pieces)).rejects.toThrow('return_too_many');
 
 		// The pieces are on the shelf, and the books stand as if nothing had been sold, but for the delivery.
@@ -435,7 +442,6 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		const rows = (draft.portal as { b2cs?: Record<string, number | string>[] }).b2cs ?? [];
 		const money = (row: Record<string, number | string>) =>
 			sum(['txval', 'iamt', 'camt', 'samt'].map((column) => Number(row[column] ?? 0)));
-		const kept = SALES.reduce((total, sale) => total + (sale.deliveryINR ?? 0), 0);
-		expect(rows.map(money).filter((amount) => amount !== 0)).toEqual([kept]);
+		expect(rows.map(money).filter((amount) => amount !== 0)).toEqual([deliveriesINR]);
 	});
 });

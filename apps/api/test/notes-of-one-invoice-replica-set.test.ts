@@ -9,7 +9,7 @@ import {
 	OrderModel,
 	ProductVariantModel,
 } from '@saha-textile/adapters-db-mongo';
-import { CouponWrite, type CreditNote, type Order } from '@saha-textile/contracts';
+import { CouponWrite, type CreditNote, type Order, type OrderBalance } from '@saha-textile/contracts';
 import { financialYearOfDay, istDay } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -81,6 +81,12 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 	const addsUp = (note: CreditNote) =>
 		expect(sum([note.taxableINR, note.cgstINR, note.sgstINR, note.igstINR, note.roundOffINR])).toBe(note.totalINR);
 
+	/** What the order comes to less what its notes took off it, what is due on it, and what was paid ahead. */
+	const worth = async (id: string) => {
+		const { totalINR, creditedINR = 0, dueINR, paidAheadINR } = (await shop.stored(id)).balance as OrderBalance;
+		return [totalINR - creditedINR, dueINR, paidAheadINR];
+	};
+
 	const two = async () => {
 		const { id, lineId } = await invoiced('p_odd', 2);
 		await shop.sent(id, { lineIds: [lineId] });
@@ -109,7 +115,7 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 			for (const column of ['taxableINR', 'cgstINR', 'sgstINR', 'roundOffINR', 'totalINR'] as const)
 				expect([column, sum(issued.map((note) => note[column]))]).toEqual([column, invoice?.[column]]);
 			for (const note of issued) await returns().refund(note.id, TO_WALLET, OWNER_ID);
-			expect((await shop.stored(id)).balance).toMatchObject({ totalINR: 0, dueINR: 0, paidAheadINR: 0 });
+			expect(await worth(id)).toEqual([0, 0, 0]);
 		}
 	});
 
@@ -174,7 +180,7 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 			);
 			const said = sum(inForce.map(({ totalINR }) => totalINR));
 			expect(money).toMatchObject({ owedBackINR: said, toRefundINR: 0, dueINR: 0 });
-			expect(order.balance).toMatchObject({ totalINR: 2_497 - said, dueINR: 0, paidAheadINR: 0 });
+			expect(await worth(id)).toEqual([2_497 - said, 0, 0]);
 			return (await now(cancelled?.id as string)).totalINR;
 		};
 		const steps = [await agree()];
@@ -203,6 +209,6 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 		standing.forEach(addsUp);
 		expect(sum(standing.map(({ totalINR }) => totalINR))).toBe(2_497);
 		for (const note of standing) await returns().refund(note.id, TO_WALLET, OWNER_ID);
-		expect((await shop.stored(id)).balance).toMatchObject({ totalINR: 0, dueINR: 0, paidAheadINR: 0 });
+		expect(await worth(id)).toEqual([0, 0, 0]);
 	});
 });

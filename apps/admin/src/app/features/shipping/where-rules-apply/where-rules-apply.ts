@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -33,6 +34,8 @@ import type {
 /** The exception popup as edited (brief as02). */
 interface ExceptionDraft {
 	id: string | null;
+	/** Of the exception the pop-up was filled from; null for a new one. */
+	updatedAt: string | null;
 	kind: 'category' | 'product';
 	categoryId: string;
 	includeSubcategories: boolean;
@@ -58,7 +61,7 @@ const choiceOf = (value: string): ShippingExceptionChoice =>
 @Component({
 	selector: 'app-where-rules-apply',
 	templateUrl: './where-rules-apply.html',
-	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule, ReadFailed],
+	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule, ReadFailed, Select2, Select2OptionDirective],
 })
 export class WhereRulesApply {
 	private readonly gateway = inject(ShippingGateway);
@@ -166,6 +169,7 @@ export class WhereRulesApply {
 			exception
 				? {
 						id: exception.id,
+						updatedAt: exception.updatedAt ?? null,
 						kind: exception.target.kind,
 						categoryId: exception.target.kind === 'category' ? exception.target.categoryId : '',
 						includeSubcategories:
@@ -185,6 +189,7 @@ export class WhereRulesApply {
 					}
 				: {
 						id: null,
+						updatedAt: null,
 						kind: 'category',
 						categoryId: '',
 						includeSubcategories: true,
@@ -248,7 +253,7 @@ export class WhereRulesApply {
 			note: draft.note.trim(),
 		};
 		this.saving.set(true);
-		this.gateway.saveException(draft.id, body).subscribe({
+		this.gateway.saveException(draft.id, body, draft.updatedAt).subscribe({
 			next: () => {
 				this.openPopup?.close();
 				this.saved('ship_exception_saved');

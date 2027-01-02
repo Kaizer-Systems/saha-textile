@@ -356,6 +356,33 @@ describe('Cancel and refund a paid order (C1)', () => {
 		expect(unpaid.refundsOnCancel()).toBe(false);
 	});
 
+	it('offers no cash out of a box of a location the person doesn’t work at, and waits for another way (R4-18)', async () => {
+		const { popup, chart } = setup();
+		const books = {
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+				{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			],
+			ledgers: [
+				{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true },
+				{ id: 'led_cash', name: 'Gariahat till', groupId: 'g_cash', active: true },
+			],
+			othersCashBoxes: ['led_cash'],
+		};
+		chart.mockReturnValueOnce(of(books));
+		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'cash', gateway: null }] }));
+		await settled();
+		popup.to.set('cancelled');
+		await vi.waitFor(() => expect(popup.noCash()).toBe('none_here'));
+		expect([popup.cashLedgers(), popup.noLedgers()]).toEqual([[], 'none']);
+		popup.rowChoices.set({ pay_1: { ...ownChoice('cash'), reference: 'Till 2 slip' } });
+		expect(popup.canSave()).toBe(false);
+		popup.rowChoices.set({
+			pay_1: { ...ownChoice('cash'), open: true, how: 'bank_transfer', reference: 'UTR0001' },
+		});
+		expect(popup.canSave()).toBe(true);
+	});
+
 	it('pays nothing by hand when the books can’t be read: the row waits for a ledger', async () => {
 		const { popup, chart } = setup();
 		chart.mockReturnValueOnce(throwError(() => new Error('down')));
@@ -450,6 +477,32 @@ describe('Cancel and refund a paid order (C1)', () => {
 			const shipped = orders.changeStatus.mock.lastCall?.[1].shipped;
 			expect(shipped).toMatchObject({ extraDeliveryINR: 0 });
 			expect(shipped).not.toHaveProperty('pieces');
+		});
+
+		it('has no row for a line its stock-out note left out whole, and counts the others without what was left out', async () => {
+			const { popup, orders } = setup();
+			const order = parcelDetail({ parcels: { leftByLine: { a: 1, c: 1 }, itemsByShipment: {} } });
+			const leftOut = [{ quantity: 1, reason: 'damaged' }];
+			order.order.lines = [
+				line('a', 2, { leftOut }),
+				line('b', 1, { leftOut }),
+				line('c', 1),
+			] as unknown as AdminOrderDetail['order']['lines'];
+			popup.start(order);
+			await settled();
+			pick(popup, 'shipped');
+			expect(popup.pieceRows().map((row) => [row.lineId, row.onOrder, row.earlier, row.left])).toEqual([
+				['a', 1, 0, 1],
+				['c', 1, 0, 1],
+			]);
+			expect([popup.split(), popup.parcelItems()]).toEqual([false, 2]);
+			// One of them waits for a second parcel: only the other good one is named in this one.
+			popup.setCount('c', 0);
+			typed(popup);
+			await popup.save();
+			expect(orders.changeStatus.mock.lastCall?.[1].shipped).toMatchObject({
+				pieces: [{ lineId: 'a', quantity: 1 }],
+			});
 		});
 
 		it('splits by lowering a number, with the extra charge prefilled ₹0 (A2)', async () => {

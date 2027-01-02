@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { DOCUMENT_FORMATS_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -43,7 +44,7 @@ export const SIGNATURE_SIZES = [
 @Component({
 	selector: 'app-signature-panel',
 	templateUrl: './signature-panel.html',
-	imports: [FormsModule, TranslocoModule, TitleCaseDirective],
+	imports: [FormsModule, TranslocoModule, TitleCaseDirective, Select2, Select2OptionDirective],
 	// The saved signature on clear paper: squares show what is clear, as in the picker.
 	styles: `
 		.docf-sig-thumb {

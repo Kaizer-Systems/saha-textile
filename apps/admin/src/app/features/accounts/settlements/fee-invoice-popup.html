@@ -14,22 +14,33 @@
 			<label
 				class="form-label-title"
 				for="fee_provider"
+				id="fee_provider_label"
 			>
 				{{ 'fee_provider' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="fee_provider"
-				[ngModel]="methodRowId()"
-				(ngModelChange)="pick($event)"
+				ariaLabelledby="fee_provider_label"
+				[value]="methodRowId()"
+				(update)="pick($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (p of providers(); track p.id) {
-				<option [value]="p.id">{{ p.name.en }}@if (p.merchantId) { · MID {{ p.merchantId }} }</option>
+				<ng-option
+					[value]="p.id"
+					[label]="p.name.en + (p.merchantId ? ' · MID ' + p.merchantId : '')"
+				/>
 				} @for (b of banks(); track b.id) {
-				<option [value]="bankInvoiceOf(b.id)">{{ b.name }}</option>
+				<ng-option
+					[value]="bankInvoiceOf(b.id)"
+					[label]="b.name"
+				/>
 				}
-			</select>
+			</select2>
 			@if (listUnread()) {
 			<small
 				class="help-text d-block"

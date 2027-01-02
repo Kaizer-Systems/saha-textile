@@ -99,6 +99,8 @@ export interface ProductVariantRepository {
 	findBySku(sku: string, audience?: CatalogAudience): Promise<ProductVariant | null>;
 	findByOptionSelectionHash(productId: string, hash: string): Promise<ProductVariant | null>;
 	listForProduct(productId: string, audience?: CatalogAudience): Promise<ProductVariant[]>;
+	/** Every variant of a product as the open step leaves it; `listForProduct` reads what was saved before the step. */
+	listInStep(productId: string, context: TransactionContext): Promise<ProductVariant[]>;
 	/** One read for a whole listing. */
 	listForProducts(productIds: readonly string[], audience?: CatalogAudience): Promise<ProductVariant[]>;
 	list(filter: VariantFilter): Promise<Paginated<ProductVariant>>;
@@ -149,6 +151,11 @@ export interface BundlePriceMethodRepository {
 	findById(id: string): Promise<BundlePriceMethod | null>;
 	findByCode(code: string): Promise<BundlePriceMethod | null>;
 	save(method: BundlePriceMethod): Promise<BundlePriceMethod>;
+	/**
+	 * Holds the method for the save of a set priced by it, in that save's step. Deleting it at the same moment meets the
+	 * hold, so whichever comes later runs again with what the other saved. False when the method is gone.
+	 */
+	hold(id: string): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 }
 
@@ -248,7 +255,7 @@ export interface ReviewFilter extends PageQuery {
  * Reviews and their aggregates.
  *
  * `hasVerifiedPurchase` backs the locked precondition that only a customer who actually
- * bought the product may review it. `recomputeAggregate` must read APPROVED reviews only
+ * bought the product may review it; a product a stock-out note left out of the order whole was never delivered (`orderBrought`). `recomputeAggregate` must read APPROVED reviews only
  * — pending and rejected content must never influence the public rating or its SEO
  * markup — and it runs in the same transaction as the moderation decision that triggered
  * it, so the aggregate can never disagree with the reviews behind it.
@@ -257,9 +264,9 @@ export interface ReviewRepository {
 	findById(reviewId: string): Promise<Review | null>;
 	listApprovedForProduct(productId: string, page: PageQuery): Promise<Paginated<Review>>;
 	list(filter: ReviewFilter): Promise<Paginated<Review>>;
-	/** Whether this user has a delivered order line for this product. */
+	/** Whether a delivered order brought this user this product. */
 	hasVerifiedPurchase(input: { userId: string; productId: string }): Promise<boolean>;
-	/** The newest delivered order of this user that holds this product, or null. */
+	/** The newest delivered order that brought this user this product, or null. */
 	findReviewableOrderId(input: { userId: string; productId: string }): Promise<string | null>;
 	/** A customer's own review of one product, whatever its status (one per customer and product). */
 	findByUserAndProduct(input: { userId: string; productId: string }): Promise<Review | null>;

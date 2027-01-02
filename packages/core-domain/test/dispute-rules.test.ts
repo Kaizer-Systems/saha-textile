@@ -3,12 +3,16 @@ import { describe, expect, it } from 'vitest';
 import {
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
+	casesWaiting,
+	disputableLeft,
 	DISPUTE_LEDGERS,
 	disputedShareINR,
+	disputedWithWaiting,
 	disputeLostPosting,
 	disputeOpenPosting,
 	disputeWonPosting,
 	lostSplit,
+	standingDispute,
 } from '../src/disputes/dispute-rules';
 
 /** Payment disputes and chargebacks (30 Nov 2026): the three stages' books. */
@@ -16,6 +20,39 @@ import {
 const money = { role: 'gateway_clearing' };
 const total = (rows: { debitPaise?: number; creditPaise?: number }[]) =>
 	rows.reduce((sum, row) => sum + (row.debitPaise ?? 0) - (row.creditPaise ?? 0), 0);
+
+describe('the cases of one payment (audit A-44)', () => {
+	const case_ = (status: 'draft' | 'open' | 'won' | 'lost', amount = 40, paymentId = 'pay_1') => ({
+		status,
+		amount,
+		paymentId,
+	});
+
+	it('finds the one still to be decided, a draft or an open one, and none of another payment', () => {
+		expect(standingDispute([case_('won'), case_('draft')], 'pay_1')).toEqual(case_('draft'));
+		expect(standingDispute([case_('lost'), case_('open')], 'pay_1')).toEqual(case_('open'));
+		expect(standingDispute([case_('won'), case_('lost'), case_('open', 40, 'pay_2')], 'pay_1')).toBeUndefined();
+	});
+
+	it('leaves what lost cases have not taken of the payment, never less than nothing', () => {
+		const payment = { id: 'pay_1', amount: 100.1 };
+		expect(disputableLeft(payment, [])).toBe(100.1);
+		expect(disputableLeft(payment, [case_('lost', 40.05), case_('won'), case_('lost', 60, 'pay_2')])).toBe(60.05);
+		expect(disputableLeft(payment, [case_('lost', 60), case_('lost', 60)])).toBe(0);
+	});
+
+	it('keeps a case about another part waiting, and one chargeback told twice as the one it is', () => {
+		const told = (caseId: string, amount: number) => ({ caseId, amount }) as never;
+		const reversal = told('REV-1', 40);
+		const other = told('PP-D-2', 15.55);
+		const otherCases = [reversal, other, told('REV-2', 15.55), told('PP-D-3', 20)];
+		expect(casesWaiting({ amount: 40 })).toEqual([]);
+		expect(casesWaiting({ amount: 40, otherCases: [reversal] })).toEqual([]);
+		expect(casesWaiting({ amount: 40, otherCases })).toEqual([other, told('PP-D-3', 20)]);
+		expect(disputedWithWaiting({ amount: 40, otherCases: [reversal] })).toBe(40);
+		expect(disputedWithWaiting({ amount: 40, otherCases })).toBe(75.55);
+	});
+});
 
 describe('a dispute’s books', () => {
 	it('adds the three ledgers in their agreed groups', () => {

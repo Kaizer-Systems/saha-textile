@@ -175,6 +175,22 @@ const storedBytes = (asset: MediaAsset): number =>
 /** The name a file shows: its Media name, else its web file name. */
 export const fileName = (asset: MediaAsset): string => asset.displayName ?? asset.slug;
 
+/** One thing a move moved: where it was, and the name it got there when its own was taken. Undo reads it. */
+interface MediaMoved {
+	type: 'file' | 'folder';
+	id: string;
+	from: string | null;
+	named?: { before: string; now: string };
+}
+
+/** One name changed. */
+interface MediaRenamed {
+	type: 'file' | 'folder';
+	id: string;
+	from: string;
+	to: string;
+}
+
 /**
  * The Media page as a file manager (media build step 1, brief revision 6): folders, moves, Trash,
  * restore, stars, the duplicate check, Activity and Undo. Every change is audited under
@@ -458,7 +474,7 @@ export class MediaLibraryService {
 				siblings.filter((row) => row.id !== id).map((row) => row.name),
 			);
 			await this.folders.save({ ...folder, name });
-			const renames = [{ type: 'folder', id, from: folder.name }];
+			const renames = [{ type: 'folder', id, from: folder.name, to: name }];
 			return this.record(actor, 'media.rename', { renames }, id, context);
 		});
 		return { done: 1, inUse: [], undoId };
@@ -472,8 +488,9 @@ export class MediaLibraryService {
 			const current = fileName(asset);
 			const wanted = renameKeepingExtension(current, clean);
 			const taken = (await this.files.namesIn(asset.folderId ?? null)).filter((name) => name !== current);
-			await this.files.rename(id, freeName(wanted, taken));
-			const renames = [{ type: 'file', id, from: current }];
+			const name = freeName(wanted, taken);
+			await this.files.rename(id, name);
+			const renames = [{ type: 'file', id, from: current, to: name }];
 			return this.record(actor, 'media.rename', { renames }, id, context);
 		});
 		return { done: 1, inUse: [], undoId };
@@ -483,7 +500,7 @@ export class MediaLibraryService {
 		return this.step(async (context) => {
 			const target = request.toFolderId ? await this.requireFolder(request.toFolderId) : null;
 			if (target?.trashedAt) throw refuse('target_in_trash');
-			const moves: { type: 'file' | 'folder'; id: string; from: string | null }[] = [];
+			const moves: MediaMoved[] = [];
 			for (const id of request.folderIds) {
 				const folder = await this.requireFolder(id);
 				const refusal = folderMoveRefusal(folder, target);
@@ -499,10 +516,16 @@ export class MediaLibraryService {
 			// Names stay unique in the folder they arrive in: "(1)", "(2)".
 			const taken = await this.files.namesIn(target?.id ?? null);
 			for (const asset of moving) {
-				const name = freeName(fileName(asset), taken);
-				if (name !== fileName(asset)) await this.files.rename(asset.id, name);
+				const before = fileName(asset);
+				const name = freeName(before, taken);
+				if (name !== before) await this.files.rename(asset.id, name);
 				taken.push(name);
-				moves.push({ type: 'file', id: asset.id, from: asset.folderId ?? null });
+				moves.push({
+					type: 'file',
+					id: asset.id,
+					from: asset.folderId ?? null,
+					...(name === before ? {} : { named: { before, now: name } }),
+				});
 			}
 			await this.files.moveTo(
 				moving.map((asset) => asset.id),
@@ -1268,43 +1291,77 @@ export class MediaLibraryService {
 		};
 	}
 
+	/**
+	 * Puts back what a move moved, each to the folder and under the name it had; how many. What somebody moved again, put
+	 * in Trash or renamed since stays as they left it.
+	 */
+	private async undoMove(moves: readonly MediaMoved[], to: string | null): Promise<number> {
+		let back = 0;
+		for (const { type, id, from, named } of moves) {
+			if (type === 'folder') {
+				const folder = await this.folders.findById(id);
+				if (!folder || folder.trashedAt || folder.parentId !== to) continue;
+				const parent = from ? await this.folders.findById(from) : null;
+				await this.folders.move(id, from, ancestorsUnder(parent));
+			} else {
+				const [asset] = await this.assets.findManyByIds([id]);
+				if (!asset || asset.trashedAt || (asset.folderId ?? null) !== to) continue;
+				const now = fileName(asset);
+				const name = freeName(named?.now === now ? named.before : now, await this.files.namesIn(from));
+				if (name !== now) await this.files.rename(id, name);
+				await this.files.moveTo([id], from);
+			}
+			back += 1;
+		}
+		await this.recount([to, ...moves.map((move) => move.from)]);
+		return back;
+	}
+
+	/** Gives back the names a rename changed, unless somebody has renamed them again since; how many. */
+	private async undoRename(renames: readonly MediaRenamed[]): Promise<number> {
+		let back = 0;
+		for (const { type, id, from, to } of renames) {
+			if (type === 'folder') {
+				const folder = await this.folders.findById(id);
+				if (folder?.name !== to) continue;
+				await this.folders.save({ ...folder, name: from });
+			} else {
+				const [asset] = await this.assets.findManyByIds([id]);
+				if (!asset || fileName(asset) !== to) continue;
+				await this.files.rename(id, from);
+			}
+			back += 1;
+		}
+		return back;
+	}
+
 	/** S1: reverses a move, a rename or a Trash, once, by the person who did it. */
 	async undo(actor: string, undoId: string): Promise<MediaOperationResult> {
 		const recent = await this.audit.list({ entityType: 'media', page: 1, pageSize: 50 } as never);
 		const entry = recent.items.find((row) => row.id === undoId && row.actorUserId === actor);
 		if (!entry || recent.items.some((row) => row.metadata?.['undoes'] === undoId)) throw refuse('nothing_to_undo');
-		const meta = (entry.metadata ?? {}) as Record<string, unknown>;
+		const meta = (entry.metadata ?? {}) as {
+			moves?: MediaMoved[];
+			to?: string | null;
+			renames?: MediaRenamed[];
+			files?: string[];
+			inside?: string[];
+			folders?: string[];
+		};
 		// One line undoes one line: pressed twice at the same moment, the second finds it written.
 		const undone = `audit_undo_${undoId}`;
 		await this.step(async (context) => {
 			if (await this.audit.findById(undone)) throw refuse('nothing_to_undo');
-			if (entry.action === 'media.move') {
-				for (const move of (meta['moves'] as { type: string; id: string; from: string | null }[]) ?? []) {
-					if (move.type === 'file') await this.files.moveTo([move.id], move.from);
-					else {
-						const parent = move.from ? await this.folders.findById(move.from) : null;
-						await this.folders.move(move.id, move.from, ancestorsUnder(parent));
-					}
-				}
-				await this.recount([
-					(meta['to'] as string | null) ?? null,
-					...((meta['moves'] as { from: string | null }[]) ?? []).map((move) => move.from),
-				]);
-			} else if (entry.action === 'media.rename') {
-				for (const rename of (meta['renames'] as { type: string; id: string; from: string }[]) ?? []) {
-					if (rename.type === 'file') await this.files.rename(rename.id, rename.from);
-					else {
-						const folder = await this.requireFolder(rename.id);
-						await this.folders.save({ ...folder, name: rename.from });
-					}
-				}
-			} else if (entry.action === 'media.trash') {
-				await this.restore(actor, {
-					fileIds: [...((meta['files'] as string[]) ?? []), ...((meta['inside'] as string[]) ?? [])],
-					folderIds: (meta['folders'] as string[]) ?? [],
-					whenFolderGone: 'restore_folder',
-				});
-			} else throw refuse('nothing_to_undo');
+			let back = 0;
+			if (entry.action === 'media.move') back = await this.undoMove(meta.moves ?? [], meta.to ?? null);
+			else if (entry.action === 'media.rename') back = await this.undoRename(meta.renames ?? []);
+			else if (entry.action === 'media.trash') {
+				const { files = [], inside = [], folders = [] } = meta;
+				const restored = { fileIds: [...files, ...inside], folderIds: folders };
+				back = (await this.restore(actor, { ...restored, whenFolderGone: 'restore_folder' })).done;
+			}
+			// Nothing is as that line left it, so nothing was put back: never "Undone".
+			if (!back) throw refuse('nothing_to_undo');
 			await this.record(actor, 'media.undo', { undoes: undoId }, null, context, undone);
 		});
 		return { done: 1, inUse: [], undoId: null };

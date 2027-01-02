@@ -21,7 +21,7 @@ import {
 	type LeaveType as CoreLeaveType,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Option } from 'ng-select2-component';
+import { Select2, type Select2Option, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -216,6 +216,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		HasPermissionDirective,
 		TitleCaseDirective,
 		Select2,
+		Select2OptionDirective,
 		OpeningPayTable,
 		DateBox,
 		TimeBox,

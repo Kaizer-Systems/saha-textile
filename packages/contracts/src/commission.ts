@@ -737,6 +737,10 @@ export const CommissionExceptionWrite = CommissionException.omit({
 });
 export type CommissionExceptionWrite = z.infer<typeof CommissionExceptionWrite>;
 
+/** `PUT /admin/commission/exceptions/:id`: with the `updatedAt` of the exception it was filled from. */
+export const CommissionExceptionUpdate = CommissionExceptionWrite.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type CommissionExceptionUpdate = z.infer<typeof CommissionExceptionUpdate>;
+
 /* ---------------------------------------------------------------------------------------------- */
 /* The counter (a1, a2, f2) and the bill's salesman                                               */
 /* ---------------------------------------------------------------------------------------------- */

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { SAID_REFUSALS, saidRefusalKey } from './said-refusals';
+import { SAID_NAMED, SAID_REFUSALS, refusedField, refusedParts, saidRefusal, saidRefusalKey } from './said-refusals';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 
@@ -25,14 +25,58 @@ describe('the refusals every page says the same way', () => {
 		expect([en, bn].every((words) => words.ship_err_stale_revision.length > 0)).toBe(true);
 	});
 
+	it('names the field or the part of a form that was refused, and none for any other failure', () => {
+		const at = (...path: unknown[]) => ({ error: { error: { issues: [{ code: 'person_above_you', path }] } } });
+		expect([at('role'), at('places', 0), at(), new Error('down')].map(refusedField)).toEqual([
+			'role',
+			'places',
+			'',
+			'',
+		]);
+	});
+
+	it('names every part of a form that was refused, with its reason and what the words need', () => {
+		const params = { countryCode: 'GB' };
+		const issues = [
+			{ path: ['addresses', 1, 'countryCode'], code: 'country_not_offered', message: 'In English', params },
+			{ path: ['addresses', 0, 'line1'], message: 'english_letters_only' },
+			{ path: 'request', code: 'body_invalid' },
+			{},
+		];
+		expect(refusedParts({ error: { error: { issues } } })).toEqual([
+			{ path: ['addresses', '1', 'countryCode'], code: 'country_not_offered', params },
+			{ path: ['addresses', '0', 'line1'], code: 'english_letters_only', params: {} },
+			{ path: [], code: 'body_invalid', params: {} },
+			{ path: [], code: '', params: {} },
+		]);
+		expect([null, new Error('down')].map(refusedParts)).toEqual([[], []]);
+	});
+
 	it('leaves any other failure to its own words', () => {
 		expect(saidRefusalKey(refused('stale_revision'))).toBeNull();
 		expect(saidRefusalKey(new Error('down'))).toBeNull();
+	});
+
+	it('finds the refusals whose words stand under another key', () => {
+		expect(saidRefusalKey(refused('pin_unknown'))).toBe('ord_pin_unknown');
+		expect(saidRefusalKey(refused('size_needed'))).toBe('refused_choices_needed');
+	});
+
+	it('gives the sentence with the figures that came with the refusal, and nothing for any other failure', () => {
+		const say = vi.fn((key: string) => key);
+		const short = { code: 'password_too_short', message: 'In English', path: ['password'], params: { least: 12 } };
+		expect(saidRefusal({ error: { error: { issues: [short] } } }, { translate: say as never })).toBe(
+			'refused_password_too_short',
+		);
+		expect(say).toHaveBeenCalledWith('refused_password_too_short', { least: 12 });
+		expect(saidRefusal(new Error('down'), { translate: say as never })).toBeNull();
 	});
 
 	it('has words for each of them in both languages', () => {
 		const words: Record<string, string>[] = [en, bn];
 		for (const code of SAID_REFUSALS)
 			for (const language of words) expect(language[`refused_${code}`], code).toBeTruthy();
+		for (const key of Object.values(SAID_NAMED))
+			for (const language of words) expect(language[key], key).toBeTruthy();
 	});
 });

@@ -573,6 +573,7 @@ describe('categories and attributes', () => {
 		}) as never;
 	const attribute = (code: string) =>
 		({
+			expectedUpdatedAt: null,
 			code,
 			label: both,
 			defaultRole: 'filter_only',

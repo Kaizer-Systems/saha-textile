@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { SHIPPING_FIELD_TYPES, SHIPPING_OPERATORS_BY_TYPE, valueShape } from '@saha-textile/core-domain/shipping';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { FIELD_GROUPS, fieldKey, newCondition, newGroup, operatorKey } from '@core/shipping/blocks';
 
@@ -29,7 +30,7 @@ export interface SrbCategoryOption {
 @Component({
 	selector: 'app-srb-group',
 	templateUrl: './srb-group.html',
-	imports: [FormsModule, NgbDropdownModule, TranslocoModule],
+	imports: [FormsModule, NgbDropdownModule, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class SrbGroup {
 	readonly group = input.required<ShippingConditionGroup>();
@@ -38,6 +39,8 @@ export class SrbGroup {
 	readonly lineFacts = input(true);
 	readonly errorIds = input<ReadonlySet<string>>(new Set());
 	readonly categories = input<readonly SrbCategoryOption[]>([]);
+	/** The same for the list several are picked from; it is given its picks once these are read (an early pick finds no row). */
+	readonly categoryOptions = computed(() => this.categories().map((c) => ({ value: c.id, label: c.label })));
 	/** True for the top group of an "If" (its first condition says IF; nested groups say Group). */
 	readonly top = input(true);
 	/** The add-condition and and/or controls; the top group of an "If" shows them at the block's bottom. */
@@ -143,12 +146,7 @@ export class SrbGroup {
 		this.setValue(index, condition, range[0] !== null && range[1] !== null ? [range[0], range[1]] : null);
 	}
 
-	selectedList(value: ShippingConditionValue | null): string[] {
-		return Array.isArray(value) ? (value as string[]) : [];
-	}
-
-	pickCategories(index: number, condition: ShippingCondition, select: HTMLSelectElement) {
-		const chosen = Array.from(select.selectedOptions).map((option) => option.value);
+	pickCategories(index: number, condition: ShippingCondition, chosen: string[]) {
 		this.setValue(index, condition, chosen.length ? chosen : null);
 	}
 

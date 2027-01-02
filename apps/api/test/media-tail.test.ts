@@ -215,12 +215,17 @@ describe('store links, image profiles, the Brand Kit and share links: the last c
 	it('drops the stored version of a picture the Brand Kit no longer uses', async () => {
 		const set = vi.fn(async () => undefined);
 		const brand = withParts(BrandService, {
-			settings: { get: async () => null, set },
+			settings: { stored: async () => ({ value: null, updatedAt: null }), set },
 			kit: { invalidate: vi.fn() },
 			log: NO_SETTINGS_LOG,
 		});
 		expect(
-			(await brand.save({ logoAssetId: null, imageVersions: { med_old: 'v2' } } as never, null)).imageVersions,
+			(
+				await brand.save(
+					{ logoAssetId: null, imageVersions: { med_old: 'v2' }, expectedUpdatedAt: null } as never,
+					null,
+				)
+			).imageVersions,
 		).toEqual({});
 	});
 

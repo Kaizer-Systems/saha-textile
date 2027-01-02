@@ -44,7 +44,7 @@ export function piecesWords(
 	const tenths = lines.filter((l) => l.soldBy === 'metre').reduce((sum, l) => sum + l.quantity, 0);
 	return [
 		...(pieces || !tenths ? [t(pieces === 1 ? 'tr_multi_piece_one' : 'tr_multi_pieces', { count: pieces })] : []),
-		...(tenths ? [quantityText(tenths, 'metre')] : []),
+		...(tenths ? [quantityText(tenths, 'metre', t)] : []),
 	].join(' + ');
 }
 
@@ -228,7 +228,7 @@ export class RequestReviewPopup {
 	}
 
 	text(quantity: number, soldBy: 'piece' | 'metre'): string {
-		return quantityText(quantity, soldBy);
+		return quantityText(quantity, soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	/** "1 request · 2 items · 3 pieces". */

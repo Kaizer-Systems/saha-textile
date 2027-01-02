@@ -39,6 +39,7 @@ import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { dateRulesCopy } from './date-rules-copy';
+import { STEP } from './steps';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -242,7 +243,7 @@ function harness() {
 	);
 	/** Settings › Date rules' planning horizon, which a test may shorten. */
 	const horizon = { now: {} as { horizonMonths?: number } };
-	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
+	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn(async () => true) };
 	const admin = new EventsAdminService(
 		events,
 		config,
@@ -688,6 +689,7 @@ describe('an event changed while something long runs on it', () => {
 		const send = vi.fn(async ({ destination }: { destination: string }) => {
 			sent.push(destination);
 			if (sent.length === 1) await during();
+			return { status: 'sent' };
 		});
 		const consents = {
 			recipients: async function* (channel: string) {
@@ -822,6 +824,7 @@ describe('an event changed while something long runs on it', () => {
 		]);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'event.sale.message', metadata: { messages: 7, finished: true } }),
+			expect.anything(),
 		);
 	});
 });
@@ -883,7 +886,7 @@ describe('the event message', () => {
 	});
 
 	/** The consent store's recipients by channel; the cookie box is never read for messages. */
-	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = []) {
+	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = [], status = 'sent') {
 		const lists: Record<string, unknown[]> = {
 			email: [
 				person('c1', 'a@example.com', 'bn'),
@@ -904,7 +907,7 @@ describe('the event message', () => {
 		const notifications = {
 			send: vi.fn(async ({ destination }: { destination: string }) => {
 				if (destination === 'c@example.com') throw new Error('provider down');
-				return undefined;
+				return { status };
 			}),
 		};
 		const sender = new EventMessenger(
@@ -967,6 +970,14 @@ describe('the event message', () => {
 		}
 	});
 
+	it('counts only the messages that went', async () => {
+		for (const status of ['failed', 'suppressed_no_consent', 'queued']) {
+			const { sender, notifications } = messenger(true, true, [], status);
+			expect(await sender.announce(event())).toBe(0);
+			expect(notifications.send).toHaveBeenCalledTimes(3);
+		}
+	});
+
 	it('sends one person’s offer SMS (when its window opens) with the event link and the person’s stop link', async () => {
 		// Publish only batches the SMS (held-offer-sms.test.ts); the job sends each through this when it is due.
 		const { sender, notifications } = messenger(true, true);
@@ -987,10 +998,8 @@ describe('the event message', () => {
 
 	it('sends the test in every language, with empty times and the home page when unset', async () => {
 		const { sender, notifications } = messenger();
-		await sender.test(
-			event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
-			'owner@sahatextile.com',
-		);
+		const bare = event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} });
+		expect(await sender.test(bare, 'owner@sahatextile.com')).toBe(true);
 		expect(notifications.send).toHaveBeenCalledTimes(2);
 		expect(notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({
@@ -1006,7 +1015,12 @@ describe('the event message', () => {
 				},
 			}),
 		);
-		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
+		expect(await messenger(true, false).sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		// One that did not go in one language is not a test that went.
+		const refused = messenger();
+		refused.notifications.send.mockResolvedValueOnce({ status: 'failed' });
+		expect(await refused.sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		expect(refused.notifications.send).toHaveBeenCalledTimes(2);
 		// Every kind of event has its message: the rows Settings › Notifications lists.
 		expect(EVENT_TEMPLATE_KEYS).toEqual({ sale: 'sale_announcement', launch: 'new_launch_announcement' });
 	});
@@ -1021,6 +1035,7 @@ describe('shop reads of variants during a sale', () => {
 		const inner = {
 			...h.variantRepo,
 			findById: vi.fn(async (id: string) => h.variants.find((row) => row.id === id) ?? null),
+			listInStep: vi.fn(async (id: string) => h.variants.filter((row) => row.productId === id)),
 		};
 		const repo = new SaleAwareVariantRepository(inner as never, h.book);
 		expect((await repo.findById('v_P3-A', 'public'))?.salePriceINR).toBe(1_600);
@@ -1030,6 +1045,8 @@ describe('shop reads of variants during a sale', () => {
 		expect(await repo.findBySku('missing', 'public')).toBeNull();
 		expect(await repo.findByOptionSelectionHash('p3', 'hash')).toBeNull();
 		expect((await repo.listForProducts(['p3'], 'public'))[0]?.salePriceINR).toBe(1_600);
+		expect((await repo.listInStep('p3', STEP))[0]?.salePriceINR).toBeNull();
+		expect(inner.listInStep).toHaveBeenCalledWith('p3', STEP);
 		const page = await repo.list({ audience: 'public' } as never);
 		expect(page.items.find((row) => row.sku === 'P3-A')?.salePriceINR).toBe(1_600);
 		await repo.saveMany([]);
@@ -1373,6 +1390,30 @@ describe('the admin service edges', () => {
 		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
 	});
 
+	it('names every product that is not ready when a scheduled launch is saved, each on its own', async () => {
+		// One with both names, one whose Bengali name is missing and one with no name at all.
+		h.products.set('d1', { ...product('d1', [], 'draft'), title: { en: 'Red saree', bn: 'লাল শাড়ি' } } as never);
+		h.products.set('d3', { ...product('d3', [], 'draft'), title: { en: 'Blue saree' } } as never);
+		h.products.set('d4', { ...product('d4', [], 'draft'), title: {} } as never);
+		const body = launchBody(h, {
+			categoryIds: [],
+			tagIds: [],
+			productIds: ['p1', 'd1', 'd3', 'd4'],
+			heldProductIds: [],
+		});
+		const created = await h.admin.create(body, null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.builder.gapsFor.mockResolvedValue([{ field: 'description', locale: 'bn' }]);
+		const line = (target: string, message: string) => ({ path: ['not_ready', target], message, code: 'not_ready' });
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: {
+				message: 'event_refused',
+				// The names the office uses on every list: the English one, and the SKU where there is none.
+				issues: [line('d1', 'Red saree'), line('d3', 'Blue saree'), line('d4', 'D4')],
+			},
+		});
+	});
+
 	it('loses Publish and Unpublish races gracefully', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		// Two people press Publish at once: one publishes, the other is told it is published.
@@ -1423,6 +1464,8 @@ describe('the admin service edges', () => {
 			expect.objectContaining({ id: created.id }),
 			'owner@sahatextile.com',
 		);
+		h.messenger.test.mockResolvedValueOnce(false);
+		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: false });
 	});
 });
 

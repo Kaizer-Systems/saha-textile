@@ -162,6 +162,17 @@ export async function openDropdown(field: Locator): Promise<void> {
 	await expect(field.locator('.select2-container--open').first()).toBeAttached();
 }
 
+/** Picks a row of a theme dropdown: the one holding these words, the one a pattern finds, or the nth (the first is 0). */
+export async function pickFrom(field: Locator, row: string | RegExp | number): Promise<void> {
+	await openDropdown(field);
+	const rows = field.locator('.select2-results__option');
+	await (typeof row === 'number' ? rows.nth(row) : rows.filter({ hasText: row })).click();
+	await expect(field.locator('.select2-container--open')).toHaveCount(0);
+}
+
+/** What a theme dropdown shows as picked. */
+export const pickedIn = (field: Locator): Locator => field.locator('.select2-selection__rendered');
+
 /**
  * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
  * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts

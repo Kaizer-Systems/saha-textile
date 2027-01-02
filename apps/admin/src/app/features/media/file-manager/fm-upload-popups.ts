@@ -1,5 +1,14 @@
 import { CurrencyPipe, NgTemplateOutlet } from '@angular/common';
-import { Component, type TemplateRef, computed, inject, viewChild } from '@angular/core';
+import {
+	afterNextRender,
+	Component,
+	computed,
+	inject,
+	Injector,
+	signal,
+	type TemplateRef,
+	viewChild,
+} from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from '@ng-bootstrap/ng-bootstrap';
@@ -57,6 +66,10 @@ export class FmUploadPopups {
 
 	readonly photoMax = PHOTO_MAX_BYTES;
 	readonly typeOf = fileTypeLabel;
+	/** What is typed in the search box of a photo's profile list. */
+	readonly profileWords = signal('');
+	private readonly injector = inject(Injector);
+
 	/** The storage box's numbers, for the on-demand popups (B18, B19). */
 	readonly storage = injectMediaStorageQuery();
 	/** Where the files go: the folder the upload was started in. */
@@ -116,7 +129,25 @@ export class FmUploadPopups {
 		);
 	}
 
-	/** The fills a picked profile offers this photo when its shape differs (B21). */
+	/** Every version chosen for a photo, as the chips say them; the list folds them after four. */
+	labelsOf(row: FmUploadRow): string[] {
+		return row.picks.flatMap((pick) => this.pickLabels(pick));
+	}
+
+	/** Each opening of a photo's profile list starts with every profile, ready to type in its search box. */
+	profilesOpened(open: boolean, find: HTMLInputElement): void {
+		if (!open) return;
+		this.profileWords.set('');
+		afterNextRender({ read: () => find.focus() }, { injector: this.injector });
+	}
+
+	/** The profiles the list shows: each one, or the ones whose name holds the typed words. */
+	profilesFound() {
+		const words = this.profileWords().trim().toLowerCase();
+		return this.flow.profiles().filter((profile) => this.profileName(profile.key).toLowerCase().includes(words));
+	}
+
+	/** The fills a profile offers this photo when its shape differs (B21). */
 	fillChoices(row: FmUploadRow, key: string): { fill: Exclude<FmPick['fills'][number], 'as_is'>; label: string }[] {
 		const profile = this.flow.profiles().find((entry) => entry.key === key);
 		if (!profile || !row.size || !profile.shape) return [];

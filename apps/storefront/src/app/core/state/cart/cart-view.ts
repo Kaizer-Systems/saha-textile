@@ -65,6 +65,8 @@ interface ApiCartChild {
 
 export interface ApiCartView {
 	id: string | null;
+	/** The bag of a signed-in customer, not a guest's. */
+	ofAccount?: boolean;
 	lines: ApiCartLine[];
 	subtotalINR: number;
 	count: number;

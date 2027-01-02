@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type {
 	AdminRole,
 	AdminUserExtraPermission,
@@ -31,7 +31,7 @@ import {
 	wouldLeaveNoAdministrator,
 } from '@saha-textile/core-domain';
 
-import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -75,12 +75,16 @@ const GRANT_WORDS: Readonly<Record<GrantRefusal | PlacesRefusal, string>> = {
 	works_everywhere_by_administrator_only: 'Only an Administrator can give "works at every location".',
 };
 
+/** What a refused grant was about, so a form with several parts shows the reason at the right one. */
+export type PersonPart = 'name' | 'role' | 'places' | 'status';
+
 /**
  * Refuses a grant in words, with its code in `issues[].code`: the one channel on which a stable code reaches the
- * screen (`domainRefusal`), so Edit user can say why a role or a location could not be given.
+ * screen, so Edit user can say why a role or a location could not be given. `part` is the part of the person it was
+ * about; without one it is about the whole request.
  */
-export function refuseGrant(reason: GrantRefusal | PlacesRefusal): never {
-	throw domainRefusal(reason, GRANT_WORDS[reason]);
+export function refuseGrant(reason: GrantRefusal | PlacesRefusal, part: PersonPart | 'request' = 'request'): never {
+	throw new BadRequestException(codedRefusal(reason, GRANT_WORDS[reason], part));
 }
 
 /**
@@ -239,7 +243,11 @@ export class AccessService {
 	 * lets one commit and the transaction manager runs the other again, which then reads one Administrator fewer and
 	 * is refused. Only then does it count: ACTIVE accounts holding the role, read inside the transaction.
 	 */
-	async assertAdministratorRemains(leavingUserId: string, context: TransactionContext): Promise<void> {
+	async assertAdministratorRemains(
+		leavingUserId: string,
+		context: TransactionContext,
+		part?: PersonPart,
+	): Promise<void> {
 		const role = await this.administratorRole(context);
 		if (!role) return;
 		await this.roles.markHoldersChanging(role.id, context);
@@ -248,6 +256,6 @@ export class AccessService {
 			holders.map((holder) => holder.userId),
 			context,
 		);
-		if (wouldLeaveNoAdministrator(active, leavingUserId)) refuseGrant('last_administrator');
+		if (wouldLeaveNoAdministrator(active, leavingUserId)) refuseGrant('last_administrator', part);
 	}
 }

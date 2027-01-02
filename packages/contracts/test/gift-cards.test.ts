@@ -7,6 +7,7 @@ import {
 	CheckoutRequest,
 	GiftCardAddWrite,
 	GiftCardChoice,
+	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	GiftCardOccasionWrite,
 	GiftCardSeason,
@@ -47,7 +48,10 @@ describe('gift card settings', () => {
 	});
 
 	it('takes whole hundreds, a from below the to, and chips between them', () => {
-		const write = { sellOnWebsite: true, validityMonths: 24, amountsINR: [1_000], minINR: 500, maxINR: 50_000 };
+		const rules = { sellOnWebsite: true, validityMonths: 24, amountsINR: [1_000], minINR: 500, maxINR: 50_000 };
+		// A save that doesn't say which settings it was made from is none.
+		expect(GiftCardSettingsWrite.safeParse(rules).success).toBe(false);
+		const write = { ...rules, expectedUpdatedAt: null };
 		expect(GiftCardSettingsWrite.safeParse(write).success).toBe(true);
 		expect(GiftCardSettingsWrite.safeParse({ ...write, validityMonths: 18 }).success).toBe(false);
 		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, amountsINR: [1_050] }))).toBe('gift_card_hundreds');
@@ -84,6 +88,15 @@ describe('gift card occasions and their designs (owner, 7 Dec 2026)', () => {
 			live: false,
 		});
 		expect(GiftCardDesignWrite.safeParse({ textTone: 'light' }).success).toBe(false);
+	});
+
+	it('takes a design’s picture with its save, and a change only from the copy it was made from', () => {
+		const write = { occasionId: 'go_puja', textTone: 'light', artKey: 'gift-cards/uploads/1' };
+		expect(GiftCardDesignWrite.parse(write).artKey).toBe('gift-cards/uploads/1');
+		expect(GiftCardDesignWrite.safeParse({ ...write, artKey: '' }).success).toBe(false);
+		expect(GiftCardDesignUpdate.safeParse(write).success).toBe(false);
+		const expectedUpdatedAt = '2027-01-02T04:30:00.000Z';
+		expect(GiftCardDesignUpdate.parse({ ...write, expectedUpdatedAt })).toMatchObject({ expectedUpdatedAt });
 	});
 });
 

@@ -100,6 +100,19 @@ describe.skipIf(!hasMongoEnv())('the once-only keys (integration, rs0)', () => {
 		expect(await here.keys.find(of('failed'))).not.toBeNull();
 	});
 
+	it('takes a key off with what its save added, or not at all', async () => {
+		await here.transactions.withTransaction((context) => here.keys.keep(row('undone'), context));
+		const failed = here.transactions.withTransaction(async (context) => {
+			await here.keys.forget(of('undone'), context);
+			throw new Error('not taken back');
+		});
+		await expect(failed).rejects.toThrow('not taken back');
+		expect(await there.keys.find(of('undone'))).not.toBeNull();
+		await here.transactions.withTransaction((context) => here.keys.forget(of('undone'), context));
+		expect(await there.keys.find(of('undone'))).toBeNull();
+		await there.transactions.withTransaction((context) => there.keys.keep(row('undone'), context));
+	});
+
 	it('refuses the key of a done save in words of its own', async () => {
 		await here.transactions.withTransaction((context) => here.keys.keep(row('done'), context));
 		await expect(

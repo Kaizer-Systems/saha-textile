@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { type AdminApi, indianToday, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, typeInPicker } from './support';
+import { ADMIN, pickFrom, typeInPicker } from './support';
 
 /**
  * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
@@ -15,7 +15,8 @@ export interface StockOutNote {
 	id: string;
 	status: string;
 	revision: number;
-	rows: Array<{ rowId: string; check: string }>;
+	locationId: string;
+	rows: Array<{ rowId: string; variantId: string; check: string }>;
 }
 
 /** Who buys, and where it goes: a person's or a business's saved address. */
@@ -23,6 +24,9 @@ export interface OrderFor {
 	buyer: { kind: 'person'; customerId: string } | { kind: 'business'; businessId: string };
 	savedAddressId: string;
 	productId: string;
+	/** Other products on the same order, one piece of each unless said. */
+	also?: Array<{ productId: string; quantity?: number }>;
+	couponCodes?: string[];
 	/** Rupees unless said. */
 	currency?: string;
 }
@@ -60,7 +64,7 @@ export const paidByCheque = (amountINR: number): Json => ({
 });
 
 /**
- * An order for one piece, placed by staff; its id. It is paid in full by UPI, at the total the checkout's quote gives,
+ * An order for one piece, with the other products asked for, placed by staff; its id. It is paid in full by UPI, at the total the checkout's quote gives,
  * unless another payment is given: one worked from that total, or one of its own.
  */
 export async function placeOrder(
@@ -73,11 +77,16 @@ export async function placeOrder(
 		cart: {
 			buyer: order.buyer,
 			currency: order.currency ?? 'INR',
-			lines: [{ productId: order.productId, variationId: null, quantity: 1, addons: [] }],
+			lines: [{ productId: order.productId }, ...(order.also ?? [])].map((line) => ({
+				productId: line.productId,
+				variationId: null,
+				quantity: 'quantity' in line ? (line.quantity ?? 1) : 1,
+				addons: [],
+			})),
 		},
 		billing: null,
 		indianInvoiceAddress: null,
-		couponCodes: [],
+		couponCodes: order.couponCodes ?? [],
 		payment: pay,
 		comment: null,
 		idempotencyKey: `e2e-order-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
@@ -103,7 +112,7 @@ export async function takeByUpi(on: Page | Locator, form: 'pay_ck' | 'pay' | 're
 	// Create order draws its own cards; the pop-ups share theirs.
 	const upi = on.locator(form === 'pay_ck' ? `#pay_${UPI_METHOD}` : `#${form}_method_${UPI_METHOD}`);
 	await expect(where.or(upi).first()).toBeVisible();
-	if (await where.isVisible()) await where.selectOption('online');
+	if (await where.isVisible()) await pickFrom(where, 'Not at a store');
 	await upi.check();
 }
 
@@ -126,6 +135,35 @@ export async function checkoutByUpi(page: Page, customerId: string, reference: s
 	await page.locator('#pay_ref_ck').fill(reference);
 	return page.locator('button.payment-btn');
 }
+
+/** Pieces of a product put at a place, as a recount found them: a correction, never a purchase. */
+export async function stockAt(api: AdminApi, variantId: string, locationId: string, quantity: number): Promise<void> {
+	await api.ok('POST', '/admin/stock/adjustments', {
+		variantId,
+		action: 'add',
+		quantity,
+		reasonCode: 'manual_recount_correction',
+		note: 'Pieces for this test',
+		requestKey: `e2e-stock-${variantId}-${locationId}`,
+		locationId,
+	});
+}
+
+/** One mark on a stock-out note's piece, over the note as it was read; the note after it. */
+export const markPiece = (
+	api: AdminApi,
+	orderId: string,
+	note: StockOutNote,
+	rowId: string,
+	mark: Json,
+): Promise<StockOutNote> =>
+	api.ok('PUT', `/admin/orders/${orderId}/stock-out-notes/${note.id}/rows/${rowId}`, {
+		...mark,
+		revision: note.revision,
+	});
+
+/** A piece with a stain, left out of its order. */
+export const STAINED = { check: 'cant_go', reason: 'stained', comment: 'Tea stain on the pallu', outcome: 'leave_out' };
 
 /** One step of an order's status, over its newest revision. */
 export async function moveOrder(api: AdminApi, orderId: string, to: string, extra: Json = {}): Promise<void> {

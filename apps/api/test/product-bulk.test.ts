@@ -71,6 +71,7 @@ const bulk = (
 		gapsFor: vi.fn(async () => options.gaps ?? []),
 		goLive: vi.fn(async () => ({ live: true, gaps: [] })),
 		freeSlug: vi.fn(async (base: string) => base),
+		holdPriceMethod: vi.fn(async () => true),
 	};
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
@@ -234,13 +235,15 @@ describe('ProductBulkService', () => {
 	});
 
 	it('copies a bundle’s levels and refuses a discontinued product', async () => {
-		const { service, bundles } = bulk([
+		const { service, bundles, builder } = bulk([
 			product('p3', { type: 'bundle' }),
 			product('p4', { status: 'discontinued' }),
 		]);
 		const result = await service.duplicate({ ids: ['p3', 'p4'], dryRun: false }, null);
 		expect(result.rows.map((row) => row.reason)).toEqual([null, 'discontinued']);
 		expect(bundles.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
+		// The price method of the copy can't be deleted while the copy is saved.
+		expect(builder.holdPriceMethod).toHaveBeenCalledWith('bpm_pieces_added_up');
 	});
 
 	it('deletes only products that were never live, stocked, ordered or named in an event', async () => {

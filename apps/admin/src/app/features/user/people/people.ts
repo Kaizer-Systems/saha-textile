@@ -11,6 +11,7 @@ import { AdminUsersGateway, type PendingInvite, type PersonRow } from '@core/adm
 import { refusalKey } from '@core/admin-users/refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { sayInvited } from '@core/messages/email-went';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -283,7 +284,11 @@ export class People {
 		try {
 			const answer = await firstValueFrom(this.gateway.resendInvite(line.invite.id));
 			if (answer.sent)
-				this.notifier.showSuccess(this.transloco.translate('ur_invite_sent_again', { email: line.email }));
+				sayInvited(this.notifier, this.transloco, {
+					email: line.email,
+					went: answer.emailStatus,
+					sent: this.transloco.translate('ur_invite_sent_again', { email: line.email }),
+				});
 			else this.notifier.showError(this.transloco.translate('ur_invite_gone'));
 		} catch (error) {
 			this.refused(error);

@@ -339,7 +339,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	ShopEvent: ['launch', 'launchReport', 'sale', 'saleRecord'],
 	StoreLocation: ['geo'],
 	Supplier: ['address', 'msme'],
-	TaxInvoice: ['credit', 'reminders'],
+	TaxInvoice: ['credit', 'paid', 'reminders'],
 	TdsDeduction: ['source'],
 	WalletEntry: ['from'],
 };

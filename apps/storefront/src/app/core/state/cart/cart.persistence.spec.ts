@@ -28,13 +28,27 @@ describe('cartPersistenceMetaReducer', () => {
 		const storage = fakeStorage();
 		vi.stubGlobal('localStorage', storage);
 		reduce(initialCartState, CartActions.cartLineAdded({ items: [item], total: 500 }));
-		expect(JSON.parse(storage.getItem(KEY) as string)).toEqual({ items: [item], total: 500 });
+		expect(JSON.parse(storage.getItem(KEY) as string)).toEqual({ items: [item], total: 500, ofAccount: false });
 
 		for (const type of [INIT, UPDATE]) {
 			const state = reduce(undefined, { type } as never);
 			expect(selectAll(state)).toEqual([item]);
 			expect(state).toMatchObject({ total: 500, stickyCartOpen: false, sidebarCartOpen: false });
 		}
+	});
+
+	it('keeps whose bag it is, and nothing of a customer’s once their session is over', () => {
+		const storage = fakeStorage();
+		vi.stubGlobal('localStorage', storage);
+		const card = { recipientName: 'Riya', recipientContact: 'riya@example.test', message: 'With love' };
+		const items = [{ ...item, gift_card: card }] as never as ICart[];
+		reduce(initialCartState, CartActions.loadCartSuccess({ items, total: 5000, ofAccount: true }));
+		expect(storage.getItem(KEY)).toContain('riya@example.test');
+
+		const opened = reduce(undefined, { type: INIT } as never);
+		expect(opened).toMatchObject({ total: 5000, ofAccount: true });
+		expect(selectAll(reduce(opened, CartActions.accountBagLeft()))).toEqual([]);
+		expect(JSON.parse(storage.getItem(KEY) as string)).toEqual({ items: [], total: 0, ofAccount: false });
 	});
 
 	it('copes with an empty save', () => {

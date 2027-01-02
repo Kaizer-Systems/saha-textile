@@ -21,6 +21,8 @@ export interface ShippingRuleSetDoc {
 	hasDraftChanges: boolean;
 	testCarts: unknown[];
 	revision: number;
+	/** Raised by each save that puts the rule set to use, so such a save and a delete never pass each other. */
+	claims?: number;
 	createdAt: Date;
 	updatedAt: Date;
 	updatedBy: string | null;
@@ -70,6 +72,7 @@ const ShippingRuleSetSchema = new Schema<ShippingRuleSetDoc>(
 		hasDraftChanges: { type: Boolean, default: true },
 		testCarts: { type: [Schema.Types.Mixed], default: [] },
 		revision: { type: Number, required: true },
+		claims: { type: Number },
 		createdAt: { type: Date, required: true },
 		updatedAt: { type: Date, required: true },
 		updatedBy: { type: String, default: null },

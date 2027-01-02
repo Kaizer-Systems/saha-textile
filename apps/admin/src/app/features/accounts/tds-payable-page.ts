@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode, refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
@@ -52,7 +53,8 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
 
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS, a row for each line of the section with company
- * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
+ * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the
+ * working of its TDS return for the CA. The return of salary TDS stays on Payroll.
  */
 @Component({
 	selector: 'app-tds-payable-page',
@@ -65,6 +67,8 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
 		HasPermissionDirective,
 		RouterLink,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './tds-payable-page.html',
 })
@@ -129,12 +133,14 @@ export class TdsPayablePage {
 		queryKey: TDS_KEYS.quarters,
 		queryFn: () => firstValueFrom(this.gateway.quarters()),
 	}));
-	/** The 26Q working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
+	/** The TDS return's working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
 	readonly quarter = signal('');
 	private readonly openOnToday = effect(() => {
 		const offered = this.periods.data();
 		if (offered?.length && !this.quarter()) this.quarter.set(quarterOf(offered));
 	});
+	/** What the quarter's return is called ("140"), by the rules for its days; empty until they are known, or without one. */
+	readonly form = computed(() => this.periods.data()?.find(({ quarter }) => quarter === this.quarter())?.form ?? '');
 	/** The quarter's first and last days, once the periods are known. */
 	private readonly days = computed(() => quarterDays(this.quarter(), this.periods.data() ?? []));
 	readonly deductions = injectQuery(() => ({
@@ -316,11 +322,11 @@ export class TdsPayablePage {
 		}
 	}
 
-	/** The quarter's 26Q working as a spreadsheet, for the CA. */
+	/** The quarter's deductions as a spreadsheet, for the CA. */
 	exportQuarter(): void {
 		const t = (key: string) => this.transloco.translate(key);
 		downloadCsv(
-			`26Q-${this.quarter()}.csv`,
+			`${this.form() ? `Form-${this.form()}` : 'TDS'}-${this.quarter()}.csv`,
 			[
 				t('date'),
 				t('tds_deductee'),

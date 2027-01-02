@@ -69,7 +69,7 @@ const write = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	}) as never;
 
-function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
+function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 	// The shop GSTIN's State; null while none is saved, when a save waits for it (audit MC-05).
 	const home = options.home === undefined ? '19' : options.home;
 	const saved: unknown[] = [];
@@ -98,7 +98,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 			supplier('sup_self', { gstin: SAME_PAN }),
 		],
 		save: vi.fn(async (s: unknown) => void saved.push(s)),
-		hasDocuments: async () => options.hasDocuments ?? false,
+		hasDealings: async () => options.hasDealings ?? false,
 		softDelete: vi.fn(async () => undefined),
 	};
 	const entries = {
@@ -396,10 +396,11 @@ describe('suppliers', () => {
 	});
 
 	it('deletes only a supplier with no documents, and shows its activity and remembers its item codes', async () => {
-		const blocked = setup({ hasDocuments: true });
+		const blocked = setup({ hasDealings: true });
 		await expect(blocked.service.remove('sup_a', 'u1')).rejects.toMatchObject({
 			response: { message: 'supplier_has_documents' },
 		});
+		expect(blocked.repo.softDelete).not.toHaveBeenCalled();
 		const { service, repo, support, itemCodes } = setup();
 		await service.remove('sup_a', 'u1');
 		expect(repo.softDelete).toHaveBeenCalledWith('sup_a', 'u1', expect.any(String));

@@ -14,7 +14,10 @@ import { ExpenseBillModel } from '../src/models/bank.model';
 import {
 	InventoryLedgerModel,
 	IssuedNumberModel,
+	LedgerEntryModel,
 	LocationStockModel,
+	OrderModel,
+	PartyOpeningModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -22,6 +25,7 @@ import {
 	SequenceModel,
 	StockHoldModel,
 	SupplierModel,
+	SupplierPaymentModel,
 	SupplierReturnNoteModel,
 } from '../src/models/index';
 import { SelfInvoiceModel } from '../src/models/self-invoices.model';
@@ -34,7 +38,7 @@ import {
 	MongoStockReadRepository,
 	MongoSupplierRepository,
 } from '../src/repositories/purchasing.repository';
-import { MongoTransactionManager } from '../src/transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 import { allStored, type Doc, ownDatabase, put, refuseNext, stored } from './own-database';
@@ -276,6 +280,34 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 				true,
 				false,
 			]);
+		});
+
+		it('has dealings on either side of the business: its papers, a payment, its account or an order it placed', async () => {
+			const named = [
+				[PurchaseInvoiceModel, { supplierId: 'd1', status: 'void' }],
+				[PurchaseOrderModel, { supplierId: 'd2' }],
+				[ExpenseBillModel, { supplierId: 'd3' }],
+				[SelfInvoiceModel, { supplierId: 'd4' }],
+				[SupplierPaymentModel, { supplierId: 'd5' }],
+				[PartyOpeningModel, { businessId: 'd6' }],
+				[LedgerEntryModel, { businessId: 'd7' }],
+				[OrderModel, { orderNumber: 'ST-D8', buyer: { kind: 'business', businessId: 'd8' } }],
+			] as const;
+			for (const [index, [model, doc]] of named.entries()) await put(model, { _id: `deal_${index}`, ...doc });
+			const found: string[] = [];
+			for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'])
+				if (await suppliers.hasDealings(id)) found.push(id);
+			expect(found).toEqual(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8']);
+			// The papers alone are the purchase side's: an order the business placed is not one of them.
+			expect(await suppliers.hasDocuments('d8')).toBe(false);
+			// In a step it is read with the step: what the same step wrote counts.
+			await transactions.withTransaction(async (context) => {
+				await OrderModel.collection.insertOne(
+					{ _id: 'deal_step', orderNumber: 'ST-D9', buyer: { businessId: 'd9' } } as never,
+					{ session: sessionFrom(context) },
+				);
+				expect(await suppliers.hasDealings('d9', context)).toBe(true);
+			});
 		});
 	});
 

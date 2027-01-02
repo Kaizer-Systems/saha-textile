@@ -4,6 +4,7 @@ import { AddressesModule } from '../addresses/addresses.module';
 import { APP_CONFIG } from '../config/app-config';
 import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
+import { AdminBellController } from './admin-bell.controller';
 import { AdminCustomersController } from './admin-customers.controller';
 import { AdminCustomersService } from './admin-customers.service';
 import { AdminNotificationsController } from './admin-notifications.controller';
@@ -32,6 +33,7 @@ import { RolesService } from './roles.service';
 	imports: [AddressesModule],
 	controllers: [
 		RolesController,
+		AdminBellController,
 		AdminUsersController,
 		AdminCustomersController,
 		AdminNotificationsController,

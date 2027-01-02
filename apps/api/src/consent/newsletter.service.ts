@@ -118,17 +118,20 @@ export class NewsletterService {
 			const email = customer?.email;
 			if (!email) throw domainRefusal('newsletter_no_email', 'There is no email on this account');
 			// The account's email: offers by email turn on at once. No confirmation email and no welcome coupon.
-			await this.consents.writeRecord(
-				() => this.records.findByCustomer(signedIn),
-				this.consents.recordFor({ customerId: signedIn }),
-				() => ({
-					channels: ['email'],
-					action: 'on',
-					source: 'newsletter_box',
-					addresses: { email },
-					wording,
-					...this.consents.proofFor(meta, `newsletter:${signedIn}`),
-				}),
+			await MarketingConsentService.orRefusal(
+				this.consents.writeRecord(
+					() => this.records.findByCustomer(signedIn),
+					this.consents.recordFor({ customerId: signedIn }),
+					() => ({
+						channels: ['email'],
+						action: 'on',
+						source: 'newsletter_box',
+						addresses: { email },
+						wording,
+						...this.consents.proofFor(meta, `newsletter:${signedIn}`),
+					}),
+				),
+				() => domainRefusal('offers_address_changed', 'The email of this account was just changed'),
 			);
 			return { status: 'subscribed' };
 		}
@@ -380,21 +383,24 @@ export class NewsletterService {
 		link: ConfirmLink,
 		wording: ConsentWording,
 	): Promise<NewsletterConfirmResult['status']> {
-		const result = await this.consents.writeRecord(
-			() => this.records.findByCustomer(customerId),
-			this.consents.recordFor({ customerId }),
-			(record) => {
-				if (turnedOffSince(record, 'email', link.issuedAt)) throw invalidLink();
-				return {
-					channels: ['email'],
-					action: 'on',
-					source: 'newsletter_confirm',
-					addresses: { email },
-					wording,
-					// The link's own record or customer: a guest's id when they opened the account after joining.
-					...this.consents.proofFor(meta, `confirm:${link.id}`),
-				};
-			},
+		const result = await MarketingConsentService.orRefusal(
+			this.consents.writeRecord(
+				() => this.records.findByCustomer(customerId),
+				this.consents.recordFor({ customerId }),
+				(record) => {
+					if (turnedOffSince(record, 'email', link.issuedAt)) throw invalidLink();
+					return {
+						channels: ['email'],
+						action: 'on',
+						source: 'newsletter_confirm',
+						addresses: { email },
+						wording,
+						// The link's own record or customer: a guest's id when they opened the account after joining.
+						...this.consents.proofFor(meta, `confirm:${link.id}`),
+					};
+				},
+			),
+			invalidLink,
 		);
 		return result ? 'confirmed' : 'already';
 	}

@@ -65,7 +65,7 @@ import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } fro
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
-import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, staleSaveRefusal } from '../common/coded-refusal';
 import { counterLines } from '../counter/counter-sales.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
@@ -99,6 +99,11 @@ const SALESMEN_SHOWN = 20;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const issue = (path: string, message: string, code: string) =>
 	new BadRequestException({ issues: [{ path, message, code }] });
+
+const ruleSetNotActive = (path: string) => issue(path, 'Choose a rule set that is active', 'rule_set_not_active');
+
+/** A rule set a save puts to use, and the field that names it. */
+type NamedRuleSet = { id: string; path: string };
 
 /** Who has not left by a day. */
 const onRoll = (employee: Pick<Employee, 'leftOn'>, day: string): boolean => !employee.leftOn || employee.leftOn >= day;
@@ -330,16 +335,18 @@ export class CommissionRulesService {
 
 	async remove(id: string, revision: number, actor: string | null): Promise<void> {
 		const current = await this.requireOwn(id);
-		const usage = usageOf(id, await this.settings(), await this.rules.listExceptions());
-		if (usage.locationIds.length > 0 || usage.exceptionIds.length > 0)
-			throw new ConflictException(codedRefusal('rule_set_in_use', 'Change where this rule set is used first'));
-		const deleted =
-			revision === current.revision &&
-			(await this.transactions.withTransaction(async (context) => {
-				const gone = await this.rules.deleteRuleSet(id, revision);
-				if (gone) await this.record(context, actor, 'commission_rule_set.delete', id, { name: current.name });
-				return gone;
-			}));
+		const deleted = await this.transactions.withTransaction(async (context) => {
+			// Read in the step: a save that puts it to use at the same moment holds it, and is found when this runs again.
+			const settings = (await this.rules.getSettings(context)) ?? DEFAULT_COMMISSION_SETTINGS;
+			const usage = usageOf(id, settings, await this.rules.listExceptions(context));
+			if (usage.locationIds.length > 0 || usage.exceptionIds.length > 0)
+				throw new ConflictException(
+					codedRefusal('rule_set_in_use', 'Change where this rule set is used first'),
+				);
+			const gone = await this.rules.deleteRuleSet(id, revision);
+			if (gone) await this.record(context, actor, 'commission_rule_set.delete', id, { name: current.name });
+			return gone;
+		});
 		if (!deleted) throw await this.clash(await this.require(id), actor);
 	}
 
@@ -481,12 +488,14 @@ export class CommissionRulesService {
 		const counters = new Set((await this.shops()).map((shop) => shop.id));
 		const now = new Date().toISOString();
 		const shops: CommissionSettings['shops'] = [];
+		const named: NamedRuleSet[] = [];
 		for (const [index, shop] of input.shops.entries()) {
 			if (!counters.has(shop.locationId))
 				throw issue(`shops.${index}.locationId`, 'That place has no counter', 'commission_shop_unknown');
 			if (shops.some((s) => s.locationId === shop.locationId))
 				throw issue(`shops.${index}.locationId`, 'A shop is listed twice', 'commission_shop_twice');
-			if (shop.ruleSetId !== null) await this.assertActive(shop.ruleSetId, `shops.${index}.ruleSetId`);
+			if (shop.ruleSetId !== null)
+				named.push(await this.assertActive(shop.ruleSetId, `shops.${index}.ruleSetId`));
 			else if (shop.enabled)
 				throw issue(`shops.${index}.ruleSetId`, 'Choose a rule set that is active', 'rule_set_not_active');
 			const before = current.shops.find((s) => s.locationId === shop.locationId);
@@ -508,9 +517,14 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.keepSettings(next, revision, actor, 'commission_settings.shops', {
-			shops: shops.map(({ locationId, enabled, ruleSetId }) => ({ locationId, enabled, ruleSetId })),
-		});
+		await this.keepSettings(
+			next,
+			revision,
+			actor,
+			'commission_settings.shops',
+			{ shops: shops.map(({ locationId, enabled, ruleSetId }) => ({ locationId, enabled, ruleSetId })) },
+			named,
+		);
 		return this.where();
 	}
 
@@ -521,8 +535,10 @@ export class CommissionRulesService {
 		actor: string | null,
 		action: string,
 		metadata: Record<string, unknown>,
+		named: readonly NamedRuleSet[] = [],
 	): Promise<void> {
 		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.holdRuleSets(named);
 			const kept = await this.rules.saveSettings(next, revision);
 			if (kept) await this.record(context, actor, action, 'settings', metadata, 'financial_security');
 			return kept;
@@ -532,31 +548,38 @@ export class CommissionRulesService {
 
 	/* ------------------------------------------------------------------ exceptions */
 
+	/** An exception added (`id` null) or changed, a change only over the copy it was filled from. */
 	async saveException(
 		id: string | null,
 		input: CommissionExceptionWrite,
 		actor: string | null,
+		expectedUpdatedAt: string | null = null,
 	): Promise<CommissionException> {
-		const before = id === null ? null : ((await this.rules.listExceptions()).find((e) => e.id === id) ?? null);
-		if (id !== null && !before)
-			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		if (input.target.kind === 'employee' && !(await this.employees.get(input.target.employeeId)))
 			throw issue('target.employeeId', 'Employee not found', 'employee_not_found');
 		if (input.locationId !== null && !(await this.locations.list()).some((l) => l.id === input.locationId))
 			throw issue('locationId', 'Location not found', 'location_unknown');
-		if (input.choice.kind === 'ruleSet') await this.assertActive(input.choice.ruleSetId, 'choice.ruleSetId');
+		const named =
+			input.choice.kind === 'ruleSet'
+				? [await this.assertActive(input.choice.ruleSetId, 'choice.ruleSetId')]
+				: [];
 		const now = new Date().toISOString();
-		const exception: CommissionException = {
-			id: id ?? `cex_${randomUUID()}`,
-			...input,
-			since: before?.since ?? now,
-			updatedAt: now,
-			updatedBy: actor,
-		};
-		await addingOnce(
+		const made = { ...input, updatedAt: now, updatedBy: actor };
+		return addingOnce(
 			this.transactions,
 			'commissionException',
 			async (context) => {
+				let exception: CommissionException = { id: `cex_${randomUUID()}`, ...made, since: now };
+				if (id !== null) {
+					const before = (await this.rules.listExceptions(context)).find((e) => e.id === id);
+					if (!before)
+						throw new NotFoundException(
+							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
+						);
+					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					exception = { id, ...made, since: before.since ?? now };
+				}
+				await this.holdRuleSets(named);
 				await this.rules.saveException(exception);
 				await this.record(
 					context,
@@ -566,10 +589,10 @@ export class CommissionRulesService {
 					{ target: input.target, locationId: input.locationId, choice: input.choice },
 					'financial_security',
 				);
+				return exception;
 			},
-			() => ({ id: exception.id }),
+			({ id: added }) => ({ id: added }),
 		);
-		return exception;
 	}
 
 	/** One exception as it is now: the second answer to the save that made it. */
@@ -639,10 +662,18 @@ export class CommissionRulesService {
 		return locations.filter((l) => l.active && withTill.has(l.id));
 	}
 
-	private async assertActive(ruleSetId: string, path: string): Promise<void> {
+	private async assertActive(ruleSetId: string, path: string): Promise<NamedRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(ruleSetId);
-		if (!ruleSet || ruleSet.activeVersion === null)
-			throw issue(path, 'Choose a rule set that is active', 'rule_set_not_active');
+		if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
+		return { id: ruleSetId, path };
+	}
+
+	/**
+	 * In the step that puts these rule sets to use: one deleted since it was picked is refused, and one deleted at the
+	 * same moment meets this hold (`CommissionRepository.holdRuleSet`).
+	 */
+	private async holdRuleSets(named: readonly NamedRuleSet[]): Promise<void> {
+		for (const { id, path } of named) if (!(await this.rules.holdRuleSet(id))) throw ruleSetNotActive(path);
 	}
 
 	/**

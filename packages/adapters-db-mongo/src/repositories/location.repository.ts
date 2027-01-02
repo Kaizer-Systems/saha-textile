@@ -133,10 +133,10 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 	}
 
 	/** One field. A person with no places record yet gets one holding only the choice. */
-	async setChip(userId: string, currentLocationId: string | null, at: string): Promise<void> {
+	async setChip(userId: string, currentLocationId: string | null): Promise<void> {
 		await AdminUserLocationsModel.updateOne(
 			{ _id: userId },
-			{ $set: { currentLocationId, updatedAt: at } },
+			{ $set: { currentLocationId } },
 			{ upsert: true },
 		).exec();
 	}

@@ -1,5 +1,6 @@
 import { purchaseWords } from '@core/purchasing/purchase-refusal';
 import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import { type RefusalWords, apiSentence, refusalWords } from './books-refusal';
 
@@ -223,9 +224,13 @@ export function pageWords(error: unknown, transloco: Words, pages: RefusingPages
 	return also ?? (placed ? say(placed) : null);
 }
 
-/** `pageWords`, else the API's own sentence for a code this admin doesn't know, else that the step `failed`. */
+/**
+ * `pageWords`, else the words every page has for the code, else the API's own sentence for a code this admin doesn't know,
+ * else that the step `failed`.
+ */
 export function pageProblem(error: unknown, transloco: Words, pages: RefusingPages, failed = pages.failed): string {
-	return pageWords(error, transloco, pages) ?? apiSentence(error, transloco.translate(failed));
+	const said = pageWords(error, transloco, pages) ?? saidRefusal(error, transloco);
+	return said ?? apiSentence(error, transloco.translate(failed));
 }
 
 /** Why a step or a read was refused, as a word key and its values, for a page that keeps it on screen; else `failed`. */

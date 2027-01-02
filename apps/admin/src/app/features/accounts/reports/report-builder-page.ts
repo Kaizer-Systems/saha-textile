@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { refusalSentence, refusalWords } from '@core/accounts/books-refusal';
@@ -163,6 +164,8 @@ export function tableCsv(
 		InsMenu,
 		ReadFailed,
 		RecordMissing,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './report-builder-page.html',
 })

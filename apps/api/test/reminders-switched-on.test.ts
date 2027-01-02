@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import type { CommunicationSwitch, InvoiceReminder, TaxInvoice } from '@saha-textile/contracts';
-import { addDays } from '@saha-textile/core-domain';
+import { addDays, type ReminderClaim } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { type Mailed, reminderServer } from './reminder-servers';
@@ -97,9 +97,9 @@ const invoices = {
 		kept.push(reminder);
 		return true;
 	},
-	releaseReminder: async (id: string, key: string) => {
+	releaseReminder: async (id: string, { key, sentOn }: ReminderClaim) => {
 		const row = rows.get(id);
-		if (row) row.reminders = row.reminders?.filter((reminder) => reminder.key !== key);
+		if (row) row.reminders = row.reminders?.filter((one) => one.key !== key || one.sentOn !== sentOn);
 	},
 };
 const server = () =>

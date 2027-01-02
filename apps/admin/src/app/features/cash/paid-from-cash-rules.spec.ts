@@ -138,7 +138,7 @@ describe('the GST of a petty bill', () => {
 		c.gstOn.set(true);
 		c.gstin.set('19AAAAA0000A1Z5');
 		c.billNumber.set('T/1');
-		c.setRate('5');
+		c.setRate(5);
 	};
 
 	it('asks by head and bill date, and claims nothing until the bill names our GSTIN', async () => {

@@ -170,11 +170,11 @@ for (const path of ['/stock', '/stock/held', '/admin-user', '/cash/petty', '/cas
 			return route.fulfill({ response, body });
 		});
 		await openPage(page, path);
-		const card = page.locator('.card-body', { has: page.locator('select') }).first();
+		const card = page.locator('.card-body', { has: page.locator('select, select2') }).first();
 		await expect(card).toBeVisible();
 		const past = await card.evaluate((box) => {
 			const edge = box.getBoundingClientRect().right + 1;
-			return [...box.querySelectorAll('select')]
+			return [...box.querySelectorAll('select, select2')]
 				.filter((one) => one.getBoundingClientRect().right > edge)
 				.map((one) => one.id || one.className);
 		});

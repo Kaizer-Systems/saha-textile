@@ -22,7 +22,7 @@ import {
 	shownDay,
 	tamper,
 } from './date-box';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown, pickFrom } from './support';
 
 /**
  * The days of the books (date rules, Part 9), each form from its page to the API: a voucher typed by hand and the day it
@@ -133,16 +133,10 @@ async function openContra(page: Page): Promise<{ save: Locator }> {
 	await page.goto(`${ADMIN}/accounts/vouchers/new`);
 	await page.locator('#voucher_kind_contra').click();
 	const [from, to] = [page.locator('#contra_from'), page.locator('#contra_to')];
-	await expect(from.locator('option', { hasText: BANK })).toHaveCount(1);
-	await from.selectOption({ label: BANK });
-	const other = await to
-		.locator('option')
-		.evaluateAll(
-			(options, bank) =>
-				options.map((option) => option as HTMLOptionElement).find((o) => o.value && o.label !== bank)?.value,
-			BANK,
-		);
-	await to.selectOption(String(other));
+	await pickFrom(from, BANK);
+	// Any other place money is kept: the first row is the empty one.
+	await openDropdown(to);
+	await to.locator('.select2-results__option').filter({ hasNotText: BANK }).nth(1).click();
 	await page.locator('#contra_amount').fill('500');
 	await page.locator('#contra_narration').fill('Taken out for the counter');
 	return { save: page.locator('#voucher_post') };
@@ -159,10 +153,6 @@ async function openPayment(page: Page, billId: string): Promise<{ save: Locator 
 	if (await banks.count()) await banks.selectOption({ label: BANK });
 	return { save: popup.locator('#eb_pay_confirm') };
 }
-
-/** The whole label of the choice that names this account. */
-const optionOf = async (page: Page, select: string, name: string): Promise<string> =>
-	(await page.locator(`${select} option`, { hasText: name }).textContent())?.trim() ?? '';
 
 const FORMS: DatedForm[] = [
 	{
@@ -572,7 +562,7 @@ test.describe('The days of the books', () => {
 		await page.goto(`${ADMIN}/accounts/banks`);
 		await page.locator('tbody tr', { hasText: from }).getByTitle('Transfer', { exact: true }).click();
 		const box = page.locator('#bank_transfer_date');
-		await page.locator('#bank_transfer_to').selectOption({ label: await optionOf(page, '#bank_transfer_to', to) });
+		await pickFrom(page.locator('#bank_transfer_to'), to);
 		await page.locator('#bank_transfer_amount').fill('1500');
 		await page.locator('#bank_transfer_note').fill(run);
 		await pickDay(page, box, LAST_MONTH);

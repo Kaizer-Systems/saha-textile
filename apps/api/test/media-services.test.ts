@@ -523,7 +523,7 @@ describe('MediaService', () => {
 
 describe('ReviewsService', () => {
 	const product = { id: 'p1', title: { en: 'Red', bn: 'লাল' } };
-	const order = { id: 'o1', userId: 'c1', status: 'delivered', lines: [{ productId: 'p1' }] };
+	const order = { id: 'o1', userId: 'c1', status: 'delivered', lines: [{ productId: 'p1', quantity: 2 }] };
 	const review = {
 		id: 'r1',
 		productId: 'p1',
@@ -638,9 +638,28 @@ describe('ReviewsService', () => {
 		['no order', null],
 		['someone else’s order', { ...order, userId: 'x' }],
 		['an undelivered order', { ...order, status: 'paid' }],
-		['another product', { ...order, lines: [{ productId: 'other' }] }],
+		['another product', { ...order, lines: [{ productId: 'other', quantity: 1 }] }],
+		[
+			'an order that left the product out whole',
+			{ ...order, lines: [{ productId: 'p1', quantity: 2, leftOut: [{ quantity: 2 }] }] },
+		],
 	])('refuses a review from %s', async (_label, found) => {
 		expect((await statusOf(build({ order: found }).service.submit('c1', submit))).status).toBe(403);
+	});
+
+	it.each([
+		['a part of the product was left out', [{ productId: 'p1', quantity: 2, leftOut: [{ quantity: 1 }] }]],
+		[
+			'one of its two lines was left out',
+			[
+				{ productId: 'p1', quantity: 1, leftOut: [{ quantity: 1 }] },
+				{ productId: 'p1', quantity: 1 },
+			],
+		],
+	])('takes a review from an order of which %s', async (_label, lines) => {
+		const { service, reviews } = build({ order: { ...order, lines } });
+		await service.submit('c1', submit);
+		expect(reviews.create).toHaveBeenCalledOnce();
 	});
 
 	it('refuses a photo it cannot attach', async () => {
@@ -1259,8 +1278,6 @@ describe('media controllers', () => {
 		};
 		const youtube = {
 			validate: vi.fn(async () => 'valid'),
-			getSettings: vi.fn(async () => 'settings'),
-			updateSettings: vi.fn(async () => 'updated'),
 			status: vi.fn(async () => 'status'),
 			refreshNow: vi.fn(async () => undefined),
 		};
@@ -1287,9 +1304,6 @@ describe('media controllers', () => {
 		});
 		expect(blocks.setHeroLayout).toHaveBeenCalledWith('hero_split', 'a1');
 		expect(await controller.validate({ input: 'x' } as never)).toBe('valid');
-		expect(await controller.settings()).toBe('settings');
-		expect(await controller.updateSettings({} as never, principal)).toBe('updated');
-		expect(youtube.updateSettings).toHaveBeenCalledWith({}, 'a1');
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();

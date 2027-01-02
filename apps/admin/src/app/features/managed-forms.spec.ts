@@ -936,7 +936,7 @@ describe('NotificationSettings', () => {
 		const channel = { ...plan, planLimit: 500, planPeriod: 'month' } as never;
 		const typed = (value: string) =>
 			({ target: Object.assign(document.createElement('input'), { value }) }) as never;
-		expect(page.periods().map((period) => period.value)).toEqual(['day', 'week', 'month']);
+		expect(page.periods).toEqual(['day', 'week', 'month']);
 		page.setPeriod(channel, 'month');
 		page.setPeriod(channel, 'fortnight');
 		page.setLimit(channel, typed('500'));

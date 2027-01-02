@@ -69,4 +69,15 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 	async remove(id: string): Promise<void> {
 		await WaitingMessageModel.deleteOne({ _id: id }).exec();
 	}
+
+	/** One past its time to be sent waits no more: MongoDB takes it off within a minute or so. */
+	async stillWaiting(ids: readonly string[]): Promise<string[]> {
+		const rows = await WaitingMessageModel.find(
+			{ _id: { $in: [...ids] }, $expr: { $gt: ['$sendBy', '$$NOW'] } },
+			{ _id: 1 },
+		)
+			.lean<Pick<WaitingMessageDoc, '_id'>[]>()
+			.exec();
+		return rows.map(({ _id }) => _id);
+	}
 }

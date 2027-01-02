@@ -9,15 +9,23 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { Gstr9Page, figure, monthAgrees, pastYears, yearOf } from './gstr9-page';
+import { MarkFiledPopup } from './mark-filed-popup';
 
 import type { GstYears } from '@saha-textile/contracts';
 
+const filing = vi.hoisted(() => ({ takeBack: vi.fn() }));
+vi.mock('./mark-filed-popup', async (original) => ({
+	...(await original<typeof import('./mark-filed-popup')>()),
+	askTakeBackFiling: filing.takeBack,
+}));
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
 	downloadCsv: vi.fn(),
@@ -66,7 +74,8 @@ const MONTHS = [
 		booksCredit: 200_000,
 	},
 ];
-const ANNUAL = { gstin: '19ABCDE1234F1Z5', year: '2024-25', rows: ROWS, months: MONTHS, version: 6 };
+const OPEN = { month: '2025-03', arn: null, filedOn: null, canMark: true, canTakeBack: false };
+const ANNUAL = { gstin: '19ABCDE1234F1Z5', year: '2024-25', rows: ROWS, months: MONTHS, filing: OPEN, version: 6 };
 const REGISTRATIONS = [
 	{ id: 'r0', gstin: '27AAAAA0000A1Z5', active: false },
 	{ id: 'r1', gstin: '19ABCDE1234F1Z5' },
@@ -80,7 +89,7 @@ interface Opened {
 
 function mount(
 	gst: Record<string, unknown>,
-	options: { year?: string; permissions?: string[]; registrations?: unknown[] } = {},
+	options: { year?: string; permissions?: string[]; registrations?: unknown[]; administrator?: boolean } = {},
 ) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.gst-test-modal').forEach((node) => node.remove());
@@ -108,8 +117,12 @@ function mount(
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit']) },
+				useValue: {
+					permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit']),
+					administrator: signal(!!options.administrator),
+				},
 			},
+			{ provide: LedgerGateway, useValue: {} },
 			{
 				provide: ActivatedRoute,
 				useValue: { queryParamMap: of(convertToParamMap(options.year ? { year: options.year } : {})) },
@@ -201,9 +214,8 @@ describe('the GSTR-9 page (G9)', () => {
 		expect(page.year()).toBe(page.years()[0]);
 		expect(page.registrationId()).toBe('r1');
 		expect(annual).toHaveBeenCalledWith({ gstRegistrationId: 'r1', year: page.years()[0] });
-		const year = el(fixture, '#gstr9_year') as HTMLSelectElement;
-		year.value = page.years()[2] as string;
-		year.dispatchEvent(new Event('change'));
+		const year = el(fixture, '#gstr9_year') as HTMLElement;
+		choose(year, page.years()[2]);
 		await settle(fixture);
 		expect(annual).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', year: page.years()[2] });
 	});
@@ -287,6 +299,63 @@ describe('the GSTR-9 page (G9)', () => {
 		);
 		await settle(fixture);
 		expect(fixture.nativeElement.querySelectorAll('button[title="gstr9_explain"]')).toHaveLength(0);
+	});
+});
+
+describe('marking the annual return filed (SB-16)', () => {
+	const mark = '#gstr9_mark_filed';
+	const LOCKS = { year: '2024-25', permissions: ['accounts.index', 'accounts.lock'] };
+	const ABOUT = {
+		gstRegistrationId: 'r1',
+		gstin: '19ABCDE1234F1Z5',
+		returnType: 'GSTR-9',
+		month: '2025-03',
+		monthName: '2024-25',
+	};
+	const of9 = (over: Record<string, unknown>) => ({
+		annual: vi.fn(() => of({ ...ANNUAL, filing: { ...OPEN, ...over } })),
+	});
+
+	it('opens the shared pop-up for the GSTIN and the year’s last month', async () => {
+		const { fixture } = mount(of9({}), LOCKS);
+		await settle(fixture);
+		const start = vi.fn();
+		const open = vi.spyOn(TestBed.inject(NgbModal), 'open').mockReturnValue({
+			componentInstance: { start },
+		} as never);
+		(el(fixture, mark) as HTMLButtonElement).click();
+		expect(open).toHaveBeenCalledWith(MarkFiledPopup, { centered: true });
+		expect(start).toHaveBeenCalledExactlyOnceWith(ABOUT);
+		expect(el(fixture, '#gstr9_filed')).toBeNull();
+	});
+
+	it('is offered only to who may lock, and only while the server allows it', async () => {
+		const may = mount(of9({}), { year: '2024-25' });
+		await settle(may.fixture);
+		expect(el(may.fixture, mark)).toBeNull();
+		const early = mount(of9({ canMark: false }), LOCKS);
+		await settle(early.fixture);
+		expect(el(early.fixture, mark)).toBeNull();
+	});
+
+	it('shows the ARN and day once filed; only an Administrator takes it back, and hears that it went through', async () => {
+		const done = { arn: 'AA161226GSTR901', filedOn: '2026-10-16', canMark: false, canTakeBack: true };
+		const staff = mount(of9(done), LOCKS);
+		await settle(staff.fixture);
+		expect(el(staff.fixture, '#gstr9_filed')?.textContent?.trim()).toBe('gstr9_filed_with');
+		expect([el(staff.fixture, mark), el(staff.fixture, '#gst_filing_take_back')]).toEqual([null, null]);
+
+		const { fixture, notifier } = mount(of9(done), { ...LOCKS, administrator: true });
+		await settle(fixture);
+		filing.takeBack.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+		const back = el(fixture, '#gst_filing_take_back') as HTMLButtonElement;
+		back.click();
+		await settle(fixture);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		back.click();
+		await settle(fixture);
+		expect(filing.takeBack).toHaveBeenLastCalledWith(expect.anything(), ABOUT);
+		expect(notifier.showSuccess).toHaveBeenCalledExactlyOnceWith('gst_filing_taken_back');
 	});
 });
 

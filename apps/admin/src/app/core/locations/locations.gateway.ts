@@ -15,7 +15,7 @@ import type {
 	LocationStockHereQuery,
 	LocationWrite,
 	AdminUserLocations,
-	AdminUserLocationsWrite,
+	AdminUserLocationsUpdate,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -82,7 +82,7 @@ export class LocationsGateway {
 	adminUserLocations(userId: string): Observable<AdminUserLocations> {
 		return this.http.get<AdminUserLocations>(this.api(`/locations/users/${encodeURIComponent(userId)}`));
 	}
-	saveAdminUserLocations(userId: string, body: AdminUserLocationsWrite): Observable<AdminUserLocations> {
+	saveAdminUserLocations(userId: string, body: AdminUserLocationsUpdate): Observable<AdminUserLocations> {
 		return this.http.put<AdminUserLocations>(
 			this.api(`/locations/users/${encodeURIComponent(userId)}`),
 			body,

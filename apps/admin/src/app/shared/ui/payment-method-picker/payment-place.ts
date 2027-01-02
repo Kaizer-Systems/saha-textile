@@ -1,6 +1,7 @@
 import { Component, DOCUMENT, effect, inject, input, model, signal, untracked } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -18,7 +19,7 @@ export const NOT_AT_A_STORE = 'online';
  */
 @Component({
 	selector: 'app-payment-place',
-	imports: [TranslocoModule],
+	imports: [Select2, Select2OptionDirective, TranslocoModule],
 	templateUrl: './payment-place.html',
 	host: { '[class.col-12]': 'asking()', '[class.d-none]': '!asking()' },
 })

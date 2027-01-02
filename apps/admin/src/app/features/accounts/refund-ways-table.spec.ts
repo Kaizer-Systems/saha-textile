@@ -4,6 +4,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { refundTableOf } from '@core/accounts/refund-table';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { RefundWaysTable } from './refund-ways-table';
 
@@ -114,15 +115,37 @@ describe('the refund table (pictures a1–a6)', () => {
 		// The wallet: how the buyer asked and their words.
 		el.querySelector<HTMLInputElement>('#rf_d_pm_on_wallet')?.dispatchEvent(new Event('change'));
 		fixture.detectChanges();
-		const how = el.querySelector<HTMLSelectElement>('[id="rf_d_pm_on_wallet_asked_how"]');
+		const how = el.querySelector('[id="rf_d_pm_on_wallet_asked_how"]');
 		const words = el.querySelector<HTMLInputElement>('[id="rf_d_pm_on_wallet_asked_words"]');
 		if (!how || !words) throw new Error('no request fields');
-		how.value = 'phone';
-		how.dispatchEvent(new Event('change'));
+		choose(how, 'phone');
 		words.value = 'Keep it';
 		words.dispatchEvent(new Event('input'));
 		fixture.detectChanges();
 		expect(table.choiceOf(row)).toMatchObject({ how: 'wallet', askedHow: 'phone', askedWords: 'Keep it' });
+	});
+
+	it('says why cash has no box here in place of an empty list, and the banks’ own reason for the others (R4-18)', () => {
+		const said = (inputs: Record<string, unknown>) => {
+			const { el, table } = draw([cash], { cashLedgers: [], ...inputs });
+			const warning = el.querySelector('.alert-warning')?.textContent?.trim().replace(/^en\./, '') ?? null;
+			return [warning, !!el.querySelector('#rf_d_pm_cash_ledger'), table.noneFor('upi')];
+		};
+		expect(said({ noLedgers: 'none', noCash: 'none_here' })).toEqual([
+			'cash_problem_cash_box_none_here',
+			false,
+			null,
+		]);
+		expect(said({ noLedgers: 'none', noCash: 'none', bankLedgers: [] })).toEqual([
+			'rf_ledgers_none',
+			false,
+			'rf_ledgers_none',
+		]);
+		expect(said({ noLedgers: 'failed' })).toEqual(['rf_ledgers_failed', false, null]);
+		// While they are being read nothing is said; with a box of theirs there is nothing to say.
+		expect(said({})).toEqual([null, true, null]);
+		const own = [ledger('led_bar', 'Baranagar till')];
+		expect(said({ noLedgers: 'none', noCash: 'none', cashLedgers: own })).toEqual([null, true, null]);
 	});
 
 	it('names each way, asks nothing but the buyer’s request at Start a return, and keeps ids apart', () => {

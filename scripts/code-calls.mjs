@@ -154,14 +154,16 @@ export function readCode(root = ROOT) {
 		return (symbol?.declarations ?? []).flatMap((d) => (ts.isParameter(d) ? [d] : [functionIn(d)].filter(Boolean)));
 	};
 
+	/** Whether a name stands for a model or a collection of the database: by what it is called, or by its type. */
+	const isOfTheDatabase = (name) =>
+		/(model|collection)\b/i.test(name.getText()) ||
+		['Model', 'Collection'].includes(checker.getTypeAtLocation(name).symbol?.name);
 	/** The store's own query a call makes, `reads` or `writes`; null for any other call. */
 	const queryOf = (call) => {
 		if (!fileOf(call).startsWith(`${STORE}/`) || !ts.isPropertyAccessExpression(call.expression)) return null;
 		const method = call.expression.name.text;
 		const kind = WRITES.has(method) ? 'writes' : READS.has(method) ? 'reads' : null;
-		return kind && /Model\b|[cC]ollection\b|^this\.model\b/.test(call.expression.expression.getText())
-			? kind
-			: null;
+		return kind && isOfTheDatabase(call.expression.expression) ? kind : null;
 	};
 	return { program, checker, ours, fileOf, lineOf, symbolAt, calls, targets, callers, functionIn, handedIn, queryOf };
 }

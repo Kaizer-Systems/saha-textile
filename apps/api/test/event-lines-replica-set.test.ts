@@ -4,13 +4,14 @@ import { ShopEvent } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { EventClock } from '../src/events/event-clock';
+import { EventMessageJob } from '../src/events/event-message.job';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 
 /**
- * A sale or a launch published, taken back, ended, cancelled and deleted: each is saved together with its line in the
- * edit log, on the whole API and the replica set (`oneWithItsLine`).
+ * A sale or a launch published, taken back, ended, cancelled and deleted, and its message noted as sent: each is saved
+ * together with its line in the edit log, on the whole API and the replica set (`oneWithItsLine`).
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/event-lines-replica-set.test.ts
  */
@@ -107,6 +108,21 @@ describe.skipIf(!canRun())('a step of an event and its line in the edit log', { 
 			[OWNER_ID, 'admin'],
 			[null, 'system'],
 		]);
+	});
+
+	it('notes that its message went, once', async () => {
+		await made('evt_told', { status: 'scheduled', messageQueuedAt: inDays(-1) });
+		// Nobody has agreed to offers here: the list is empty, and done all the same.
+		const told = () => service(app, EventMessageJob).send(new AbortController().signal);
+		const waits = async () => (await events.findById('evt_told'))?.messageSentAt;
+		vi.spyOn(MongoAuditLogRepository.prototype, 'append').mockRejectedValueOnce(new Error('the line is refused'));
+		expect(await told()).toBe('evt_told: stopped by a fault, goes on in the next run');
+		expect(await waits()).toBeNull();
+		expect(await told()).toBe('evt_told: 0 messages');
+		expect(await waits()).not.toBeNull();
+		expect(await told()).toBeUndefined();
+		const lines = await AuditLogModel.find({ entityId: 'evt_told' }).lean();
+		expect(lines).toMatchObject([{ action: 'event.sale.message', metadata: { messages: 0, finished: true } }]);
 	});
 
 	it('leaves no line when it is refused', async () => {

@@ -173,6 +173,8 @@ export class EDocsOrderBridge implements OnModuleInit {
 		const duty = await this.edocs.eInvoiceDuty(invoice.date);
 		const problems = eInvoiceProblems(sale, {
 			lawApplies: duty.applies,
+			turnoverConfirmed: duty.turnoverConfirmed,
+			missingYears: duty.missingYears,
 			enabledFrom: settings.eInvoiceEnabledFrom ?? null,
 			reportWithinDays: duty.reportWithinDays,
 			todayIst: istDay(new Date()),

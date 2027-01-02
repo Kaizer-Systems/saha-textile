@@ -276,7 +276,7 @@ export class PayPageWalletService {
 			const receipt = before.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 			const after = await this.orders.settle(asked, asked.revision, PAY_PAGE, at, context, {
 				kind: 'payment',
-				messages: this.notices?.plan(before, receipt) ?? [],
+				messages: this.notices?.plan(before, receipt, false, payment.id) ?? [],
 				detail: { method: 'wallet', amountINR: wallet.takesINR, request: request.number },
 			});
 			await this.notices?.wait(after, receipt, { paymentId: payment.id }, context, payment.id);

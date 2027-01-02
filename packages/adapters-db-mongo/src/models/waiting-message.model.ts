@@ -30,6 +30,9 @@ const KINDS: readonly WaitingMessageKind[] = [
 	'contact_change',
 	'newsletter_confirm',
 	'question_answer',
+	'payment_request',
+	'gift_card',
+	'invoice',
 	'media_job',
 ];
 

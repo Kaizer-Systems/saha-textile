@@ -45,7 +45,10 @@ const passing = (condition: unknown): unknown => {
 	return asked.$in?.[0] ?? asked.$gte ?? asked.$lte ?? asked.$lt ?? (asked.$ne === null ? 'given' : undefined);
 };
 
-/** Two rows in three are the list's own; days and moments rise, five rows to each, so the id decides between them. */
+/**
+ * Two rows in three are the list's own; days and moments rise, five rows to each, so the id decides between them. A value
+ * no two rows may share (a product's web address) rises with every row.
+ */
 const rowsFor = ({ model, filter, sort }: Asked): Row[] => {
 	const { schema } = mongoose.model(model);
 	const unique = schema.indexes().flatMap(([fields, options]) => (options?.unique ? Object.keys(fields) : []));
@@ -53,7 +56,7 @@ const rowsFor = ({ model, filter, sort }: Asked): Row[] => {
 		const row: Row = { _id: `row_${String((at * 7_919) % 900).padStart(4, '0')}` };
 		for (const path of unique) put(row, path, `${path}_${at}`);
 		for (const path of Object.keys(sort).filter((key) => key !== '_id')) {
-			const step = Math.floor(at / 5);
+			const step = unique.includes(path) ? at : Math.floor(at / 5);
 			const moment = new Date(Date.UTC(2026, 3, 1 + step, 6));
 			const type = schema.path(path)?.instance;
 			put(row, path, type === 'Date' ? moment : type === 'Number' ? step : moment.toISOString().slice(0, 10));

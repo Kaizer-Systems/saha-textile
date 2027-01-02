@@ -140,7 +140,7 @@ The page keeps the shopper's choices in signals and nothing about prices.
 3. The quote answers everything the page draws: the lines, shipping with its reason, coupons applied and refused, the totals, `wallet`, `giftCards`, `notes`, `currencyPicker`, `showAddressInIndia` and `payBlocked`.
 4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and shortest cut. What is wrong with a line is the quote's own (`problem`, `available`), so the marks and Pay never disagree. A third reads the shop's currencies (`GET /currency`) for the currency choices.
 
-A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, an address in a country we don't offer, a typed address the server can't use, or a currency that is not on sale.
+A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, an address in a country we don't offer, a typed address the server can't use, with what is wrong in it (the mobile number, the PIN code, the State), or a currency that is not on sale. The quote and the saving of an address are marked as the page's own (`backgroundRequest()`), so the reason is said on the page and not a second time in a toast.
 
 ## What Pay does
 

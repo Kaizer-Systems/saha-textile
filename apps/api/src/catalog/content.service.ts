@@ -13,6 +13,7 @@ import {
 	type AdminQuestionListResponse,
 	FaqEntry,
 	type FaqUpdate,
+	type MessageOutboxStatus,
 } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
@@ -29,7 +30,7 @@ import {
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
-import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
+import { sendAndTell, WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
 import {
 	AUDIT_LOG_REPOSITORY,
 	FAQ_REPOSITORY,
@@ -274,34 +275,25 @@ export class ContentService {
 		return {
 			id: saved.id,
 			status: saved.status,
-			emailStatus: firstAnswer ? await this.emailNow(saved) : ('not_sent' as const),
+			emailStatus: firstAnswer
+				? await sendAndTell(this.waiting, emailOf(saved), () => this.email(saved))
+				: ('not_sent' as const),
 		};
-	}
-
-	/** The email right after the answer. The answer stands whatever happens here; a fault of our own leaves it to the round. */
-	private async emailNow(question: ProductQuestion): Promise<'sent' | 'not_sent'> {
-		try {
-			const outcome = await this.email(question);
-			if (outcome !== 'held') await this.waiting?.done(emailOf(question).id);
-			return outcome === 'no_page' ? 'not_sent' : 'sent';
-		} catch {
-			return 'not_sent';
-		}
 	}
 
 	/** An email a stopped server left behind. Nothing goes once the question was hidden or deleted. */
 	private async emailLate({ recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
 		const question = await this.questions?.findById(recordId);
 		if (question?.status !== 'answered') return 'done';
-		return (await this.email(question)) === 'held' ? 'held' : 'done';
+		return (await this.email(question)) === 'queued' ? 'held' : 'done';
 	}
 
-	/** One email per question, whichever copy sends it. */
-	private async email(question: ProductQuestion): Promise<'sent' | 'held' | 'no_page'> {
+	/** One email per question, whichever copy sends it: what the sender made of it, or null when none was to go. */
+	private async email(question: ProductQuestion): Promise<MessageOutboxStatus | null> {
 		const { notifications } = this;
 		// A product deleted since the question was asked has no page to read the answer on, so no email goes.
 		const product = notifications && (await this.products.findById(question.productId, 'admin'));
-		if (!product) return 'no_page';
+		if (!product) return null;
 		const { status } = await notifications.send({
 			channel: 'email',
 			category: 'transactional',
@@ -319,7 +311,7 @@ export class ContentService {
 				product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
 			},
 		});
-		return status === 'queued' ? 'held' : 'sent';
+		return status;
 	}
 
 	private async record(

@@ -15,6 +15,7 @@ import {
 	NgbNavOutlet,
 } from '@ng-bootstrap/ng-bootstrap';
 
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } from '@core/auth/auth-gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
@@ -27,6 +28,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
+import { saidRefusal } from '@shared/util/said-refusals';
 import { CustomValidators } from '@shared/validators/password-match';
 
 /** Owner lock 2026-06-29 / UX lock 2026-07-23. Mirrors the login screen rather than redefining. */
@@ -298,6 +300,12 @@ export class Account {
 			});
 	}
 
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.securityPasswordForm.controls['password'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
 	get securityPasswordMatchError() {
 		return (
 			this.securityPasswordForm?.getError('mismatch') &&
@@ -313,6 +321,12 @@ export class Account {
 	}
 
 	private reportSecurityError(error: HttpErrorResponse): void {
+		const key = refusalKey(error);
+		const words = key ? this.transloco.translate(key) : saidRefusal(error, this.transloco);
+		if (words) {
+			this.securityError.set(words);
+			return;
+		}
 		const issue = error.error?.error?.issues?.[0]?.message;
 		if (issue) {
 			this.securityError.set(issue);

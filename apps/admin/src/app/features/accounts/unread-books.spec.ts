@@ -68,7 +68,7 @@ const year = {
 	'company/registrations': [{ id: 'reg_1', gstin: '19ABCDE1234F1Z5', stateCode: '19', active: true }],
 };
 const line = { id: 'l1', date: '2026-12-01', description: 'NEFT', inPaise: 0, outPaise: 100 };
-const openLink = (page: LinkPopup) => page.start({ bankAccountId: 'bank_1', line, removed: null });
+const openLink = (page: LinkPopup) => page.start({ bankAccountId: 'bank_1', line, suggested: null });
 
 saysNoneOnlyWhenRead([
 	list({

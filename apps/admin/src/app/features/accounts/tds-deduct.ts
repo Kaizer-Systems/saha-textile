@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
@@ -47,7 +48,7 @@ export function amountBeside(picked: TdsPicked | null, owedINR: number, typedINR
  */
 @Component({
 	selector: 'app-tds-deduct',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 	templateUrl: './tds-deduct.html',
 })
 export class TdsDeduct {

@@ -60,7 +60,7 @@ sequenceDiagram
 | Recent Orders        | `dashboard.orders`       | `GET /admin/dashboard/orders/recent`            | The 5 newest orders in any status                                                                                  |
 | Total Customers      | `dashboard.customers`    | `GET /admin/dashboard/customers`                | Customer accounts, leaving out deleted ones                                                                        |
 | Top Selling Products | `dashboard.top_products` | `GET /admin/dashboard/top-products`             | The 4 products with the most pieces sold in the chosen period: average price, pieces in N orders, stock and amount |
-| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the lowest stock, optionally in one category                                              |
+| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the fewest pieces free to sell, optionally in one category                                |
 | Latest reviews       | `dashboard.reviews`      | `GET /admin/dashboard/reviews`                  | The 4 newest reviews in any moderation state                                                                       |
 | Total Stores         | `setting.index`          | Settings › Stores (`injectStoreLocationsQuery`) | Active store locations                                                                                             |
 | Latest blogs         | `blog.index`             | `GET /admin/blog/posts`                         | The 2 newest blog posts                                                                                            |

@@ -46,7 +46,7 @@ describe('Settings › Commission rules', () => {
 		await admin.setSwitch(body, manager);
 		await admin.saveShops(body, manager);
 		await admin.createException(body, manager);
-		await admin.saveException('cex_1', body, manager);
+		await admin.saveException('cex_1', { ...(body as object), expectedUpdatedAt: 'shown' } as never, manager);
 		await expect(admin.removeException('cex_1', manager)).resolves.toEqual({ ok: true });
 		expect(service.create).toHaveBeenCalledWith(body, 'adm_1');
 		expect(service.tryRuleSet).toHaveBeenCalledWith(body);
@@ -57,7 +57,7 @@ describe('Settings › Commission rules', () => {
 		expect(service.saveShops).toHaveBeenCalledWith(body, 'adm_1');
 		expect(service.saveException.mock.calls).toEqual([
 			[null, body, 'adm_1'],
-			['cex_1', body, 'adm_1'],
+			['cex_1', body, 'adm_1', 'shown'],
 		]);
 		expect(service.removeException).toHaveBeenCalledWith('cex_1', 'adm_1');
 	});

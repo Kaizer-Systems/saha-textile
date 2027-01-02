@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
+import { type MessageOutboxStatus, type MessageWent, messageWent } from '@saha-textile/contracts';
 import type {
 	TransactionContext,
 	WaitingMessage,
@@ -33,6 +34,9 @@ const MOST_STOPS = 5;
 export type WaitingMessageOutcome = 'done' | 'later' | 'held';
 
 type Sender = (message: WaitingMessage) => Promise<WaitingMessageOutcome>;
+
+/** What a service that sends a message after its step uses of the list. */
+export type WaitingList = Pick<WaitingMessages, 'onSend' | 'keep' | 'send' | 'done'>;
 
 /**
  * Messages that follow a change: an order placed, somebody invited, a sign-in address changed. Each is written down in
@@ -90,6 +94,11 @@ export class WaitingMessages implements OnModuleInit {
 		});
 	}
 
+	/** Which of these still wait to be sent: what the order page says of a message that has not gone. */
+	stillWaiting(ids: readonly string[]): Promise<string[]> {
+		return this.messages.stillWaiting(ids);
+	}
+
 	/** One round; what it did, for the run record, or nothing when no message was waiting. */
 	async round(context: Pick<JobContext, 'signal'>): Promise<string | void> {
 		const kinds = [...this.senders.keys()];
@@ -135,6 +144,39 @@ export class WaitingMessages implements OnModuleInit {
 			return false;
 		}
 	}
+}
+
+/**
+ * Sends a message right after its step, as `WaitingMessages.send` does, and answers what became of it, for the person
+ * who pressed. `deliver` sends it and answers the sender's status, or null when there was nothing to send. What the
+ * message follows stands whatever happens here: a fault of our own leaves it on the list for the round, so it is
+ * `waiting` and not failed.
+ */
+export async function sendAndTell(
+	waiting: Pick<WaitingMessages, 'done'> | null,
+	{ id }: Pick<WaitingMessage, 'id'>,
+	deliver: () => Promise<MessageOutboxStatus | null>,
+): Promise<MessageWent> {
+	try {
+		const status = await deliver();
+		const went = status ? messageWent(status) : 'not_sent';
+		if (went !== 'waiting') await waiting?.done(id);
+		return went;
+	} catch (error) {
+		new Logger('WaitingMessages').warn(`${id} could not be sent right after its step: ${reasonOf(error)}`);
+		return waiting ? 'waiting' : 'failed';
+	}
+}
+
+/** For a service made by hand (a unit test, a script): nothing waits, a message goes at once. The app always wires the list. */
+export function withoutWaiting(): WaitingList {
+	const senders = new Map<WaitingMessageKind, Sender>();
+	return {
+		onSend: (kind, send) => void senders.set(kind, send),
+		keep: async () => {},
+		send: async (message) => void (await senders.get(message.kind)?.(message)),
+		done: async () => {},
+	};
 }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

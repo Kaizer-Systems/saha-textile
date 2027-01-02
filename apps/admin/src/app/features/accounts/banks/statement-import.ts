@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -35,6 +36,7 @@ import type { BankLayout, StatementDateFormat, StatementPreview } from '@saha-te
 type PreviewLine = StatementPreview['lines'][number];
 /** A refusal in words; the totals refusal carries what opening plus the lines came to. */
 export function statementProblem(code: string): RefusalWords {
+	if (code === 'stale_revision') return { key: 'ship_err_stale_revision', params: {} };
 	const [name, amount] = code.split(':');
 	if (name === 'statement_totals_differ' || name === 'bank_link_amount_differs')
 		return { key: `bank_problem_${name}`, params: { amount: rupees(Number(amount) || 0) } };
@@ -48,7 +50,16 @@ export function statementProblem(code: string): RefusalWords {
  */
 @Component({
 	selector: 'app-statement-import',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './statement-import.html',
 })
 export class StatementImportPage {
@@ -85,6 +96,8 @@ export class StatementImportPage {
 
 	// BA5: the layout being matched.
 	readonly layoutId = signal<string | null>(null);
+	/** The saved layout's `updatedAt` as the columns were filled from it: Next saves over that copy. */
+	private layoutUpdatedAt: string | null = null;
 	readonly layoutName = signal('');
 	readonly skipRows = signal(0);
 	readonly dateFormat = signal<StatementDateFormat>('DD/MM/YY');
@@ -133,6 +146,7 @@ export class StatementImportPage {
 		const base = saved ?? guessLayout(read.rows);
 		const width = Math.max(...read.rows.slice(0, 50).map((row) => row.length));
 		this.layoutId.set(saved?.id ?? null);
+		this.layoutUpdatedAt = saved?.updatedAt ?? null;
 		this.layoutName.set(saved?.name ?? '');
 		this.skipRows.set(base.skipRows);
 		this.dateFormat.set(base.dateFormat);
@@ -164,9 +178,11 @@ export class StatementImportPage {
 					dateFormat: this.dateFormat(),
 					money: this.money(),
 					columns: columnsFrom(this.roles()),
+					expectedUpdatedAt: this.layoutUpdatedAt,
 				}),
 			);
 			this.layoutId.set(layout.id);
+			this.layoutUpdatedAt = layout.updatedAt;
 			this.layoutName.set(layout.name);
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.layouts });
 			await this.review();

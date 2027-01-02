@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, input, output } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { ZONE_BASES, ZONE_FORMULA_KINDS, newZoneFormula } from '@core/zones/zone-blocks';
 
@@ -26,23 +27,23 @@ const num = (value: string): number => {
 			@if (depth() > 0) {
 				<span class="srb-kw">{{ 'zone_then' | transloco }}</span>
 			}
-			<select
-				class="form-select"
-				[attr.aria-label]="'zone_price_kind' | transloco"
+			<select2
+				class="custom-select keep-case"
+				style="width: 220px"
+				[title]="'zone_price_kind' | transloco"
+				[value]="f.kind"
 				[disabled]="readOnly()"
-				(change)="setKind($any($event.target).value)"
+				(update)="setKind($any($event.value))"
 			>
 				@for (kind of kinds; track kind) {
 					@if (depth() < 2 || !nested(kind)) {
-						<option
+						<ng-option
 							[value]="kind"
-							[selected]="kind === f.kind"
-						>
-							{{ 'zone_kind_' + kind | transloco }}
-						</option>
+							[label]="'zone_kind_' + kind | transloco"
+						/>
 					}
 				}
-			</select>
+			</select2>
 			@switch (f.kind) {
 				@case ('percentOffBase') {
 					<div class="input-group">
@@ -219,24 +220,24 @@ const num = (value: string): number => {
 			#base
 			let-current
 		>
-			<select
-				class="form-select"
-				[attr.aria-label]="'zone_base' | transloco"
+			<select2
+				class="custom-select keep-case"
+				style="width: 220px"
+				[title]="'zone_base' | transloco"
+				[value]="current"
 				[disabled]="readOnly()"
-				(change)="patch({ base: $any($event.target).value })"
+				(update)="patch({ base: $any($event.value) })"
 			>
 				@for (item of bases; track item) {
-					<option
+					<ng-option
 						[value]="item"
-						[selected]="item === current"
-					>
-						{{ 'zone_base_' + item | transloco }}
-					</option>
+						[label]="'zone_base_' + item | transloco"
+					/>
 				}
-			</select>
+			</select2>
 		</ng-template>
 	`,
-	imports: [TranslocoModule, NgTemplateOutlet],
+	imports: [TranslocoModule, NgTemplateOutlet, Select2, Select2OptionDirective],
 })
 export class ZoneFormula {
 	readonly formula = input.required<ZonePriceFormula>();

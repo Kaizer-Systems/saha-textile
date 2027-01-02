@@ -99,6 +99,14 @@ return addingOnce(
   ([Transactions](../database/transactions-and-generation.md)).
 - Nothing outside the database is called in it. A message, an upload or a payment keeps its own claim and comes before or
   after the step. The second answer sends nothing again.
+- A file that is kept before the step is named after the record, whose id then ends in `onceId(kind)`: the same save gets the
+  same id each time it is tried, so a second press writes the same file again and leaves none that no record knows (a saved
+  signature).
+- A button that only sends a message adds the message: its row on the waiting list, with what the record keeps of it
+  ([Messages that follow a change](./notifications.md#messages-that-follow-a-change)). Its second answer finishes the
+  sending under the same send key, so a press whose first try stopped halfway still sends its one message.
+- A save that is taken back in the same request takes its key off too, in the step that takes it back (`forgetOnce`): a
+  purchase order whose mailbox refused its email is a draft again, and the same form can send it once the address is right.
 - One request has one `addingOnce` of its kind. Two separate ones fail with an error that says to put both in one.
 
 **3. Say more only where the route needs it:**
@@ -129,7 +137,7 @@ A form that sends one save says nothing. `core/interceptors/once-saves.ts` has t
 | The page                                                               | Word                            |
 | ---------------------------------------------------------------------- | ------------------------------- |
 | sends several saves to one address (a request to each of three stores) | `eachOnce(items, nameOf, save)` |
-| goes on with other saves after it (a new customer, then the addresses) | `onceStep()`                    |
+| goes on with other saves after it (a new product, then its whole form) | `onceStep()`                    |
 | stays open over many different saves (the folders of an upload)        | `onceFor(name)`                 |
 
 - An item is named by what stays the same while the form is open (the store's id), never by its place in the list.
@@ -175,7 +183,7 @@ it was made from, and the API refuses an older one:
    first one wrote. It answers 409 `stale_revision` and says nothing of what the record holds.
 3. **The form remembers what it was filled from.** A newer copy that arrives fills it again only while nothing was changed.
    After that what was typed stays, and the save is refused with "Someone else saved this first. Reload to see their
-   changes." (`saidRefusalKey`, the same on every page).
+   changes." (`saidRefusal`, the same on every page).
 4. **A replica-set test has two people open the record**: the first saves, the second is refused, and what the first one
    saved stands.
 

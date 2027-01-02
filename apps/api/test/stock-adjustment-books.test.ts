@@ -93,18 +93,24 @@ describe('stock adjustments numbered and posted (D5)', () => {
 		});
 	});
 
-	it('numbers a reversal and posts the voucher reversing the original’s (E3)', async () => {
+	it('takes a number with who asked for it and the record it is printed on', async () => {
+		const { service, numbers } = setup();
+		const ctx = { tx: 1 } as never;
+		const at = new Date('2026-11-24T05:00:00.000Z');
+		const holder = { kind: 'stockAdjustment' as const, id: 'adj_2' };
+		expect(await service.number(ctx, at, { holder, by: 'adm_1' })).toBe('SA/26-27/0004');
+		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at, holder, by: 'adm_1' }, ctx);
+	});
+
+	it('posts the voucher reversing the original’s (E3)', async () => {
 		const { service, numbers, books } = setup();
 		const ctx = { tx: 1 } as never;
-		numbers.issue.mockResolvedValueOnce('SA/26-27/0005');
 		const at = new Date('2026-11-24T05:00:00.000Z');
-		expect(await service.reversed({ id: 'adj_1', number: 'SA/26-27/0004' }, 'adj_2', ctx, 'adm_1', at)).toEqual({
-			number: 'SA/26-27/0005',
-			journalNumber: 'JV/26-27/000014',
-		});
-		// The number is taken with who asked for it and the record it is printed on.
-		const holder = { kind: 'stockAdjustment', id: 'adj_2' };
-		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { date: at, holder, by: 'adm_1' }, ctx);
+		const [original, reversal] = [
+			{ id: 'adj_1', number: 'SA/26-27/0004' },
+			{ id: 'adj_2', number: 'SA/26-27/0005' },
+		];
+		expect(await service.reversed(original, reversal, ctx, 'adm_1', at)).toBe('JV/26-27/000014');
 		expect(books.stockAdjustmentReversed).toHaveBeenCalledWith(
 			{
 				id: 'adj_1',
@@ -116,7 +122,7 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			ctx,
 			'adm_1',
 		);
-		await service.reversed({ id: 'adj_1', number: 'SA/26-27/0004' }, 'adj_3', ctx, null);
+		await service.reversed(original, reversal, ctx, null);
 		expect(await service.nextNumber(at)).toBe('SA/26-27/0004');
 		expect(numbers.preview).toHaveBeenLastCalledWith('stockAdjustment', { date: at });
 		await service.nextNumber();

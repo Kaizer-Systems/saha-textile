@@ -34,6 +34,8 @@ export const INSIGHTS_GLOBE_REPOSITORY = Symbol('InsightsGlobeReader');
 export const POSTAL_PLACE_REPOSITORY = Symbol('PostalPlaceRepository');
 export const CUSTOMER_REPOSITORY = Symbol('CustomerRepository');
 export const ADMIN_USER_REPOSITORY = Symbol('AdminUserRepository');
+/** What each person read in the admin's bell. */
+export const BELL_READ_REPOSITORY = Symbol('BellReadRepository');
 export const AUTH_PORT = Symbol('AuthPort');
 export const TRANSACTION_MANAGER = Symbol('TransactionManagerPort');
 export const AUTH_SESSION_REPOSITORY = Symbol('AuthSessionRepository');

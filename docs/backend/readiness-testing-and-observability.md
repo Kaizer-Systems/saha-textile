@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -36,7 +36,7 @@ This page describes the API's health endpoints, logging, metrics and test layers
 | `/health/ready` | Can this instance receive traffic? | MongoDB, Redis; search and PayPal reported only | Remove from traffic, block promotion |
 | `/health`       | Alias of `/health/live`            | None                                            | Prefer `/health/live`                |
 
-A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy, however, waits for search to be up. A ready copy says so within 1.5 seconds even while another server is frozen (it keeps its connections open and says nothing): each search copy and the search change queue have 1 second. Redis has 1.5 seconds, and without it the copy is not ready. The servers' [health watchers](../deployment/server-scaler.md#server-health-watchers) and each server's scaler wait 2 seconds, so one frozen server never makes the others look unwell. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
+A MongoDB or Redis outage does not stop the process. `/health/ready` returns `503` while it lasts, so an orchestrator does not restart healthy containers. A search outage shows in the reply but does not return `503`, because the shop lists from MongoDB without it. A deploy starts the search container and waits for it before the apps, and its search release step must pass; its last check of the API then takes `degraded` from search alone, and every other line must be `up`. A ready copy says so within 1.5 seconds even while another server is frozen (it keeps its connections open and says nothing): each search copy and the search change queue have 1 second. Redis has 1.5 seconds, and without it the copy is not ready. The servers' [health watchers](../deployment/server-scaler.md#server-health-watchers) and each server's scaler wait 2 seconds, so one frozen server never makes the others look unwell. A copy that is told to stop answers `503` with `{ "status": "draining" }` from the first moment of the stop ([Many copies of the API](./many-copies.md#ready-then-drain)).
 
 Where PayPal is on, the reply has a `paypal` line with how PayPal answered this copy's last sign-in: `up` with "not signed in yet" or "signed in", or `degraded` when PayPal refused the keys (with the names of the settings to check) or did not answer. It never fails the check: the shop sells without PayPal, and the copy's next PayPal call signs in again. The check asks PayPal nothing itself. `ProviderSignIns` keeps the line and writes each failed sign-in to the log.
 
@@ -61,7 +61,7 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 ## Operations counts
 
-The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use a bearer key instead of a session. They answer at most 60 calls a minute for each server or address across every API copy ([who is counted](#who-is-counted)), and a Redis outage lets the call through to the key check.
+The Release Console and the on-server scaler read routes that answer with counts, times and statuses, and with no personal data. They use a bearer key instead of a session. They answer at most 60 calls a minute for each server or address across every API copy ([who is counted](#who-is-counted)), and a Redis outage lets the call through to the key check.
 
 The operations address has two keys, so that the key kept on the operator's computer cannot do what the servers do:
 
@@ -74,13 +74,13 @@ The operations address has two keys, so that the key kept on the operator's comp
 - A route answers 404 while no key that opens it is set. The two keys are never the same value: the API refuses to start with one value for both.
 - The servers' routes (`/ops/locks`, `/ops/watch`, `/ops/certificates`, `/ops/sale-events`) answer on the private network only. The edge answers 404 for every address under `/ops` except the console's ([Hosting topology](../deployment/production-topology.md#nginx-edge)), and `scripts/deploy/edge-config.test.mjs` fails while the edge's list and the marks differ.
 
-| Route                      | Answer                                                                                                                                                                                                    |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue, the document queue and the queue of long documents                                                                             |
-| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed                                               |
-| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock |
-| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                 |
-| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts                            |
+| Route                      | Answer                                                                                                                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /ops/jobs`            | Waiting, active, delayed, failed and completed counts for the media queue, the document queue and the queue of long documents                                                                                                                         |
+| `GET /ops/messages`        | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox; a message reported `undelivered` counts as failed. Also the 20 newest messages: time, channel, category, template and status, never to whom |
+| `GET /ops/timed-jobs`      | Every timed job of the API and the worker: how its last run ended, when, for how long, on which copy, what it said (masked), and when it is next due; running and late are judged on the database's clock                                             |
+| `GET /ops/timed-jobs/:job` | One job's totals over the 14 days kept, the newest 50 runs that failed or were cut short, and its newest 50 runs; 404 for an unknown name                                                                                                             |
+| `GET /ops/sale-events`     | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts                                                                        |
 
 ### Who is counted
 
@@ -167,14 +167,15 @@ Run them with:
 
 ```bash
 pnpm test                 # all unit tests
-RUN_DB_IT=1 pnpm test     # also run MongoDB integration tests
 pnpm e2e                  # Playwright, against a running shop
 pnpm e2e:session-rotation # session and security scenarios
+# The MongoDB integration tests, through the test login
+node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo test
 ```
 
-Playwright uses the installed Chrome. Set `E2E_BASE_URL` to test a production build. Integration tests need the replica set: run `pnpm mongo:up` first.
+Playwright uses the installed Chrome. Set `E2E_BASE_URL` to test a production build. Integration tests need the replica set: run `pnpm mongo:up` first. They run only when `RUN_DB_IT` is `1`, which the test login sets for the command it starts; `RUN_DB_IT=1 pnpm test` runs none of them, because Turborepo hands a task no setting it does not know. See [Database tests](./testing-and-coverage.md#database-tests).
 
-The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs the test files one at a time when `RUN_DB_IT=1` (up to four at once without it) and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues about 180 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
+The MongoDB integration tests share one replica set, so `packages/adapters-db-mongo/vitest.config.mts` runs the test files one at a time when `RUN_DB_IT=1` (up to four at once without it) and gives setup hooks 30 seconds. A file that needs a database of its own connects with `connectMongo({ dbName, autoIndex: false })` and builds only the indexes it uses with `Model.syncIndexes()`. Building every model's indexes on a fresh database queues over 500 index builds, MongoDB runs three at a time, and the other files then time out in their setup hooks. A query that reads a whole collection belongs in such a file, or filters to its own records, because other files write to the shared test database at the same time.
 
 The Playwright projects are `desktop` and `phone` for the shop, and `admin` for files matching `admin.spec.ts`. The `admin` project signs in once through `admin-setup` and reuses that session, which `e2e/admin-session.ts` renews on a run longer than its token. Some admin files run after the rest in projects of their own: `admin-shop-details` (it empties the shop's details to test a first fill), `admin-many-products` (an attribute on more products than follow it in one step, which fill the first pages of the product list while it runs), `admin-tax-invoices` (the order specs that take an order to Packed on the screens, by its stock-out note's tax invoice; they give the pieces they sell a cost as test data, which the business flows' own cost check must not meet, so they run after them), `admin-money-screens` (it dates the books from last month and switches payroll and the locations on) and `admin-visual` (the light and dark comparison, once nothing else is changing data). With `E2E_API_COPIES` set, a `races` project sends its requests to both API copies. `pnpm e2e:stack` builds the apps, seeds `saha_textile_e2e`, creates a throwaway administrator, runs the suite and stops everything. Pass `--keep` to leave the stack running, or a spec path and `--project` to run one file.
 
@@ -276,6 +277,6 @@ A backend capability is complete when:
 
 ## Limitations
 
-- CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds, the developer portal's build, the browser suite on those builds and the pages that can stay blank on a development server, the business flows with two of every part, the Layouts check (every layout file planned, each server's link settings through `nginx -t`), the shop's speed gate on pull requests and the Release Console's own job when it changes. It does not deploy.
+- CI runs lint, the script tests, type checks, the tests at 100% coverage against MongoDB, Redis and search (each test area only when its code changed), the production builds, the developer portal's build, the browser suite on those builds with the pages that can stay blank on a development server and every kind of PDF read back, the business flows with two of every part, the Layouts check (every layout file planned, each server's link settings through `nginx -t`), the shop's speed gate on pull requests only, and the Release Console's own job when it or the shared set-up changes. It does not deploy. [What CI runs](./testing-and-coverage.md#what-ci-runs) lists the jobs.
 - Readiness does not check Spaces.
 - The API exports structured logs, optional traces and the `/ops` counts. It has no metrics endpoint.

@@ -158,6 +158,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('lookups by a key (integration, 
 			'consent of a customer': () => consents.findByCustomer('c'),
 			'consent of a guest': () => consents.findByGuestEmail('a@b.in'),
 			'message by key': () => outbox.findByIdempotencyKey('k'),
+			'what became of messages': () => outbox.statusesOf(['k', 'l']),
 			'delivery report': () =>
 				outbox.recordDelivery({ providerMessageId: 'm', outcome: 'delivered', channel: 'sms' } as never),
 			'voucher by key': () => ledger.findVoucherByKey('k'),

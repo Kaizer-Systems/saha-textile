@@ -936,8 +936,11 @@ export class WorklistService {
 			kind === 'leave_asked'
 				? asksOf(await this.attendance.pending(principal)).find((a) => a.first.id === ref)
 				: undefined;
-		for (const d of ask?.days ?? [{ employeeId: ref.slice(0, at), day: ref.slice(at + 1) }])
-			await this.attendance.decide(principal, d.employeeId, d.day, approve);
+		const asked = ask?.days ?? [{ employeeId: ref.slice(0, at), day: ref.slice(at + 1) }];
+		// One request has one answer: all its days are answered in one step, or none is and the row stays.
+		await this.transactions.withTransaction(async () => {
+			for (const d of asked) await this.attendance.decide(principal, d.employeeId, d.day, approve);
+		});
 		return { done: true };
 	}
 }

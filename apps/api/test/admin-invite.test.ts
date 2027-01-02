@@ -1,7 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import type { AdminInvite } from '@saha-textile/contracts';
 import { AccountAlreadyExistsError } from '@saha-textile/core-domain';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { invitations, INVITED_PASSWORD, roleOf } from './office-memory';
 import { wholeRound } from './waiting-messages-copy';
@@ -374,12 +374,29 @@ describe('AdminInviteService.accept', () => {
 	});
 });
 
+describe('what became of an invitation’s email', () => {
+	it.each([
+		['sent', 'sent', 0],
+		['failed', 'failed', 0],
+		['suppressed_channel_disabled', 'not_sent', 0],
+		['queued', 'waiting', 1],
+	])('is told as it is (%s)', async (status, emailStatus, left) => {
+		const h = invitations();
+		h.notifications.send.mockResolvedValue({ status } as never);
+		const invite = await h.invite();
+		expect([invite.emailStatus, h.waiting.rows.size]).toEqual([emailStatus, left]);
+		h.waiting.rows.clear();
+		expect(await h.service.resend(invite.id, 'boss')).toMatchObject({ emailStatus });
+		expect(h.waiting.rows.size).toBe(left);
+	});
+});
+
 describe('an invitation whose email a stopped server did not send', () => {
 	/** Saved, and then the server stops; `round` is another copy looking for what was left. */
 	const left = async () => {
 		const h = invitations();
-		vi.spyOn(h.waiting.service, 'send').mockRejectedValueOnce(new Error('the server stopped'));
-		await expect(h.create()).rejects.toThrow('the server stopped');
+		h.notifications.send.mockRejectedValueOnce(new Error('the server stopped'));
+		expect(await h.invite()).toMatchObject({ emailStatus: 'waiting' });
 		const [invite] = h.invites as [AdminInvite];
 		expect([h.sent, [...h.waiting.rows.keys()]]).toEqual([[], [`admin_invite:${invite.id}`]]);
 		const round = () => {

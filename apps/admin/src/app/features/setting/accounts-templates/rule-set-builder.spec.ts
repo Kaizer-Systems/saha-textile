@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,6 +71,9 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 						co_kind_llp: 'LLP',
 						co_kind_partnership: 'Firm',
 						rs_per_payment: 'a payment',
+						at_problem_template_entry_test: 'Open {{name}}',
+						rs_value_days_one: '{{count}} day',
+						rs_value_days_other: '{{count}} days',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -131,11 +134,7 @@ describe('the rule set builder (AT5)', () => {
 		};
 		const drafted = await loaded({ template: { ...rcm, draft } });
 		expect(drafted.page.content()?.entries).toEqual([]);
-		expect([drafted.page.validFrom(), drafted.page.source(), drafted.page.notes()]).toEqual([
-			'2027-04-01',
-			'Notif.',
-			'n',
-		]);
+		expect([drafted.page.source(), drafted.page.notes()]).toEqual(['Notif.', 'n']);
 		const chart = await loaded({
 			template: { ...rcm, versions: [{ version: 1, content: { kind: 'chart', groups: [], ledgers: [] } }] },
 		});
@@ -196,11 +195,11 @@ describe('the rule set builder (AT5)', () => {
 
 	it('saves the draft, publishes the next version, and lists every problem in words', async () => {
 		const { page, gateway, notifier } = await loaded();
-		page.validFrom.set('2027-04-01');
 		await page.saveDraft();
 		expect(gateway.saveDraft).toHaveBeenCalledWith('RS-RCM', {
 			content: rules,
-			validFrom: '2027-04-01',
+			// The server dates a rule set's version the day it is published.
+			validFrom: todayInIndia(),
 			source: '',
 			notes: '',
 			expectedUpdatedAt: 'u1',
@@ -222,6 +221,15 @@ describe('the rule set builder (AT5)', () => {
 			'at_problem_template_entry_dates',
 			'at_problem_template_role_missing',
 		]);
+		// The API names the entry by its key; the sentence has its name, or the key of one that is gone.
+		const tests = [{ message: 'template_entry_test:a' }, { message: 'template_entry_test:gone' }];
+		const content = { ...rules, entries: [entry('a', { name: 'Yacht hire' })] };
+		const named = await loaded({
+			template: { ...rcm, versions: [{ ...rcm.versions[0], content }] },
+			fail: { error: { error: { issues: tests } } },
+		});
+		await named.page.publish();
+		expect(named.page.problems()).toEqual(['Open Yacht hire', 'Open gone']);
 		const lost = await loaded({ fail: new Error('offline') });
 		await lost.page.saveDraft();
 		expect(lost.page.problems()).toEqual(['at_action_failed']);
@@ -232,6 +240,45 @@ describe('the rule set builder (AT5)', () => {
 		expect(lost.page.busy()).toBe(false);
 		const readOnly = await loaded({ permissions: [] });
 		expect(readOnly.page.canEdit()).toBe(false);
+	});
+});
+
+describe('the day a version was published, and what it would change (SA-03, SA-04)', () => {
+	const publishedOn = (fixture: { nativeElement: HTMLElement }) =>
+		fixture.nativeElement.querySelector<HTMLInputElement>('#rs_published_on');
+
+	it('shows the day the version on the page was published, and that a draft gets its own when it is published', async () => {
+		const { page, fixture } = await loaded();
+		expect(publishedOn(fixture)?.readOnly).toBe(true);
+		expect(publishedOn(fixture)?.value).toBe('1 Jul 2017');
+		page.addEntry();
+		fixture.detectChanges();
+		expect(publishedOn(fixture)?.value).toBe('rs_published_on_waits');
+		// A new entry starts today until its own law date is typed.
+		expect(page.entry()?.from).toBe(todayInIndia());
+		const draft = { content: rules, validFrom: '2026-12-01', source: '', notes: '' };
+		const drafted = await loaded({ template: { ...rcm, draft } });
+		expect(publishedOn(drafted.fixture)?.value).toBe('rs_published_on_waits');
+		const unread = setup({ code: null });
+		expect(unread.page.publishedOn()).toBeNull();
+	});
+
+	it('lists what the version just published would change, until the next draft is saved or another set opens', async () => {
+		const impact = { setCode: 'RS-RCM', version: 2, documents: [], keptLocked: 2, listed: true };
+		const { page, fixture, gateway } = await loaded();
+		expect(page.impactShown()).toBeNull();
+		gateway.publish.mockReturnValue(of({ ...rcm, impact }));
+		await page.publish();
+		fixture.detectChanges();
+		const box = () => (fixture.nativeElement as HTMLElement).querySelector('#rs_impact');
+		expect(box()?.textContent).toContain('au_impact_none');
+		expect(box()?.querySelector('#au_impact_kept')).not.toBeNull();
+		await page.saveDraft();
+		fixture.detectChanges();
+		expect(box()).toBeNull();
+		gateway.publish.mockReturnValue(of({ ...rcm, impact: { ...impact, setCode: 'RS-OTHER' } }));
+		await page.publish();
+		expect(page.impactShown()).toBeNull();
 	});
 });
 
@@ -292,6 +339,16 @@ describe('TDS sections and limits (AT5b, AT5c)', () => {
 		expect(caps.page.limitText(caps.page.entry() as TaxRuleEntry)).toBe('₹25,00,000');
 		expect(caps.page.limitText(entry('none'))).toBe('—');
 		expect(setup({ code: null }).page.list()).toBe('reverseCharge');
+	});
+
+	it('opens a TDS entry’s own terms under its box, and keeps what is changed there', async () => {
+		const { page, fixture } = await loaded({ template: tds });
+		page.choose(0);
+		fixture.detectChanges();
+		const firm = fixture.nativeElement.querySelector('#rs_class_firm') as HTMLInputElement;
+		firm.click();
+		expect(page.entry()?.tds?.deductors).toEqual(['individual_huf', 'company']);
+		expect(page.dirty()).toBe(true);
 	});
 
 	it('takes a limit typed in rupees, clears an empty box, and never goes below nothing', async () => {
@@ -390,5 +447,123 @@ describe('an entry with the key of another period', () => {
 		expect(page.entry()).toEqual(reviewed);
 		await again([old, other, reviewed], 'u3');
 		expect(page.selected()).toBeNull();
+	});
+});
+
+/** SA-05: the table's columns follow what the set lists. */
+describe('the table of each list', () => {
+	const table = async (list: string | undefined, entries: TaxRuleEntry[]) => {
+		const content = { kind: 'taxRules', list, entries };
+		const { fixture } = await loaded({ template: { ...rcm, versions: [{ version: 1, content }] } });
+		const texts = (selector: string) =>
+			[...(fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((cell) =>
+				cell.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+		return { heads: texts('th'), cells: texts('tbody td') };
+	};
+	const force = '1 Jul 2017 – 31 Mar 2026';
+	const own = (over: Partial<TaxRuleEntry>) => entry('rule', { to: '2026-03-31', expenseRole: null, ...over });
+
+	it('shows a law value, the day it is tested on and its States', async () => {
+		const { heads, cells } = await table('lawValues', [
+			own({ code: '', ratePercent: 0, limitINR: 100_000, testedOn: 'invoice_date' }),
+			own({ code: 'micro', ratePercent: 0, caReview: 'reviewed', states: ['05'] }),
+		]);
+		expect(heads).toEqual(['name', 'rs_value', 'payroll_rules_in_force', 'rs_tested_on', 'rs_states', 'rs_source']);
+		expect(cells).toEqual([
+			...['rule', '₹1,00,000', force, 'rs_tested_invoice_date', 'rs_every_state', '13/2017 at_ca_review'],
+			...['rule', 'micro', force, '—', '05', '13/2017'],
+		]);
+	});
+
+	it('shows a count of days in the words of its number', async () => {
+		const { cells } = await table('lawValues', [
+			own({ code: '', ratePercent: 0, days: 1 }),
+			own({ code: '', ratePercent: 0, days: 180 }),
+		]);
+		expect([cells[1], cells[7]]).toEqual(['1 day', '180 days']);
+	});
+
+	it('shows a GST rate by HSN with its price band', async () => {
+		const { heads, cells } = await table('hsnRates', [own({ code: '61', ratePercent: 5 })]);
+		expect(heads.slice(0, 4)).toEqual(['name', 'rs_hsn_or_sac', 'rs_rate', 'rs_band']);
+		expect(cells.slice(0, 4)).toEqual(['rule', '61', '5%', 'rs_band_any']);
+	});
+
+	it('shows a document’s line and whether it is always printed', async () => {
+		const field = { documents: 'gst', line: 'gstin', print: 'locked' } as const;
+		const { heads, cells } = await table('documentFields', [own({ field }), own({})]);
+		expect(heads.slice(1, 4)).toEqual(['rs_documents', 'rs_line', 'rs_printed']);
+		expect(cells.slice(1, 4)).toEqual(['rs_documents_gst', 'docf_field_brand_gstin', 'rs_print_locked']);
+		expect(cells.slice(7, 10)).toEqual(['—', '—', '—']);
+	});
+
+	it('gives a law value, an HSN rate and a document line fields of their own, kept with the entry', async () => {
+		const opened = async (list: string, entries: TaxRuleEntry[]) => {
+			const content = { kind: 'taxRules', list, entries };
+			const ready = await loaded({ template: { ...rcm, versions: [{ version: 1, content }] } });
+			const ids = () =>
+				[...(ready.fixture.nativeElement as HTMLElement).querySelectorAll('.box input, .box select')].map(
+					(box) => box.id,
+				);
+			return { ...ready, ids };
+		};
+		const day = { testedOn: 'year_end' as const };
+		const law = await opened('lawValues', [own({ days: 30, ...day }), own({ key: 'other', month: 4, ...day })]);
+		law.page.choose(0);
+		law.fixture.detectChanges();
+		expect(law.ids()).toContain('rs_value_number');
+		expect(law.ids()).not.toContain('rs_limit_input');
+		const days = law.fixture.nativeElement.querySelector('#rs_value_number') as HTMLInputElement;
+		days.value = '45';
+		days.dispatchEvent(new Event('change'));
+		expect([law.page.entry()?.days, law.page.dirty()]).toEqual([45, true]);
+		// A new one is tested on the day every other entry is, and an entry of its own day changes nothing for the rest.
+		law.page.addEntry();
+		expect(law.page.entry()?.testedOn).toBe('year_end');
+		law.page.patch({ testedOn: 'invoice_date' });
+		law.page.addEntry();
+		expect(law.page.entry()?.testedOn).toBeUndefined();
+
+		const line = await opened('documentFields', [
+			own({ field: { documents: 'gst', line: 'pan', print: 'locked' } }),
+		]);
+		line.page.addEntry();
+		expect(line.page.entry()).toMatchObject({ field: { documents: 'gst', line: 'legalName', print: 'ticked' } });
+		line.fixture.detectChanges();
+		expect(line.ids()).toContain('rs_field_line');
+
+		const rate = await opened('hsnRates', [own({ code: '61' })]);
+		rate.page.choose(0);
+		rate.fixture.detectChanges();
+		expect(rate.ids()).toEqual(expect.arrayContaining(['rs_band_above_input', 'rs_band_upto_input']));
+	});
+
+	it('shows who deducts TDS, with what else the section says under it', async () => {
+		const terms = {
+			effect: 'deduct',
+			deductors: null,
+			test: { test: 'always' },
+			onExcess: true,
+			noPanRatePercent: null,
+			form: '26Q',
+			tanNeeded: true,
+			deductAt: 'payment_or_credit',
+		} as const;
+		const { heads, cells } = await table('tds', [own({ code: '393', tds: terms })]);
+		expect(heads).toEqual([
+			...['name', 'rs_section', 'rs_rate', 'rs_limit', 'rs_who'],
+			...['payroll_rules_in_force', 'rs_source'],
+		]);
+		expect(cells[4]).toBe('All: rs_who_always rs_who_on_excess');
+	});
+
+	it('keeps the reverse-charge list’s columns, and shows a list it does not know by name, dates and source', async () => {
+		const services = await table(undefined, [own({ expenseRole: 'legal_fees' }), own({})]);
+		expect(services.heads[3]).toBe('rs_expense_role');
+		expect([services.cells[3], services.cells[10]]).toEqual(['legal_fees', '—']);
+		const unknown = await table('something_new', [own({})]);
+		expect(unknown.heads).toEqual(['name', 'payroll_rules_in_force', 'rs_source']);
+		expect(unknown.cells).toEqual(['rule', force, '13/2017 at_ca_review']);
 	});
 });

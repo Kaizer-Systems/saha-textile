@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import type {
+	Address,
 	CreateCustomerAddressRequest,
 	CreateCustomerRequest,
 	Customer,
@@ -38,6 +39,12 @@ import { domainRefusal } from '../auth/domain-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { ADMIN_ORDER_REPOSITORY, CUSTOMER_REPOSITORY, ORDER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+
+/** The addresses typed with a new customer, after the address book's checks, and who typed them. */
+export interface TypedAddresses {
+	addresses: Address[];
+	staff: string;
+}
 
 @Injectable()
 export class AdminCustomersService {
@@ -105,9 +112,9 @@ export class AdminCustomersService {
 
 	/**
 	 * Creates a storefront customer without a password, with an activation link for each selected channel. One step: the
-	 * customer, the links and their messages, which go out right after it.
+	 * customer, the addresses typed on the form (`typed`), the links and their messages, which go out right after it.
 	 */
-	async create(body: CreateCustomerRequest): Promise<Customer> {
+	async create(body: CreateCustomerRequest, typed: TypedAddresses | null = null): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
 		const phone = body.phone.trim();
 		this.assertActivationDestinations(body.activationChannels, email, phone);
@@ -130,7 +137,7 @@ export class AdminCustomersService {
 			// when they activate, so an account staff create can never skip the terms box.
 			status: 'pending',
 			identities: [{ provider: 'password', email }],
-			addresses: [],
+			addresses: typed?.addresses ?? [],
 			contacts: [],
 			savedSizes: [],
 			measurementProfiles: [],
@@ -141,7 +148,7 @@ export class AdminCustomersService {
 				this.transactions,
 				'customer',
 				async (context) => {
-					const customer = await this.customers.create(added);
+					const customer = await this.savedNew(added, typed);
 					return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
 				},
 				() => ({ id: added.id }),
@@ -149,6 +156,20 @@ export class AdminCustomersService {
 		);
 
 		await this.links.send(messages);
+		return customer;
+	}
+
+	/** The customer, and for each address typed with them the line in the edit log that one added later leaves. */
+	private async savedNew(added: Customer, typed: TypedAddresses | null): Promise<Customer> {
+		const customer = await this.customers.create(added);
+		if (!typed) return customer;
+		const withFirst = (count: number) => ({ ...customer, addresses: customer.addresses.slice(0, count) });
+		for (const at of customer.addresses.keys())
+			await this.log.step(customerLine('customer.address.add', customer.id, typed.staff), async () => ({
+				result: customer,
+				entityId: customer.id,
+				diffs: customerChanges(withFirst(at), withFirst(at + 1)),
+			}));
 		return customer;
 	}
 
@@ -163,7 +184,13 @@ export class AdminCustomersService {
 			return await write();
 		} catch (error) {
 			if (error instanceof DuplicateIdentifierError) {
-				throw domainRefusal('customer_identifier_taken', 'Another customer already holds that email or phone');
+				throw new BadRequestException(
+					codedRefusal(
+						'customer_identifier_taken',
+						'Another customer already holds that email or phone',
+						error.field,
+					),
+				);
 			}
 			throw error;
 		}
@@ -213,17 +240,23 @@ export class AdminCustomersService {
 		});
 	}
 
+	/** New activation links, sent once for one press: the older links end in the same step. */
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
-		const { customer, messages } = await this.transactions.withTransaction(async (context) => {
-			const customer = await this.get(customerId);
-			if (customer.status === 'active') {
-				throw new BadRequestException(
-					codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
-				);
-			}
-			this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
-			return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
-		});
+		const { customer, messages } = await addingOnce(
+			this.transactions,
+			'customerActivation',
+			async (context) => {
+				const customer = await this.get(customerId);
+				if (customer.status === 'active') {
+					throw new BadRequestException(
+						codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
+					);
+				}
+				this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
+				return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
+			},
+			({ messages }) => messages,
+		);
 		await this.links.send(messages);
 		return customer;
 	}

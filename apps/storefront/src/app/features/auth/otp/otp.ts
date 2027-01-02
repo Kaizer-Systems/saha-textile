@@ -60,6 +60,12 @@ export class Otp {
 		});
 	}
 
+	/** The code box was left, or its button pressed, before every digit was typed. */
+	get codeShort(): boolean {
+		const box = this.form.controls['code'];
+		return box.touched && (box.value as string).length !== OTP_CODE_LENGTH;
+	}
+
 	async requestCode(): Promise<void> {
 		this.form.controls['email'].markAsTouched();
 		if (this.form.controls['email'].invalid || this.pending()) return;

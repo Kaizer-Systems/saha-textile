@@ -112,7 +112,7 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 ## Admin users, roles and audit routes
 
 <!-- routes
-path ^/admin/(users|roles|permissions|audit-logs)
+path ^/admin/(users|roles|permissions|audit-logs|bell)
 -->
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
@@ -373,7 +373,7 @@ Edit locks on a document, so two people do not change one document at once.
 ## Admin accounts: books, journals and settings routes
 
 <!-- routes
-file ^ledger/(ledger|accounts-lists|accounts-overview|books-catch-up|books-import|convert|keyed-late|money-landing|old-days|report-preview|roles|template-updates|year-close)
+file ^ledger/(ledger|accounts-lists|accounts-overview|books-catch-up|books-import|company-with-books|convert|keyed-late|money-landing|old-days|report-preview|roles|template-updates|year-close)
 or
 file ^(accounts-templates|company)/
 -->

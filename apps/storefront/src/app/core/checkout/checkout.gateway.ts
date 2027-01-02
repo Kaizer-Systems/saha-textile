@@ -4,7 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { backgroundRequest } from '@core/interceptors/background-request';
+import { backgroundRequest, lostAnswerOnPage } from '@core/interceptors/background-request';
 
 import type {
 	CheckoutConfirm,
@@ -71,10 +71,12 @@ export class CheckoutGateway {
 		);
 	}
 
+	/** The return page says itself that the payment could not be checked, and where to look. */
 	confirm(attemptId: string, body: CheckoutConfirm): Observable<CheckoutPaymentOutcome> {
 		return this.http.post<CheckoutPaymentOutcome>(
 			this.api(`/storefront/checkout/attempts/${encodeURIComponent(attemptId)}/confirm`),
 			body,
+			{ context: lostAnswerOnPage() },
 		);
 	}
 
@@ -105,11 +107,15 @@ export class CheckoutGateway {
 		return this.http.get<PayPageWallet>(this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`));
 	}
 
-	/** Q7: pay the link with the wallet ticked, sending what the screen showed to be checked again (W5). */
+	/**
+	 * Q7: pay the link with the wallet ticked, sending what the screen showed to be checked again (W5). The line above Pay
+	 * says it when no answer came.
+	 */
 	payWithWallet(token: string, body: PayPageWalletPay): Observable<PayPageWalletResult> {
 		return this.http.post<PayPageWalletResult>(
 			this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`),
 			body,
+			{ context: lostAnswerOnPage() },
 		);
 	}
 }

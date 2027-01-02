@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { AccountStore } from '@core/state/account.store';
 import { ContactChangeService } from '@data-access/services/contact-change.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { EditProfileModal } from './edit-profile-modal';
 
@@ -141,6 +142,17 @@ describe('EditProfileModal.openModal', () => {
 		await settle();
 		expect(open).toHaveBeenCalledOnce();
 		expect(modal.stepUpMethod()).toBe('password');
+		// The notice says why; only a missing answer is left to the pop-up's own alert.
+		expect(modal.refusal()).toBeNull();
+	});
+
+	it('says in its own alert that the reads got no answer', async () => {
+		const { modal, contact } = render();
+		TestBed.tick();
+		contact.pending.mockReturnValue(throwError(() => noAnswer()));
+		modal.openModal();
+		await settle();
+		expect(modal.refusal()).toBe('no_answer_again');
 	});
 
 	it.each([

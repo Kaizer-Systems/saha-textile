@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 
 import { Observable } from 'rxjs';
 
+import { lostAnswerOnPage } from '@core/interceptors/background-request';
+
 import { environment } from '../../../../public/environments/environment';
 
 /** `ContactMessageRequest` from `@saha-textile/contracts`, as the storefront sends it. */
@@ -24,7 +26,10 @@ export interface ContactMessageRequest {
 export class ContactMessageService {
 	private http = inject(HttpClient);
 
+	/** The page says itself when no answer came. */
 	send(body: ContactMessageRequest): Observable<{ accepted: boolean }> {
-		return this.http.post<{ accepted: boolean }>(`${environment.apiUrl}/storefront/contact-messages`, body);
+		return this.http.post<{ accepted: boolean }>(`${environment.apiUrl}/storefront/contact-messages`, body, {
+			context: lostAnswerOnPage(),
+		});
 	}
 }

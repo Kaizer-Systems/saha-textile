@@ -6,6 +6,7 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { phoneCodesFor, splitPhone } from '@saha-textile/core-domain/countries';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2 } from 'ng-select2-component';
 import { Observable, firstValueFrom } from 'rxjs';
 
@@ -180,9 +181,10 @@ export class EditProfileModal {
 			this.pendingChange.set(pending);
 			this.changingField.set(pending?.field ?? null);
 			if (pending) this.resend.start(pending.resendAvailableAt);
-		} catch {
-			// The interceptor has already raised the toast. The dialog still opens on the name
-			// field, which needs none of this.
+		} catch (error) {
+			// The dialog still opens on the name field, which needs none of this. That no answer came is said here; the
+			// interceptor has raised the toast for anything else.
+			this.refusal.set(lostCodeOf(error));
 		}
 	}
 

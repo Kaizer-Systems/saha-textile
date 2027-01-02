@@ -217,7 +217,7 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 	let refunded: Map<string, number>;
 	let books: Set<string>;
 
-	/** One API copy: its own services on the shared database. `stop`: the log line can't be written. */
+	/** One API copy: its own services on the shared database. `stop`: the save's last line can't be written. */
 	function copy({ stop = false } = {}) {
 		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
 			orders,
@@ -254,7 +254,8 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 			nameOf: async () => 'Owner',
 			chart: async () => ({ ledgers: [], groups: [] }),
 		};
-		const wallet = new WalletService(wallets);
+		// The cases and the payments too, as the app wires them: a case closed puts what the others hold right.
+		const wallet = new WalletService(wallets, vouchers, notes, cases, payments);
 		const gateway = {
 			gateway: 'ccavenue',
 			refundPayment: async (input: { refundReference: string; amountMinor: number }) => (
@@ -324,7 +325,10 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 			{ gatewayClearing: async () => null },
 			{},
 			{},
-			admin,
+			// The last line of a lost case's save is the order's own summary, by the order money rule.
+			stop
+				? Object.assign(Object.create(admin), { moneyMoved: () => Promise.reject(new Error('stopped')) })
+				: admin,
 		);
 		return { returns, paypal, wallet, disputes };
 	}

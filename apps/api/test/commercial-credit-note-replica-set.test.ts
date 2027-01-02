@@ -572,8 +572,12 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		expect(papers(4)).toMatchObject([
 			{ from: 'DN/26-27/000001', to: 'DN/26-27/000002', totnum: 2, cancel: 0, net_issue: 2 },
 		]);
-		// The buyers have no GSTIN, so table 7 has the money: each undone note and its debit note leave nothing in it.
-		expect(november.b2cs).toMatchObject([{ txval: -5_000, rt: 5, iamt: 0, camt: -125, samt: -125 }]);
+		// The buyers have no GSTIN, so table 7 has the money: each undone note and its debit note leave nothing in it. A
+		// note's line for its share of the delivery charge has ₹0 and the rate 0, so it adds nothing to any other rate.
+		const [goods, others] = [5, 0].map((rate) => november.b2cs.filter(({ rt }) => rt === rate));
+		expect(goods).toMatchObject([{ txval: -5_000, iamt: 0, camt: -125, samt: -125 }]);
+		expect(others?.every(({ txval, iamt, camt, samt }) => !txval && !iamt && !camt && !samt)).toBe(true);
+		expect(november.b2cs).toHaveLength(1 + (others?.length ?? 0));
 		const december = await filed('12');
 		expect(december).not.toMatch(/C[NCD]\/26-27/);
 		expect(december).not.toContain('520852');

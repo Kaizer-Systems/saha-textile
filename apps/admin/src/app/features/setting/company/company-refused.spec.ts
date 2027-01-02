@@ -66,7 +66,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 			await page.save();
 			return notices;
 		},
-		registrations: async (code: string, params?: Record<string, unknown>) => {
+		registrations: async (code: string, params?: Record<string, string | number>) => {
 			const { page, notices } = refusedScreen(GstRegistrationsSettings, lang, refusedByCode(code, params), setup);
 			const body = '19AAPFU0939F1Z';
 			page.add();

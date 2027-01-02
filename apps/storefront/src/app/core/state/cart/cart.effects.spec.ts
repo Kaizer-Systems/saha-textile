@@ -154,13 +154,13 @@ describe('CartEffects', () => {
 			'unknown_variant',
 			{ name },
 			'Jamdani: that option isn’t on sale any more. Open the product and choose another.',
-			'Jamdani: ওই অপশনটি আর পাওয়া যাচ্ছে না। প্রোডাক্টটি খুলে অন্য একটা বেছে নিন।',
+			'Jamdani: ওই বিকল্পটি আর পাওয়া যাচ্ছে না। পণ্যটি খুলে অন্য একটা বেছে নিন।',
 		],
 		[
 			'unknown_option',
 			{},
 			'That option isn’t on sale any more. Open the product and choose another.',
-			'ওই অপশনটি আর পাওয়া যাচ্ছে না। প্রোডাক্টটি খুলে অন্য একটা বেছে নিন।',
+			'ওই বিকল্পটি আর পাওয়া যাচ্ছে না। পণ্যটি খুলে অন্য একটা বেছে নিন।',
 		],
 		[
 			'no_price',
@@ -174,7 +174,7 @@ describe('CartEffects', () => {
 			'measurement_out_of_range',
 			{ name },
 			'Jamdani: one measurement is outside what we can stitch. Open the product and check them.',
-			'Jamdani: একটি মাপ আমাদের সেলাইয়ের সীমার বাইরে। প্রোডাক্টটি খুলে মাপগুলো দেখে নিন।',
+			'Jamdani: একটি মাপ আমাদের সেলাইয়ের সীমার বাইরে। পণ্যটি খুলে মাপগুলো দেখে নিন।',
 		],
 		['measurements_required', { name }, 'Jamdani: fill in every measurement.', 'Jamdani: সব মাপ লিখুন।'],
 		[

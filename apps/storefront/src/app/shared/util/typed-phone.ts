@@ -1,7 +1,7 @@
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 
 import { normalisePhone } from '@saha-textile/contracts/values';
-import { phoneNumberFrom } from '@saha-textile/core-domain/countries';
+import { phoneNumberFrom } from '@saha-textile/core-domain/order-rules';
 
 /** India's phone code, and the picker's own while no list has come. */
 const INDIA = '91';

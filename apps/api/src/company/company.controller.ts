@@ -9,6 +9,7 @@ import {
 	FeatureSwitchesSave,
 	GstRegistrationUpdate,
 	GstRegistrationWrite,
+	RegistrationChecksQuery,
 	TurnoverQuery,
 	YearTurnoverWrite,
 } from '@saha-textile/contracts';
@@ -143,6 +144,17 @@ export class CompanyController {
 	@ApiOperation({ operationId: 'listGstRegistrations', summary: 'Every GSTIN with its dated terms' })
 	registrations() {
 		return this.company.registrations();
+	}
+
+	@Get('registration-checks')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getRegistrationChecks',
+		summary: 'What a turnover sets for a GST registration on a day, by the installed limits',
+	})
+	registrationChecks(@Query(new ZodValidationPipe(RegistrationChecksQuery)) query: RegistrationChecksQuery) {
+		return this.company.registrationChecks(query);
 	}
 
 	@Post('registrations')

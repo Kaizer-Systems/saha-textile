@@ -110,7 +110,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 		// It ships what the website sells, so a staff order finds its stock.
 		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
 		await service(app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: store.bankId }),
+			MoneyLandingWrite.parse({ receivedByBank: store.bankId, expectedUpdatedAt: null }),
 			OWNER_ID,
 		);
 		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);

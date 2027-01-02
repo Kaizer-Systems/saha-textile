@@ -7,6 +7,7 @@ import { payslipData } from '../src/documents/payslip-print';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { applyEdits, byRulesOf, PayslipEditsService } from '../src/payroll/payslip-edits';
+import { editsAsRead } from './edit-as-read';
 
 /**
  * Payfix: an edited payslip keeps every line the run worked out for the person (arrears of a revision dated back, pay
@@ -152,7 +153,7 @@ function service() {
 		{ append: vi.fn(async () => undefined) } as never,
 		{ accept: vi.fn() } as never,
 	);
-	return { payroll, editor };
+	return { payroll, editor: editsAsRead(editor, runs) };
 }
 
 const rowOf = (run: PayrollRun) => run.rows[0] as PayrollRow;

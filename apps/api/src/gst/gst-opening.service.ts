@@ -8,6 +8,7 @@ import {
 	type CompanyRepository,
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -19,6 +20,7 @@ import {
 	COMPANY_REPOSITORY,
 	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -40,6 +42,7 @@ export class GstOpeningService {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** The date rules: the last return filed elsewhere is for a month that is over. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
@@ -82,7 +85,7 @@ export class GstOpeningService {
 		};
 	}
 
-	/** Records it, over the registration as read; the same figures sent twice leave one record. */
+	/** Records it with its log line, over the record the pop-up was filled from and the registration as read. */
 	async record(
 		write: GstOpeningWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -91,6 +94,8 @@ export class GstOpeningService {
 		const registration = await this.registration(write.gstRegistrationId);
 		if ((await this.approved(registration.id)).length)
 			throw new BadRequestException(accountsRefusal('gst_opening_used'));
+		if ((registration.openingCredit?.at ?? null) !== write.expectedUpdatedAt)
+			throw new ConflictException(accountsRefusal('gst_opening_changed'));
 		if (write.basis === 'last_return' && write.lastPeriod)
 			await checkDay(this.dates, 'gstOpening.lastPeriod', write.lastPeriod, principal, {
 				now,
@@ -109,20 +114,22 @@ export class GstOpeningService {
 			byName: user?.displayName || user?.email || user?.username || by || '',
 			at,
 		};
+		const figures = (one: GstOpeningCredit | undefined) =>
+			one ? { basis: one.basis, lastPeriod: one.lastPeriod, credit: one.credit, toReclaim: one.toReclaim } : null;
+		const diffs = [{ field: 'openingCredit', before: figures(registration.openingCredit), after: figures(record) }];
 		try {
-			await this.company.saveRegistration(
-				{ ...registration, openingCredit: record, updatedAt: at },
-				registration.updatedAt,
-			);
+			await this.transactions.withTransaction(async (context) => {
+				await this.company.saveRegistration(
+					{ ...registration, openingCredit: record, updatedAt: at },
+					registration.updatedAt,
+					context,
+				);
+				await this.log.append(by, 'gst.opening.record', 'gstRegistration', registration.id, diffs, {}, context);
+			});
 		} catch (error) {
 			if (error instanceof StaleVersionError) throw new ConflictException(accountsRefusal('gst_opening_changed'));
 			throw error;
 		}
-		const figures = (one: GstOpeningCredit | undefined) =>
-			one ? { basis: one.basis, lastPeriod: one.lastPeriod, credit: one.credit, toReclaim: one.toReclaim } : null;
-		await this.log.append(by, 'gst.opening.record', 'gstRegistration', registration.id, [
-			{ field: 'openingCredit', before: figures(registration.openingCredit), after: figures(record) },
-		]);
 		return this.view({ gstRegistrationId: registration.id, month: write.month });
 	}
 }

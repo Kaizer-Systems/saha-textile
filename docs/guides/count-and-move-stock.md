@@ -64,16 +64,18 @@ The shop keeps selling during a count. The count remembers the stock at its star
 2. Print the count sheet with the printer icon if you count on paper first.
 3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and belong to the buyer).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
-5. When every item is counted, press **Done counting**. The count moves to **To review**. Figures you have typed
-   but not saved are saved first. If they can't be saved, the page says why, and the count stays open with your figures.
+5. When the rest of the shelves are empty, press **None found for the rest**. Every item not counted yet that the books hold nothing of is counted as nought in your name; an item with stock in the books still has to be counted. The button shows while there is such an item.
+6. When every item is counted, press **Done counting**. The count moves to **To review**. Figures you have typed but not saved are saved first. If they can't be saved, the page says why, and the count stays open with your figures. With items not counted it says how many, and asks why: their stock stays as the books have it. A year-end count needs the reason; on any other count you may leave it empty.
 
 ### Review and post
 
-1. Open the count. It says how many SKUs match and how many differ, and lists each item with **At start**, **Sold during**, **Expected**, **Counted**, **Difference** and the counter's note. A shortage is shown in red and a surplus in green; the totals show **Missing**, **Found** and **Net**.
+1. Open the count. It says how many SKUs match and how many differ, and, when some were not counted, how many were and were not, with the reason given, and lists each item with **At start**, **Sold during**, **Expected**, **Counted**, **Difference** and the counter's note. A shortage is shown in red and a surplus in green; the totals show **Missing**, **Found** and **Net**.
 2. For a difference that looks wrong, tick the **Count again** box on the line and press **Send back to recount …**. Those lines return to the counters, marked "Count again".
 3. When the differences are right, post the count:
     - with Approve write-offs, the button reads **Approve and post** and the differences apply at once;
     - without it, the button reads **Post for approval**. The count shows **Waiting for approval** until someone with the permission opens it, or its row in **Stock › Approvals**, and approves.
+
+A count taken in the first days after the financial year ended asks, before it posts, which year its differences belong to: the closing year, dated its last day as a year-end adjustment, or the new year, dated the day they are posted. The usual choice is picked; the other one needs a reason.
 
 Each difference posts as a count correction with the counter's note, and the count's status becomes **Posted**.
 

@@ -579,6 +579,7 @@ export class YearCloseService {
 		});
 		return {
 			year,
+			revision: record.revision ?? 0,
 			from: fy.from,
 			to: fy.to,
 			kind,
@@ -1061,7 +1062,10 @@ export class YearCloseService {
 		return this.view(year);
 	}
 
-	/** Accruals and prepaid expenses confirmed as entered, and what is left in suspense carried with a note. */
+	/**
+	 * Accruals and prepaid expenses confirmed as entered, what is left in suspense carried with a note, and where the
+	 * profit goes, over the year as the page read it.
+	 */
 	async confirm(
 		year: string,
 		write: YearCloseConfirm,
@@ -1071,6 +1075,8 @@ export class YearCloseService {
 		await this.mayWork(year, now);
 		const record = this.record(year, await this.store.get(year));
 		if (record.closedAt) throw refuse('year_closed');
+		if ((record.revision ?? 0) !== write.revision)
+			throw new ConflictException(accountsRefusal('year_close_changed'));
 		if (write.profitChoice) {
 			const kind = (await this.company.getProfile())?.kind ?? 'private_limited';
 			if (!PROFIT_CHOICES[kind].includes(write.profitChoice.option)) throw refuse('profit_choice_not_offered');

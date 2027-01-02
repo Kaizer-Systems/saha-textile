@@ -6,8 +6,9 @@ import {
 	BooksStartState,
 	CompanyProfile,
 	CompanyProfileWrite,
+	RegistrationChecksQuery,
 	RuleEntryRef,
-	RuleImpact,
+	RuleImpactAnswer,
 	TaxRuleEntry,
 	TaxRuleSetContent,
 	TemplatePublished,
@@ -86,7 +87,7 @@ describe('rule entries (F-01, MC-01)', () => {
 			from: '2024-10-01',
 		});
 		expect(ref.code).toBe('');
-		const impact = RuleImpact.parse({
+		const impact = RuleImpactAnswer.parse({
 			setCode: 'RS-TDS',
 			version: 2,
 			documents: [
@@ -96,10 +97,13 @@ describe('rule entries (F-01, MC-01)', () => {
 					number: null,
 					date: '2024-11-01',
 					used: ref,
+					usedName: 'Commission',
 					wouldUse: null,
+					wouldUseName: null,
 				},
 			],
 			keptLocked: 1,
+			listed: true,
 		});
 		const template = AccountsTemplate.parse({
 			id: 'tpl_rs_tds',
@@ -133,7 +137,28 @@ describe('company records (MC-01, DT-03)', () => {
 			note: '',
 			expectedUpdatedAt: null,
 		});
-		expect(TurnoverStatus.parse({ financialYear: '2025-26', record: null, years: [] }).record).toBeNull();
+		const status = TurnoverStatus.parse({
+			financialYear: '2025-26',
+			record: null,
+			years: [],
+			readIn: '2026-27',
+			rows: [{ financialYear: '2025-26', record: null, confirmedByName: null }],
+			updatedAt: null,
+		});
+		expect([status.record, status.rows.length, status.updatedAt]).toEqual([null, 1, null]);
+	});
+
+	it('asks what a turnover sets for a registration with the figures of the form (SA-18)', () => {
+		expect(RegistrationChecksQuery.parse({ turnover: '6240000', state: '19', day: '2026-05-08' })).toEqual({
+			turnover: 6_240_000,
+			state: '19',
+			day: '2026-05-08',
+		});
+		expect(RegistrationChecksQuery.parse({ turnover: '0', day: '2026-05-08' }).state).toBeUndefined();
+		for (const wrong of [{ turnover: '-1' }, { turnover: 'lots' }, { state: '1' }, { day: 'soon' }])
+			expect(RegistrationChecksQuery.safeParse({ turnover: '1', day: '2026-05-08', ...wrong }).success).toBe(
+				false,
+			);
 	});
 
 	it('reads a profile saved before these fields, and never takes them from a profile save', () => {

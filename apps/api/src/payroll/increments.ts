@@ -9,16 +9,16 @@ import {
 	type IncrementRowPreview,
 	type IncrementRowResult,
 } from '@saha-textile/contracts';
-import type { IncrementPlanRepository } from '@saha-textile/core-domain';
+import type { IncrementPlanRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
-import { refusalCodeOf } from '../common/coded-refusal';
+import { refusalCodeOf, refuseOlderCopy } from '../common/coded-refusal';
 import { AddsEachOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { INCREMENT_PLAN_REPOSITORY } from '../infra/tokens';
+import { INCREMENT_PLAN_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { SalaryRevisionsService } from './salary-revisions';
 import { NotPlaceBound } from '../locations/place.decorator';
@@ -34,6 +34,7 @@ export class IncrementsService {
 		@Inject(INCREMENT_PLAN_REPOSITORY) private readonly plans: IncrementPlanRepository,
 		@Inject(SalaryRevisionsService)
 		private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'acceptRow'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
@@ -41,10 +42,13 @@ export class IncrementsService {
 		return this.plans.list();
 	}
 
-	/** A plan is kept by its name: saving the same name again replaces it. */
-	savePlan(write: IncrementPlanWrite, now = new Date()): Promise<IncrementPlan> {
+	/** A plan is kept by its name: saving the same name again replaces it, over the copy the page has of it. */
+	savePlan({ expectedUpdatedAt, ...write }: IncrementPlanWrite, now = new Date()): Promise<IncrementPlan> {
 		const id = `inc_${createHash('sha256').update(write.name.trim().toLowerCase()).digest('hex').slice(0, 16)}`;
-		return this.plans.save({ ...write, id, updatedAt: now.toISOString() });
+		return this.transactions.withTransaction(async (context) => {
+			refuseOlderCopy(expectedUpdatedAt, (await this.plans.get(id, context))?.updatedAt ?? null);
+			return this.plans.save({ ...write, id, updatedAt: now.toISOString() }, context);
+		});
 	}
 
 	deletePlan(id: string): Promise<void> {

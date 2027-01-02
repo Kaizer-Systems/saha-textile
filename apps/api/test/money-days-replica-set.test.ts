@@ -1216,8 +1216,8 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			const box = (await cash.settingsView()).boxes[0] as CashBox;
 			till = box.ledgerId;
 			const landing = at(MoneyLandingService);
-			const { updatedAt: _at, updatedBy: _by, ...lands } = await landing.get();
-			await landing.save({ ...lands, cashOnDelivery: till }, OWNER_ID);
+			const { updatedAt: expectedUpdatedAt, updatedBy: _by, ...lands } = await landing.get();
+			await landing.save({ ...lands, cashOnDelivery: till, expectedUpdatedAt }, OWNER_ID);
 			const selling = new MongoOrderSettingsRepository();
 			const now = await selling.get();
 			await selling.save(

@@ -115,8 +115,7 @@
 		],
 		"suppliers and business accounts": [
 			"PUT /admin/suppliers/:id",
-			"PUT /admin/businesses/:id/addresses/:addressId",
-			"POST /admin/businesses/:id/set-off-setting"
+			"PUT /admin/businesses/:id/addresses/:addressId"
 		],
 		"products and sets, with the new way of adding products": [
 			"POST /admin/catalog/products/:idOrSlug",
@@ -125,14 +124,6 @@
 			"PUT /admin/catalog/products/:idOrSlug/bundle/details",
 			"PUT /admin/catalog/bundle-price-methods/:id",
 			"POST /admin/catalog/product-drafts/:id"
-		],
-		"pay, attendance and the year's end": [
-			"PUT /admin/attendance/days/:employeeId/:day",
-			"PUT /admin/payroll/increment-plans",
-			"PUT /admin/payroll/runs/:month/rows/:employeeId/edits",
-			"PUT /admin/accounts/money-landing",
-			"POST /admin/accounts/gst/opening",
-			"POST /admin/accounts/year-close/:year/confirm"
 		]
 	}
 }

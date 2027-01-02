@@ -122,10 +122,13 @@ describe('GST writes', () => {
 		lastPeriod: '2026-03',
 		credit: { igst: 5_000, cgst: 0, sgst: 0 },
 		toReclaim: none,
+		expectedUpdatedAt: null,
 	};
 
 	it('starts a GSTIN’s credit from the last return filed elsewhere, a month before this one', () => {
 		expect(GstOpeningWrite.safeParse(opening).success).toBe(true);
+		// It says which record it changes, or that there was none.
+		expect(GstOpeningWrite.safeParse({ ...opening, expectedUpdatedAt: undefined }).success).toBe(false);
 		for (const lastPeriod of [null, '2026-04', '2026-05'])
 			expect(problemsOf(GstOpeningWrite.safeParse({ ...opening, lastPeriod }))).toEqual([
 				['opening_last_period', 'lastPeriod'],

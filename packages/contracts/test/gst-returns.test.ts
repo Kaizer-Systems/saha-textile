@@ -164,7 +164,7 @@ describe('the returns calendar', () => {
 
 	it('counts every chip', () => {
 		const calendar = { gstin: '19DBYPS6736R1ZZ', rows: [], counts: { due: 2, filed: 10, all: 12 } };
-		expect(GstCalendar.parse(calendar)).toEqual(calendar);
+		expect(GstCalendar.parse(calendar)).toEqual({ ...calendar, wrongArns: [] });
 		refused(GstCalendar.safeParse({ ...calendar, counts: { due: 2, filed: 10 } }).success);
 		refused(GstCalendar.safeParse({ ...calendar, counts: { due: -1, filed: 10, all: 9 } }).success);
 		refused(GstCalendar.safeParse({ ...calendar, counts: { ...calendar.counts, late: 1 } }).success);

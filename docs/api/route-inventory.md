@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1391 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1392 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1215,6 +1215,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/turnover`                                       | `setting.index`                                                                                          | Confirm a year's turnover for the whole PAN, business and profession                               |
 | `PUT`    | `/admin/company/asset-first-month`                              | `setting.index` or `accounts.index`                                                                      | How an asset's first month of use is depreciated, from a day on                                    |
 | `GET`    | `/admin/company/registrations`                                  | `setting.index` or `accounts.index`                                                                      | Every GSTIN with its dated terms                                                                   |
+| `GET`    | `/admin/company/registration-checks`                            | `setting.index`                                                                                          | What a turnover sets for a GST registration on a day, by the installed limits                      |
 | `POST`   | `/admin/company/registrations`                                  | `setting.index`                                                                                          | Add a GSTIN                                                                                        |
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                                                          | Add dated terms or change names; earlier terms stay                                                |
 | `GET`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Each feature switch with what uses it                                                              |

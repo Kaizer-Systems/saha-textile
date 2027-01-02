@@ -19,7 +19,13 @@ describe('the payroll gateway’s payslip edits', () => {
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
 		const gateway = TestBed.inject(PayrollGateway);
 		const http = TestBed.inject(HttpTestingController);
-		const edits = { heads: { basic: 1_100_000 }, added: [], deductions: {}, reasons: { basic: 'Promoted' } };
+		const edits = {
+			heads: { basic: 1_100_000 },
+			added: [],
+			deductions: {},
+			reasons: { basic: 'Promoted' },
+			version: 3,
+		};
 		gateway.editPayslip('2026-11', 'emp/1', edits).subscribe();
 		const put = http.expectOne(
 			(req) =>
@@ -55,7 +61,7 @@ describe('the payroll gateway’s refusals (payfix bug 5)', () => {
 		const gateway = TestBed.inject(PayrollGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const calls: (() => Observable<unknown>)[] = [
-			() => gateway.editPayslip('2026-11', 'e1', { heads: {}, added: [], deductions: {}, reasons: {} }),
+			() => gateway.editPayslip('2026-11', 'e1', { version: 3 }),
 			() => gateway.prepare('2026-11'),
 			() => gateway.step('2026-11', { to: 'approved', version: 1 } as never),
 			() =>

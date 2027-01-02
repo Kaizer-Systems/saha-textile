@@ -74,6 +74,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),
 	'products.onSale': sameStep('productVariants.salePriceINR', `${API}/catalog/catalog.service.ts`),
 	// Visitors follow the row for the old address (`seoRedirects`), which is pointed at the replacement's new address.
+	'productDrafts.assetIds': sameStep('productDrafts.form', `${STORE}/product-draft.repository.ts`),
 	'products.replacementTarget.path': asIssued('products.slug', `${API}/catalog/catalog.service.ts`),
 	'categories.path': sameStep('categories.name', `${API}/catalog/taxonomy.service.ts`),
 	'categories.ancestors': sameStep('categories.parentId', `${API}/catalog/taxonomy.service.ts`),

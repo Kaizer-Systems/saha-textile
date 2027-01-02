@@ -15,8 +15,8 @@ import { InvoicesService } from '../src/invoicing/invoices.service';
 import { YearCloseService } from '../src/ledger/year-close';
 import { CustomerMoneyService } from '../src/reports/customer-money.service';
 import { OrderShipsFromService } from '../src/routing/order-ships-from.service';
-import { bootOn, canRun, owner, rs, service, shutDown } from './accuracy/boot';
-import { discountShop, type DiscountShop } from './accuracy/discount-shop';
+import { canRun, owner, rs, service, shutDown } from './accuracy/boot';
+import { bootForDiscounts, discountShop, type DiscountShop } from './accuracy/discount-shop';
 
 /**
  * Goods a coupon or promotional gift card money pays in full, on the whole API and a real replica set, from the shop's
@@ -45,7 +45,7 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 	const at = <T>(type: abstract new (...args: never[]) => T): T => service(app, type);
 
 	beforeAll(async () => {
-		app = await bootOn(DATABASE);
+		app = await bootForDiscounts(DATABASE);
 		shop = await discountShop(app, YEAR.from, GOODS);
 	}, 240_000);
 	afterAll(async () => {

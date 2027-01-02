@@ -150,7 +150,7 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 
 	it('the credit a GSTIN’s returns start from, by two at once too', async () => {
 		const opening = service(app, GstOpeningService);
-		const write = (cgst: number) =>
+		const write = (cgst: number, expectedUpdatedAt: string | null) =>
 			GstOpeningWrite.parse({
 				gstRegistrationId,
 				month: '2026-04',
@@ -158,8 +158,11 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 				lastPeriod: '2026-03',
 				credit: { igst: 0, cgst, sgst: cgst },
 				toReclaim: NONE,
+				expectedUpdatedAt,
 			});
-		const { done, line } = await oneWithItsLine('gst.opening.record', () => opening.record(write(4_500), owner));
+		const { done, line } = await oneWithItsLine('gst.opening.record', () =>
+			opening.record(write(4_500, null), owner),
+		);
 		expect(done.record).toMatchObject({ lastPeriod: '2026-03', credit: { cgst: 4_500 }, by: OWNER_ID });
 		expect(line).toMatchObject({
 			entityId: gstRegistrationId,
@@ -169,7 +172,7 @@ describe.skipIf(!canRun())('a paper and what it puts in the books', { timeout: 6
 		const kept = async () => (await opening.view({ gstRegistrationId, month: '2026-04' })).record?.credit.cgst;
 		const now = Date.now();
 		const runs = await raceAtOnce(2, (index: number) =>
-			opening.record(write(5_000 + index), owner, new Date(now + 1_000 * (index + 1))),
+			opening.record(write(5_000 + index, done.record?.at ?? null), owner, new Date(now + 1_000 * (index + 1))),
 		);
 		expect(runs.filter((run) => run.ok)).toHaveLength(1);
 		expect(runs.find((run) => !run.ok)).toMatchObject({

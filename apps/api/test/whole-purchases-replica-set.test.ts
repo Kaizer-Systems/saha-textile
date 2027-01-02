@@ -146,7 +146,8 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 	});
 
 	it('a bill voided: the goods taken out again, off what the product has received too, and the search', async () => {
-		const received = async () => (await ProductModel.findById(banarasi.productId).lean())?.lifetimeUnitsReceived;
+		const received = async () =>
+			(await ProductModel.findById(banarasi.productId).lean())?.lifetimeUnitsReceived ?? 0;
 		expect(await received()).toBe(0);
 		const entry = await bought(banarasi.variantId, 3);
 		expect(await received()).toBe(3);

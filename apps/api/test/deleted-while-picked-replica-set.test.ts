@@ -18,6 +18,7 @@ import {
 import {
 	BundlePriceMethodWrite,
 	type BusinessWrite,
+	CashSettingsWrite,
 	CommissionExceptionWrite,
 	CommissionRuleSetSave,
 	PriceZoneWrite,
@@ -31,6 +32,7 @@ import { PREMADE_RULE_SETS } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { CashService } from '../src/cash/cash.service';
 import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { CommissionRulesService } from '../src/commission/commission-rules.service';
@@ -285,6 +287,27 @@ describe.skipIf(!canRun())('what is picked while it is deleted', { timeout: 120_
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', '2026-11-20');
+		// Commission is for shops with a counter: the store gets its day box.
+		const cash = service(app, CashService);
+		const { settings } = await cash.settingsView();
+		await cash.saveSettings(
+			CashSettingsWrite.parse({
+				boxes: [
+					{
+						name: 'Counter',
+						locationId: shop.storeId,
+						kind: 'day_sheet',
+						floatPaise: 0,
+						countedBy: 'cashier',
+						reviewedBy: 'location_manager',
+					},
+				],
+				denominations: settings.denominations,
+				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
+			}),
+			OWNER_ID,
+		);
 		await addCatalogue();
 	}, 240_000);
 	afterAll(async () => {

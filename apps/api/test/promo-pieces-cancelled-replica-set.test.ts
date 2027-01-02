@@ -12,8 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { ReturnsService } from '../src/returns/returns.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
-import { discountShop, type DiscountShop } from './accuracy/discount-shop';
+import { canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { bootForDiscounts, discountShop, type DiscountShop } from './accuracy/discount-shop';
 
 /**
  * B10-PROMO: pieces cancelled after a first parcel has left give their share of the order's promotional gift card money
@@ -28,7 +28,7 @@ const GOODS = {
 	p_saree: { priceINR: 2_500, stands: { in: 'store', costINR: 900 } },
 	p_shawl: { priceINR: 2_500, stands: { in: 'barasat', costINR: 900 } },
 } as const;
-const USED = 1_750;
+const USED = 1_700;
 const BY_GATEWAY = { how: 'gateway' } as const;
 
 describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeout: 120_000 }, () => {
@@ -37,7 +37,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 	const returns = () => service(app, ReturnsService);
 
 	beforeAll(async () => {
-		app = await bootOn(DATABASE);
+		app = await bootForDiscounts(DATABASE);
 		shop = await discountShop(app, financialYearOfDay(istDay(new Date()), 4).from, GOODS);
 	}, 240_000);
 	beforeEach(() => shop.anotherShopper());
@@ -51,7 +51,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 	});
 
 	/**
-	 * An order paid with ₹1,750 of a promotional card and the rest from the wallet. The store's pieces are on their tax
+	 * An order paid with ₹1,700 of a promotional card and the rest from the wallet. The store's pieces are on their tax
 	 * invoice, and one of its sarees has left: `line` is theirs. A coupon takes `offINR` off the goods first.
 	 */
 	const oneLeft = async (
@@ -105,11 +105,11 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		const { id, line } = await oneLeft({ p_saree: 2 });
 		await shop.cancelled(id, [{ lineId: line('p_saree'), quantity: 1 }]);
 		const note = await noteOf(id);
-		expect(note).toMatchObject({ kind: 'not_sent', status: 'issued', totalINR: 1_625 });
-		const first = [875, 'pieces_cancelled', 'creditNote'];
+		expect(note).toMatchObject({ kind: 'not_sent', status: 'issued', totalINR: 1_650 });
+		const first = [850, 'pieces_cancelled', 'creditNote'];
 		expect(await given(id)).toEqual([first]);
 		const [back] = (await shop.stored(id)).promoBacks ?? [];
-		expect(back).toMatchObject({ valueINR: 875, document: { id: note.id, number: note.number } });
+		expect(back).toMatchObject({ valueINR: 850, document: { id: note.id, number: note.number } });
 
 		await refunded(note);
 		expect(await given(id)).toEqual([first]);
@@ -122,7 +122,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		const other = await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }]));
 		expect(await given(id)).toEqual([first]);
 		await refunded(other);
-		expect(await given(id)).toEqual([first, [875, 'credit_note', 'creditNote']]);
+		expect(await given(id)).toEqual([first, [850, 'credit_note', 'creditNote']]);
 	});
 
 	it('of three pieces, one on a tax invoice and one not yet: each gives its third, and the last one what is left', async () => {
@@ -155,7 +155,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 			}),
 			OWNER_ID,
 		);
-		// After the coupon the two sarees cost ₹2,500, as the shawl does: half of the ₹1,750 each.
+		// After the coupon the two sarees cost ₹2,500, as the shawl does: half of the ₹1,700 each.
 		const { id, line } = await oneLeft({ p_saree: 2, p_shawl: 1 }, undefined, { code: 'HALFSAREE', offINR: 2_500 });
 		const figures = async () => {
 			const { lines } = await shop.stored(id);
@@ -167,29 +167,29 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 			]);
 		};
 		expect(await figures()).toEqual([
-			['p_saree', 2, 3_375, 875],
-			['p_shawl', 1, 875, 875],
+			['p_saree', 2, 3_350, 850],
+			['p_shawl', 1, 850, 850],
 		]);
 		await shop.cancelled(id, [{ lineId: line('p_saree'), quantity: 1 }]);
 		// What is left of the line keeps its own part of both.
 		expect(await figures()).toEqual([
-			['p_saree', 1, 1_687.5, 437.5],
-			['p_shawl', 1, 875, 875],
+			['p_saree', 1, 1_675, 425],
+			['p_shawl', 1, 850, 850],
 		]);
 		await shop.cancelled(id, [{ lineId: line('p_shawl'), quantity: 1 }]);
 		await shop.delivered(id);
 		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
-		expect((await given(id)).map(([amount]) => amount)).toEqual([437.5, 875, 437.5]);
+		expect((await given(id)).map(([amount]) => amount)).toEqual([425, 850, 425]);
 	});
 
 	it('an order from before its lines said what the promotion paid of them is measured by what the pieces cost', async () => {
 		const { id, line } = await oneLeft({ p_saree: 2 });
 		await OrderModel.updateOne({ _id: id }, { $unset: { 'lines.$[].promoINR': 1 } });
 		await shop.cancelled(id, [{ lineId: line('p_saree'), quantity: 1 }]);
-		expect((await shop.stored(id)).promoBacks).toMatchObject([{ amountINR: 875, valueINR: 1_625 }]);
+		expect((await shop.stored(id)).promoBacks).toMatchObject([{ amountINR: 850, valueINR: 1_650 }]);
 		await shop.delivered(id);
 		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
-		expect((await given(id)).map(([amount]) => amount)).toEqual([875, 875]);
+		expect((await given(id)).map(([amount]) => amount)).toEqual([850, 850]);
 	});
 
 	it('both in one cancel, pressed twice at the same moment: one cancel, each piece’s share once', async () => {
@@ -244,7 +244,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		expect(await given(id)).toEqual([]);
 		await shop.delivered(id);
 		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
-		expect(await given(id)).toEqual([[875, 'credit_note', 'creditNote']]);
+		expect(await given(id)).toEqual([[850, 'credit_note', 'creditNote']]);
 	});
 
 	it('a promotion that ends between the two: the first piece’s share is usable, the second’s is kept as ended', async () => {
@@ -256,8 +256,8 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		await refunded(await shop.credited(await shop.cameBack(id, [{ lineId: line('p_saree'), quantity: 1 }])));
 		const backs = (await shop.stored(id)).promoBacks ?? [];
 		expect(backs.map(({ amountINR, ended, lotId }) => [amountINR, ended, !!lotId])).toEqual([
-			[875, false, true],
-			[875, true, false],
+			[850, false, true],
+			[850, true, false],
 		]);
 		await given(id);
 	});

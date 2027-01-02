@@ -26,8 +26,8 @@ import { CouponsService } from '../src/orders-setup/coupons.service';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { OrderShipsFromService } from '../src/routing/order-ships-from.service';
-import { bootOn, canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
-import { ACTOR, discountShop, type DiscountShop } from './accuracy/discount-shop';
+import { canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { ACTOR, bootForDiscounts, discountShop, type DiscountShop } from './accuracy/discount-shop';
 import { nothingOfItStays } from './accuracy/line-with-step';
 
 /**
@@ -55,7 +55,7 @@ describe.skipIf(!canRun())('the credit note of goods a discount paid in full', {
 	const returns = () => service(app, ReturnsService);
 
 	beforeAll(async () => {
-		app = await bootOn(DATABASE);
+		app = await bootForDiscounts(DATABASE);
 		shop = await discountShop(app, financialYearOfDay(istDay(new Date()), 4).from, GOODS);
 	}, 240_000);
 	beforeEach(() => shop.anotherShopper());

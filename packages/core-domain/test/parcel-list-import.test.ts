@@ -156,8 +156,14 @@ describe('a delivery partner’s list, brought in as a file', () => {
 				for (const [at, { paise }] of list.rows.entries())
 					if (paise === null && at % 2) typed.set(at + 1, at % 4 === 1 ? 1_050 + at : -1_050 - at);
 				for (const [row, paise] of typed) await desk.answer(file.id, row, { amountINR: paise / 100 }, 'adm_2');
-				expect(await counted(file.id), place).toMatchObject({ state: 'brought_in', trouble: null });
+				const end = await counted(file.id);
+				expect(end, place).toMatchObject({ state: 'brought_in', trouble: null });
 				expect(kept.rows, place).toEqual(due(file.id, list.rows, typed, []));
+				// What the pop-up shows before "Match" is what stands on the bill, in the made list and as it was kept.
+				const comesIn = Number(end.sums.amount ?? 0) + Number(end.answered.amount ?? 0);
+				const typedIn = [...typed.values()].reduce((all, paise) => all + paise, 0);
+				expect(Number(end.answered.amount ?? 0), place).toBe(typedIn);
+				expect(comesIn, place).toBe(kept.rows.reduce((all, { amountPaise }) => all + (amountPaise ?? 0), 0));
 				expect(faults, place).toEqual([]);
 				const sum = list.rows.reduce((all, { paise }) => all + (paise ?? 0), 0);
 				expect(Number(file.sums.amount ?? 0), place).toBe(sum);
@@ -223,6 +229,30 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 			['DL10001', 500],
 			['DL99', 700],
 		]);
+		expect(faults).toEqual([]);
+	});
+
+	it('says what comes in after each answer, also one that is changed and typed again as the file has it', async () => {
+		const kept = new Kept();
+		const { desk, faults, brought, counted } = world(kept, null, 2);
+		// 250.00, 75.255 that is taken as 75.26, "1,00" that can't be read, and a row whose cells can't be told apart.
+		const text = 'Order,AWB,Zone,Charge\n1,DL1,N,250.00\n2,DL2,N,75.255\n3,DL3,N,"1,00"\n4,DL4,N,1,49.00\n';
+		const file = await brought(new TextEncoder().encode(text));
+		expect(file).toMatchObject({ rows: 4, open: 1, sums: { amount: '32526' }, answered: {} });
+		const comesIn = async (row: number, amountINR: number) => {
+			const { sums, answered } = await desk.answer(file.id, row, { amountINR }, 'adm_2');
+			expect(sums.amount).toBe('32526');
+			return Number(sums.amount) + Number(answered.amount);
+		};
+		expect(await comesIn(4, 49)).toBe(37_426);
+		expect(await comesIn(3, 100)).toBe(47_426);
+		expect(await comesIn(3, 1)).toBe(37_526);
+		expect(await comesIn(3, -1)).toBe(37_326);
+		expect(await comesIn(2, 75.25)).toBe(37_325);
+		expect(await comesIn(2, 75.26)).toBe(37_326);
+		expect(await comesIn(3, 0)).toBe(37_426);
+		expect(await counted(file.id)).toMatchObject({ state: 'brought_in', answered: { amount: '4900' } });
+		expect(kept.rows.map(({ amountPaise }) => amountPaise)).toEqual([25_000, 7_526, 0, 4_900]);
 		expect(faults).toEqual([]);
 	});
 

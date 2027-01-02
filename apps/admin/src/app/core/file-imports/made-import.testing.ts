@@ -18,6 +18,7 @@ export const madeImport = (over: Partial<FileImportView> = {}): FileImportView =
 	at: { byte: 0, line: 1, number: 1, row: 1 },
 	rows: null,
 	sums: {},
+	answered: {},
 	marks: {},
 	found: {},
 	open: 0,

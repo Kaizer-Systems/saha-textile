@@ -37,6 +37,12 @@ function typedPaise(says: unknown): number | null {
 	return read && !read.rounded && within(read.paise) ? Number(read.paise) : null;
 }
 const within = (paise: bigint) => paise <= MOST_PAISE && paise >= -MOST_PAISE;
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const number = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+
+/** What a row stands on the bill with, in paise: as somebody typed it, else as it was read; null where there is neither. */
+const paiseOf = ({ values, answer }: Pick<FileImportRow, 'values' | 'answer'>): number | null =>
+	(answer ? typedPaise(answer.says.amountINR) : null) ?? number(values.paise);
 
 /** What can be said of the kind before a row is read: two columns, and an amount as the answer to a marked row. */
 export const PARCEL_LIST: ImportKind = {
@@ -48,6 +54,7 @@ export const PARCEL_LIST: ImportKind = {
 		return Object.keys(columns).sort().join() === TWO_COLUMNS && inHeading && tracking !== amount;
 	},
 	answerFits: (says) => Object.keys(says).join() === 'amountINR' && typedPaise(says.amountINR) !== null,
+	comesIn: (row) => ({ amount: BigInt(paiseOf(row) ?? 0) }),
 };
 
 /** What a bill's list is matched against besides our parcels: the link as it stands, with the reasons given in it. */
@@ -57,8 +64,6 @@ export const parcelsBasis = (link: { readonly version: number } | null): string 
 /** What a row was matched to, as it waits with the row. */
 type ParcelMatch = ReturnType<typeof ofParcel> & Pick<KeptParcelRow, 'time' | 'reason' | 'note'>;
 
-const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-const number = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 /** Every reason there is: one that is added later doesn't compile until it stands here. */
 const REASONS: Readonly<Record<ParcelRowReason, true>> = {
 	return_to_us: true,
@@ -73,7 +78,6 @@ const isReason = (value: unknown): value is ParcelRowReason =>
 /** A row of the file as the bill keeps it, with what a person typed for it. */
 function kept({ row, key, values, match, answer }: FileImportRow, file: FileImport): KeptParcelRow {
 	const shipmentId = text(match?.shipmentId);
-	const typed = answer ? typedPaise(answer.says.amountINR) : null;
 	return {
 		id: `${file.id}:${row}`,
 		expenseBillId: file.placeId,
@@ -82,7 +86,7 @@ function kept({ row, key, values, match, answer }: FileImportRow, file: FileImpo
 		key,
 		time: Number(match?.time),
 		trackingNumber: String(values.tracking),
-		amountPaise: typed ?? number(values.paise),
+		amountPaise: paiseOf({ values, answer }),
 		shipmentId,
 		orderId: text(match?.orderId),
 		parcelNumber: text(match?.parcelNumber),
@@ -100,6 +104,7 @@ export class ParcelListWork implements ImportWork {
 	readonly asksForColumns = PARCEL_LIST.asksForColumns;
 	readonly columnsFit = PARCEL_LIST.columnsFit;
 	readonly answerFits = PARCEL_LIST.answerFits;
+	readonly comesIn = PARCEL_LIST.comesIn;
 
 	constructor(
 		private readonly links: Pick<BillParcelsRepository, 'forBill'>,
@@ -191,9 +196,8 @@ export class ParcelListWork implements ImportWork {
 		);
 	}
 
-	expected(row: FileImportRow, file: FileImport) {
-		const due = kept(row, file);
-		return { text: inOneOrder(due), sums: { amount: BigInt(due.amountPaise ?? 0) } };
+	expected(row: FileImportRow, file: FileImport): string {
+		return inOneOrder(kept(row, file));
 	}
 
 	async written({ id }: Pick<FileImport, 'id'>, from: number, to: number) {

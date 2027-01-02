@@ -180,6 +180,7 @@ export const listImport = (over: Partial<FileImport> = {}): FileImport => {
 		at: end,
 		rows: 3,
 		sums: {},
+		answered: {},
 		marks: {},
 		found: {},
 		open: 0,

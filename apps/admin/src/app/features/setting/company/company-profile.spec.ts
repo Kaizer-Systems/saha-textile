@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, type Observable, Subject, map, of, throwError } from 'rxjs';
+import { NEVER, type Observable, Subject, defer, map, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -93,6 +93,8 @@ function setup(
 		/** The page's other reads, when they come later than the company or fail. */
 		opensRead?: (opens: TemplatesOpen) => Observable<TemplatesOpen>;
 		startRead?: Observable<BooksStartState>;
+		/** How often a read that failed is tried again. */
+		retry?: number;
 		administrator?: boolean;
 	} = {},
 ) {
@@ -132,7 +134,9 @@ function setup(
 		],
 		providers: [
 			provideRouter([]),
-			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			provideTanStackQuery(
+				new QueryClient({ defaultOptions: { queries: { retry: options.retry ?? false, retryDelay: 0 } } }),
+			),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
 			{ provide: LocationsGateway, useValue: { chip: () => options.places ?? of(everywhere) } },
@@ -294,36 +298,41 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 			return seen;
 		};
 
-		it('opens with the right button when where the person works is read after the company', async () => {
-			for (const [answer, says] of [
-				[everywhere, 'co_save_set_up'],
-				[atOne, 'save'],
+		it('stays loading until where the person works is read, last of all, then shows the right button once', async () => {
+			for (const [answer, says, saves] of [
+				[everywhere, 'co_save_set_up', [1, 0]],
+				[atOne, 'save', [0, 1]],
 			] as const) {
 				const places = new Subject<LocationChip>();
 				const startRead = new Subject<BooksStartState>();
-				const { fixture, gateway } = setup(owned, rights, { places, startRead });
-				const seen = await watched(
-					fixture,
-					() => places.next(answer),
-					() => startRead.next(started),
-				);
-				expect(seen).toEqual([null, says]);
+				const { fixture, page, gateway } = setup(owned, rights, { places, startRead });
+				expect(await watched(fixture, () => startRead.next(started))).toEqual([null]);
+				expect(await watched(fixture, () => places.next(answer))).toEqual([null, says]);
 				expect(gateway.profile).toHaveBeenCalledTimes(1);
+				await page.save();
+				expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual(saves);
 			}
 		});
 
-		it('waits for it no longer than for the page’s other reads, and keeps Save until the page is opened again', async () => {
-			const places = new Subject<LocationChip>();
-			const startRead = new Subject<BooksStartState>();
-			const { fixture, page, gateway } = setup(owned, rights, { places, startRead });
-			const seen = await watched(
-				fixture,
-				() => startRead.next(started),
-				() => places.next(everywhere),
-			);
-			expect(seen).toEqual([null, 'save']);
-			await page.save();
-			expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual([0, 1]);
+		it('doesn’t let one lost try decide the button: only a read that failed for good leaves Save', async () => {
+			/** Fails this many times, then answers. */
+			const lost = <T>(times: number, answer: T) => {
+				let tries = 0;
+				return defer(() => (tries++ < times ? throwError(() => new Error('down')) : of(answer)));
+			};
+			for (const [times, says] of [
+				[1, 'co_save_set_up'],
+				[2, 'save'],
+			] as const) {
+				const places = setup(owned, rights, { retry: 1, places: lost(times, everywhere) });
+				expect(await watched(places.fixture)).toEqual([null, says]);
+				let opensRead: Observable<TemplatesOpen> | undefined;
+				const opened = setup(owned, rights, {
+					retry: 1,
+					opensRead: (opens) => (opensRead ??= lost(times, opens)),
+				});
+				expect(await watched(opened.fixture)).toEqual([null, says]);
+			}
 		});
 
 		it('never offers books that are set up, and doesn’t know it while what the kind opens is unread', async () => {
@@ -333,8 +342,6 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 				opensRead: (opens) => answered.pipe(map(() => opens)),
 			});
 			expect(await watched(late.fixture, () => answered.next())).toEqual([null, 'save']);
-			const failed = setup(owned, rights, { opensRead: () => throwError(() => new Error('down')) });
-			expect((await watched(failed.fixture)).filter(Boolean)).toEqual(['save']);
 		});
 
 		it('says Save once the books are set up with the company', async () => {
@@ -346,12 +353,15 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 			expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual([1, 1]);
 		});
 
-		it('says Save while where the person works is not known, unless they are an Administrator', async () => {
+		it('says Save when where the person works couldn’t be read, and stays loading while no answer comes', async () => {
 			const unread = throwError(() => new Error('down'));
+			expect(await pressed(rights, { places: unread })).toEqual(alone);
+			expect(await watched(setup(owned, rights, { places: NEVER }).fixture)).toEqual([null]);
 			for (const places of [unread, NEVER]) {
-				expect(await pressed(rights, { places })).toEqual(alone);
-				// An Administrator works everywhere, which the sign-in says by itself.
+				// An Administrator works everywhere, which the sign-in says by itself, and without the templates right
+				// nobody sets up the books: neither waits for the answer.
 				expect(await pressed(rights, { places, administrator: true })).toEqual(both);
+				expect(await pressed(noTemplates, { places })).toEqual(alone);
 			}
 		});
 

@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, type Signal, signal, untracked, viewChildren } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -52,10 +52,6 @@ const COMPANY_REFUSALS: readonly string[] = [
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
 const EXAMPLE_BOOK_PROFIT_INR = 1_000_000;
 
-/** A read that has answered, or has failed once: nothing waits for its further tries. */
-const settled = (read: { data: Signal<unknown>; failureCount: Signal<number> }): boolean =>
-	read.data() !== undefined || read.failureCount() > 0;
-
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -95,13 +91,15 @@ export class CompanyProfileSettings {
 	}));
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
 	/**
-	 * Whether this person may set up the books; null while that hangs on where they work and it isn't read yet. The books
-	 * belong to the whole company, so the API lets only an Administrator, or a person who works at every open location.
+	 * Whether this person may set up the books; null while that hangs on where they work and the answer is on its way, and
+	 * no once it couldn't be read. The books belong to the whole company, so the API lets only an Administrator, or a
+	 * person who works at every open location.
 	 */
 	private readonly maySetUpBooks = computed<boolean | null>(() => {
 		if (!this.auth.permissions().includes('accounts_template.edit')) return false;
 		if (this.auth.administrator()) return true;
-		return this.reach.ready() ? this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)) : null;
+		if (this.reach.ready()) return this.reach.everyOpen().every((id) => !this.reach.lookOnly(id));
+		return this.reach.failed() ? false : null;
 	});
 	/** The first reading is in: the page shows, with the button it keeps. */
 	private readonly opened = signal(false);
@@ -177,13 +175,13 @@ export class CompanyProfileSettings {
 	});
 
 	constructor() {
-		// The page opens once the company, what its kind opens and where the person works are read. Their locations are
-		// waited for no longer than the page's own reads: without them it opens all the same, and Save saves the company.
+		// The page opens once the company, what its kind opens and where the person works have been read, each waited for
+		// until it has answered or failed for good, its further tries included. With one of the last two failed it opens
+		// all the same, and Save saves the company by itself.
 		effect(() => {
-			if (this.opened() || !this.query.data() || !settled(this.opens)) return;
 			const maySetUp = this.maySetUpBooks();
-			if (maySetUp === null && !settled(this.booksStart)) return;
-			this.setsUpBooks.set(maySetUp === true && this.opens.data()?.booksSetUp === false);
+			if (this.opened() || !this.query.data() || this.opens.isPending() || maySetUp === null) return;
+			this.setsUpBooks.set(maySetUp && this.opens.data()?.booksSetUp === false);
 			this.opened.set(true);
 		});
 		effect(() => {

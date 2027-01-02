@@ -34,6 +34,7 @@ import { AuthService } from '../src/auth/auth.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { SessionService } from '../src/auth/session.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
+import { CartController } from '../src/cart/cart.controller';
 import { CartService } from '../src/cart/cart.service';
 import { cookieNames } from '../src/common/cookies';
 import { APP_CONFIG, type AppConfig } from '../src/config/app-config';
@@ -113,14 +114,9 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			String(one._id),
 		);
 
-	const here = (person: { id: string; here: string }) =>
-		({
-			userId: person.id,
-			sessionId: person.here,
-			audience: 'storefront',
-			role: null,
-			permissions: [],
-		}) as never as AuthenticatedPrincipal;
+	const person = (userId: string, sessionId: string) =>
+		({ userId, sessionId, audience: 'storefront', role: null, permissions: [] }) as never as AuthenticatedPrincipal;
+	const here = (me: { id: string; here: string }) => person(me.id, me.here);
 
 	/** Whether the account's password is this one. */
 	const passwordIs = (state: Parameters<AuthService['verifyPassword']>[0], plain: string) =>
@@ -239,6 +235,7 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			const reset = () =>
 				service(app, StorefrontAuthController).resetPassword(
 					{ token, newPassword: NEW_PASSWORD } as never,
+					request(),
 					reply,
 				);
 			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setPasswordHash'], reset);
@@ -430,14 +427,31 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 				Object.fromEntries((one.lines as Cart['lines']).map((row) => [row.productId, row.quantity])),
 			);
 
+		const gift = {
+			...line('gift-card', 1),
+			variationId: 'gcd_puja',
+			giftCard: {
+				designId: 'gcd_puja',
+				amount: 5_000,
+				delivery: 'send',
+				recipientName: 'Riya',
+				recipientContact: 'riya@example.test',
+				recipientMobile: { countryCallingCode: '91', number: '9830012345' },
+				message: 'For your new home',
+				fromName: 'Ananya',
+			},
+		};
+
 		/** A browser that keeps the cookies it is given and sends those it has, with the bag it filled as a guest. */
-		async function guest() {
+		async function guest(more: { id: string }[] = []) {
 			const cookies: Record<string, string> = {};
+			const lives: Record<string, number | undefined> = {};
 			const given = {
 				request: { cookieAudience: 'storefront' },
-				setCookie: (name: string, value: string) => {
+				setCookie: (name: string, value: string, options: { maxAge?: number }) => {
 					if (value) cookies[name] = value;
 					else delete cookies[name];
+					lives[name] = options.maxAge;
 					return given;
 				},
 				header: () => given,
@@ -446,16 +460,29 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			const answer = given as never;
 			const names = cookieNames(app.get<AppConfig>(APP_CONFIG, { strict: false }));
 			const { raw, hash } = service(app, CartService).mintGuestToken();
-			const { id } = await bag({ guestToken: hash, lines: [line('prod_saree', 2), line('prod_blouse', 1)] });
+			const lines = [line('prod_saree', 2), line('prod_blouse', 1), ...more];
+			const { id } = await bag({ guestToken: hash, lines });
 			cookies[names.guest] = raw;
 			return {
 				raw,
 				token: () => cookies[names.guest],
 				holds: (token: string) => (cookies[names.guest] = token),
 				waits: async () => (await CartModel.findById(id).lean())?.userId === null,
-				signIn: (identifier: string) =>
-					shop().login({ identifier, password: OLD_PASSWORD } as never, sent(), answer),
+				cookies: () => Object.keys(cookies),
+				/** How many seconds the browser keeps the bag's cookie, and the session's; undefined: until it closes. */
+				lives: () => [lives[names.guest], lives[names.refresh]],
+				signIn: (identifier: string, rememberMe = false) =>
+					shop().login({ identifier, password: OLD_PASSWORD, rememberMe } as never, sent(), answer),
+				readBag: (person?: AuthenticatedPrincipal) =>
+					service(app, CartController).current(sent(), person, answer),
+				takeOut: (lineId: string, person?: AuthenticatedPrincipal) =>
+					service(app, CartController).removeLine(lineId, sent(), person, answer),
+				firstLine: lines[0]?.id ?? '',
 				renew: () => shop().refresh(sent(), answer),
+				end: (sessionId: string, by: AuthenticatedPrincipal) =>
+					shop().revokeSession(sessionId, by, sent(), answer),
+				reset: (token: string) =>
+					shop().resetPassword({ token, newPassword: NEW_PASSWORD } as never, sent(), answer),
 				signOut: () => shop().logout(sent(), answer),
 			};
 		}
@@ -501,16 +528,132 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 		});
 
 		/** Somebody signed in on a browser whose bag could not join; `failures` times in all it can't. */
-		async function waiting(failures: number) {
+		async function waiting(failures: number, more: { id: string }[] = [], rememberMe = false) {
 			const me = await shopper();
-			const here = await guest();
+			const here = await guest(more);
 			const join = vi.spyOn(MongoCartRepository.prototype, 'adoptGuestCart');
 			for (let times = 0; times < failures; times += 1)
 				join.mockRejectedValueOnce(new Error('the database did not answer'));
-			await here.signIn(me.email);
+			await here.signIn(me.email, rememberMe);
 			expect(here.token()).toBe(here.raw);
-			return { me, here };
+			const session = (await live(me.id)).find((one) => one !== me.here && one !== me.there) as string;
+			return { me, here, session, person: person(me.id, session) };
 		}
+
+		it('keeps its cookie no longer than the session it waits for, and 30 days for a guest who never signed in', async () => {
+			const remembered = await waiting(1, [gift], true);
+			const [bagFor = 0, sessionFor = 0] = remembered.here.lives();
+			expect(sessionFor).toBeGreaterThan(0);
+			expect(bagFor).toBeGreaterThan(sessionFor - 60);
+			expect(bagFor).toBeLessThanOrEqual(sessionFor);
+			// A change of the bag while it waits doesn't lengthen that.
+			const own = line('prod_dhoti', 1);
+			await bag({ userId: remembered.me.id, lines: [own] });
+			await remembered.here.takeOut(own.id, remembered.person);
+			expect(remembered.here.lives()[0]).toBe(bagFor);
+
+			const untilClosed = await waiting(1, [gift]);
+			expect(untilClosed.here.lives()).toEqual([undefined, undefined]);
+
+			const never = await guest([gift]);
+			await never.readBag();
+			await never.takeOut(never.firstLine);
+			expect([never.token(), never.lives()[0]]).toEqual([never.raw, 30 * 24 * 3600]);
+		});
+
+		it('joins the next time the bag is read, and not before the database answers', async () => {
+			const { me, here, person: signedInHere } = await waiting(2, [gift]);
+			await here.readBag(signedInHere);
+			expect([here.token(), await bagsOf(me.id)]).toEqual([here.raw, []]);
+			const view = await here.readBag(signedInHere);
+			expect(here.token()).toBeUndefined();
+			expect([view.ofAccount, view.count]).toEqual([true, 4]);
+			await here.readBag(signedInHere);
+			expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1, 'gift-card': 1 }]);
+		});
+
+		const past = new Date(Date.now() - HOUR_MS);
+		const actor = { actorUserId: OWNER_ID, requestId: null };
+		type Left = Awaited<ReturnType<typeof waiting>>;
+		const ends: [string, (left: Left) => Promise<unknown>][] = [
+			[
+				'ended from another device',
+				({ me, session }) => shop().revokeSession(session, person(me.id, me.there), request(), reply),
+			],
+			['ended with all the others', ({ me }) => shop().revokeOtherSessions(person(me.id, me.there))],
+			[
+				'ended by a new password',
+				async ({ me }) =>
+					shop().resetPassword(
+						{ token: await link(me.id, { sentTo: me.email }), newPassword: NEW_PASSWORD } as never,
+						request(),
+						reply,
+					),
+			],
+			['closed by staff', ({ me }) => service(app, CustomerLifecycleService).softDelete(me.id, actor)],
+			['idle too long', ({ session }) => AuthSessionModel.updateOne({ _id: session }, { expiresAt: past })],
+			['run out', ({ session }) => AuthSessionModel.updateOne({ _id: session }, { absoluteExpiresAt: past })],
+		];
+
+		it.each(ends)(
+			'goes with a session that was %s: the renewal is refused, and nobody finds it',
+			async (_how, end) => {
+				const left = await waiting(1, [gift]);
+				await end(left);
+				expect(left.here.token()).toBe(left.here.raw);
+				await expect(left.here.renew()).rejects.toMatchObject({ status: 401 });
+				expect(left.here.cookies()).toEqual([]);
+				const next = await shopper();
+				await left.here.signIn(next.email);
+				expect([await bagsOf(next.id), await left.here.waits()]).toEqual([[], true]);
+			},
+		);
+
+		it.each(ends)(
+			'goes too when somebody else signs in there before that renewal (session %s)',
+			async (_how, end) => {
+				const left = await waiting(1, [gift]);
+				await end(left);
+				const next = await shopper();
+				await left.here.signIn(next.email);
+				expect(left.here.token()).toBeUndefined();
+				expect([await bagsOf(next.id), await left.here.waits()]).toEqual([[], true]);
+			},
+		);
+
+		it('joins after all when the same person signs in again on that browser', async () => {
+			const left = await waiting(1, [gift]);
+			await shop().revokeSession(left.session, person(left.me.id, left.me.there), request(), reply);
+			await left.here.signIn(left.me.email);
+			expect(left.here.token()).toBeUndefined();
+			expect(await bagsOf(left.me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1, 'gift-card': 1 }]);
+		});
+
+		it('joins before the session ends when it is ended, or the password changed, in that browser itself', async () => {
+			const own = await waiting(1, [gift]);
+			await own.here.end(own.session, own.person);
+			const reset = await waiting(1, [gift]);
+			await reset.here.reset(await link(reset.me.id, { sentTo: reset.me.email }));
+			for (const { me, here } of [own, reset]) {
+				expect(here.cookies()).toEqual([]);
+				expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1, 'gift-card': 1 }]);
+			}
+		});
+
+		it('stays when the database does not answer at the renewal: that is not the end of a session', async () => {
+			const { me, here } = await waiting(1, [gift]);
+			const held = here.cookies();
+			for (const asked of ['findByRefreshTokenHash', 'rotate'] as const) {
+				vi.spyOn(MongoAuthSessionRepository.prototype, asked).mockRejectedValueOnce(
+					new Error('the database did not answer'),
+				);
+				await expect(here.renew()).rejects.toThrow('the database did not answer');
+				expect([here.cookies(), here.token()]).toEqual([held, here.raw]);
+			}
+			await here.renew();
+			expect(here.token()).toBeUndefined();
+			expect(await bagsOf(me.id)).toEqual([{ prod_saree: 2, prod_blouse: 1, 'gift-card': 1 }]);
+		});
 
 		it('joins at the sign-out, and the next person on that browser finds nothing of it', async () => {
 			const { me, here } = await waiting(1);

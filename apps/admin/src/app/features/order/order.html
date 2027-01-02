@@ -97,37 +97,61 @@
 				{{ item.label | transloco }} @if (counts()[item.key] !== undefined) { ({{ counts()[item.key] }}) }
 			</button>
 			}
-			<select
-				class="form-select form-select-sm w-auto"
-				[attr.aria-label]="'ord_any_payment' | transloco"
-				[ngModel]="payment()"
-				(ngModelChange)="setPayment($event)"
+			<select2
+				class="custom-select min-w-cls keep-case"
+				[title]="'ord_any_payment' | transloco"
+				[value]="payment()"
+				(update)="setPayment($any($event.value))"
 			>
-				<option value="">{{ 'ord_any_payment' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'ord_any_payment' | transloco"
+				/>
 				@for (status of paymentChoices; track status) {
-				<option [value]="status">{{ 'ord_pay_' + status | transloco }}</option>
+				<ng-option
+					[value]="status"
+					[label]="'ord_pay_' + status | transloco"
+				/>
 				}
-			</select>
-			<select
-				class="form-select form-select-sm w-auto"
-				[attr.aria-label]="'ord_all_buyers' | transloco"
-				[ngModel]="buyerKind()"
-				(ngModelChange)="setBuyerKind($event)"
+			</select2>
+			<select2
+				class="custom-select min-w-cls keep-case"
+				[title]="'ord_all_buyers' | transloco"
+				[value]="buyerKind()"
+				(update)="setBuyerKind($any($event.value))"
 			>
-				<option value="">{{ 'ord_all_buyers' | transloco }}</option>
-				<option value="person">{{ 'ord_buyers_people' | transloco }}</option>
-				<option value="business">{{ 'ord_buyers_businesses' | transloco }}</option>
-			</select>
-			<select
-				class="form-select form-select-sm w-auto"
-				[attr.aria-label]="'ord_shop_and_admin' | transloco"
-				[ngModel]="channel()"
-				(ngModelChange)="setChannel($event)"
+				<ng-option
+					value=""
+					[label]="'ord_all_buyers' | transloco"
+				/>
+				<ng-option
+					value="person"
+					[label]="'ord_buyers_people' | transloco"
+				/>
+				<ng-option
+					value="business"
+					[label]="'ord_buyers_businesses' | transloco"
+				/>
+			</select2>
+			<select2
+				class="custom-select min-w-cls keep-case"
+				[title]="'ord_shop_and_admin' | transloco"
+				[value]="channel()"
+				(update)="setChannel($any($event.value))"
 			>
-				<option value="">{{ 'ord_shop_and_admin' | transloco }}</option>
-				<option value="shop">{{ 'ord_from_shop' | transloco }}</option>
-				<option value="admin">{{ 'ord_from_admin' | transloco }}</option>
-			</select>
+				<ng-option
+					value=""
+					[label]="'ord_shop_and_admin' | transloco"
+				/>
+				<ng-option
+					value="shop"
+					[label]="'ord_from_shop' | transloco"
+				/>
+				<ng-option
+					value="admin"
+					[label]="'ord_from_admin' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (scopeNote(); as note) {
 		<p

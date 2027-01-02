@@ -8,5 +8,6 @@ const { selectAll } = cartAdapter.getSelectors();
 
 export const selectCartItems = createSelector(selectCartState, selectAll);
 export const selectCartTotal = createSelector(selectCartState, (state) => state.total);
+export const selectCartOfAccount = createSelector(selectCartState, (state) => state.ofAccount);
 export const selectStickyCart = createSelector(selectCartState, (state) => state.stickyCartOpen);
 export const selectSidebarCartOpen = createSelector(selectCartState, (state) => state.sidebarCartOpen);

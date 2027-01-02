@@ -1,5 +1,5 @@
 import { seedLanguages } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
@@ -76,7 +76,18 @@ describe.runIf(hasMongoEnv())('languages persistence (rs0)', () => {
 		// This file's own row is already there, so the seed must write nothing.
 		expect(await languages.seedIfEmpty(seedLanguages(['en', 'bn'], now.toISOString()))).toBe(false);
 		await LanguageModel.deleteMany({}).exec();
-		expect(await languages.seedIfEmpty(seedLanguages(['bn', 'en'], now.toISOString()))).toBe(true);
+		const both = seedLanguages(['bn', 'en'], now.toISOString());
+		// A server that stops with one of them written leaves none, so the next start finds the list empty.
+		const insert = LanguageModel.insertMany.bind(LanguageModel);
+		vi.spyOn(LanguageModel, 'insertMany').mockImplementationOnce((async (rows: object[], options: object) => {
+			await insert(rows.slice(0, 1), options);
+			throw new Error('the server stopped');
+		}) as never);
+		await expect(languages.seedIfEmpty(both)).rejects.toThrow('the server stopped');
+		expect(await languages.list()).toEqual([]);
+		// Two processes that start together write them once.
+		const wrote = await Promise.all([languages.seedIfEmpty(both), languages.seedIfEmpty(both)]);
+		expect(wrote.sort()).toEqual([false, true]);
 		expect((await languages.list()).map((row) => row.code).sort()).toEqual(['bn', 'en']);
 		expect(await languages.seedIfEmpty(seedLanguages(['en', 'hi'], now.toISOString()))).toBe(false);
 	});

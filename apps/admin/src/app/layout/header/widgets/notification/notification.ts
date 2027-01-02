@@ -1,5 +1,5 @@
 import { SlicePipe } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, effect, inject, untracked } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -7,6 +7,7 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { bellLine, BellReads } from '@core/bell/bell-reads';
 import { injectImportsToTellQuery } from '@core/file-imports/file-imports.gateway';
 import { IMPORT_PERMISSIONS, importKind } from '@core/file-imports/import-kinds';
 import { ImportRuns } from '@core/file-imports/import-runs';
@@ -30,7 +31,7 @@ import { PluralPipe, pluralKey } from '@shared/pipes/language.pipes';
 import { SummaryPipe } from '@shared/pipes/summary.pipe';
 
 import type { StockAlerts } from '@core/purchasing/stock.gateway';
-import type { FileImportView } from '@saha-textile/contracts';
+import type { BellLine, FileImportView } from '@saha-textile/contracts';
 
 /** One stock line in the bell: what it says, where it opens, and what to mark seen. */
 export interface StockBellLine {
@@ -181,23 +182,79 @@ export class Notification {
 	/** Brief 26 WL1: how many items wait on the signed-in person, from the worklist. */
 	private readonly worklistQuery = injectWorklistCountQuery();
 	readonly worklist = computed(() => this.worklistQuery.data()?.count ?? 0);
-	readonly unreadNotificationCount = computed(
-		() =>
-			(this.worklist() ? 1 : 0) +
-			this.pageReviews().length +
-			this.pageChecks().length +
-			this.languageReminders().length +
-			(this.storageAlert() ? 1 : 0) +
-			(this.missingPictures() ? 1 : 0) +
-			this.stock().length +
-			this.imports().length +
-			this.notifications().filter((item) => !item.read_at).length,
+
+	private readonly reads = inject(BellReads);
+	readonly lineOf = bellLine;
+	readonly worklistLine = computed<BellLine>(() => ({ line: 'worklist', count: this.worklist() }));
+	readonly storageLine = computed<BellLine>(() => ({
+		line: 'storage',
+		count: Math.floor(this.storageAlert()?.percent ?? 0),
+	}));
+	readonly missingLine = computed<BellLine>(() => ({ line: 'missing-pictures', count: this.missingPictures() }));
+	/** Every line the bell shows now that was not read yet. */
+	readonly unread = computed<BellLine[]>(() =>
+		[
+			...[this.worklistLine(), this.storageLine(), this.missingLine()].filter((line) => line.count),
+			...this.stock().map(bellLine.stock),
+			...this.imports().map(bellLine.import),
+			...this.pageReviews().map(bellLine.review),
+			...this.pageChecks().map(bellLine.check),
+			...this.languageReminders().map(bellLine.language),
+			...this.notifications()
+				.filter((item) => !item.read_at)
+				.map(bellLine.note),
+		].filter((line) => this.isUnread(line)),
 	);
+	readonly unreadNotificationCount = computed(() => (this.reads.ready() ? this.unread().length : 0));
+	/**
+	 * The read lines that say a lower number now, or nothing any more: kept at the lower number, so the next rise is
+	 * news. A source not read yet says nothing here.
+	 */
+	private readonly fallen = computed<BellLine[]>(() => {
+		const stock = this.stockQuery.data();
+		const now = (line: string): number | undefined => {
+			if (line === 'worklist') return this.worklistQuery.data()?.count;
+			if (line === 'storage') return this.storageQuery.data() && this.storageLine().count;
+			if (line === 'missing-pictures') return this.nightlyQuery.data()?.missingCount;
+			if (line === 'stock-approvals') return stock?.pendingApprovals;
+			if (line === 'stock-unpaid-bills') return stock?.billsNearCreditLimit.length;
+			if (line === 'stock-held-overdue') return stock?.heldOverdue;
+			if (line.startsWith('page-check-') && this.pageBuilderQuery.data())
+				return this.pageChecks().find((check) => bellLine.check(check).line === line)?.problems ?? 0;
+			return undefined;
+		};
+		return [...this.reads.counts()].flatMap(([line, read]) => {
+			const count = now(line);
+			return count !== undefined && count < read ? [{ line, count }] : [];
+		});
+	});
 
 	private readonly router = inject(Router);
 	private readonly stockGateway = inject(StockGateway);
 	private readonly queryClient = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+
+	constructor() {
+		effect(() => {
+			const fallen = this.fallen();
+			if (fallen.length) untracked(() => void this.reads.mark(fallen));
+		});
+	}
+
+	isUnread(line: BellLine): boolean {
+		return !this.reads.isRead(line);
+	}
+
+	/** Opening a line reads it. */
+	read(line: BellLine): void {
+		if (this.isUnread(line)) void this.reads.mark([line]);
+	}
+
+	/** Every line is read at once; the panel stays open, on a phone too. */
+	markAll(event: Event): void {
+		event.stopPropagation();
+		void this.reads.mark(this.unread());
+	}
 
 	/** The sentence for one stock line, in the reader's language. */
 	stockText(line: StockBellLine): string {
@@ -219,11 +276,13 @@ export class Notification {
 	}
 
 	openImport(file: FileImportView): void {
+		this.read(bellLine.import(file));
 		void this.importRuns.open(file);
 	}
 
 	/** Opening a decision marks it seen, so the bell stops counting it. */
 	async openStock(line: StockBellLine): Promise<void> {
+		this.read(bellLine.stock(line));
 		if (line.seenId) {
 			await firstValueFrom(this.stockGateway.markSeen([line.seenId])).catch(() => undefined);
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.alerts });

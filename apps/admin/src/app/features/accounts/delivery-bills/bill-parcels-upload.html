@@ -46,20 +46,28 @@
 			<label
 				class="form-label-title"
 				[for]="'bp_col_' + field"
+				[id]="'bp_col_' + field + '_label'"
 			>
 				{{ 'bp_field_' + field | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="'bp_col_' + field"
-				[ngModel]="columns()[field] === null ? '' : '' + columns()[field]"
-				(ngModelChange)="setColumn(field, $event)"
+				[ariaLabelledby]="'bp_col_' + field + '_label'"
+				[value]="columns()[field] === null ? '' : '' + columns()[field]"
+				(update)="setColumn(field, $any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (h of heading(); track $index) {
-				<option [value]="'' + $index">{{ headingName($index) }}</option>
+				<ng-option
+					[value]="'' + $index"
+					[label]="headingName($index)"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 	</div>

@@ -18,6 +18,7 @@ import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuditGateway } from '@core/worklist/audit.gateway';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AUDIT_MODULES, AuditTrailPage, changeLine, plain, shown, splitRecord } from './audit-trail-page';
 
@@ -155,8 +156,11 @@ async function trail(
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	const redrawModal = () => views.at(-1)?.detectChanges();
@@ -238,10 +242,7 @@ describe('Settings › Audit trail (AU1)', () => {
 	it('reads the admin’s first page of fifty, each person by name, else by id, else the system', async () => {
 		const { page, gateway, find } = await trail();
 		expect(gateway.list).toHaveBeenCalledWith({ page: 1, pageSize: 50, audience: 'admin' });
-		expect([...(find<HTMLSelectElement>('#au_module')?.options ?? [])].map((o) => o.value)).toEqual([
-			'',
-			...AUDIT_MODULES,
-		]);
+		expect(optionsOf(find('#au_module')).map((o) => o.value)).toEqual(['', ...AUDIT_MODULES]);
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
 		const when = shortDateTime('2026-11-25T06:00:00.000Z');
 		expect(rows.map((tr) => [...tr.querySelectorAll('td')].map((td) => text(td)))).toEqual([
@@ -266,7 +267,7 @@ describe('Settings › Audit trail (AU1)', () => {
 
 	it('narrows by module, action, person (picked by name) and India days, each change back to the first page', async () => {
 		const { page, gateway, find, enter, picker, settle } = await trail();
-		expect([...(find<HTMLSelectElement>('#au_actor')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#au_actor')).map((o) => [o.value, o.textContent])).toEqual([
 			['', 'atr_anyone'],
 			['usr_1', 'Asha Das'],
 			['usr_9', 'Mitali Sen'],

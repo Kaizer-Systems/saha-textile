@@ -335,6 +335,7 @@ export function shrinkLine(line: OrderLine, quantity: number): OrderLine | null 
 		lineTotalINR: share(line.lineTotalINR, quantity, line.quantity),
 		lineTotalPaid: share(line.lineTotalPaid, quantity, line.quantity),
 		couponINR: share(line.couponINR, quantity, line.quantity),
+		...(line.promoINR === undefined ? {} : { promoINR: share(line.promoINR, quantity, line.quantity) }),
 		...(tax ? { tax } : {}),
 	};
 }

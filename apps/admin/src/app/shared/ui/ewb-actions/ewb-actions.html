@@ -130,19 +130,24 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_partb_reason"
+					id="ewb_partb_reason_label"
 				>
 					{{ 'ewb_why' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_partb_reason"
-					[ngModel]="form().partBReason"
-					(ngModelChange)="set('partBReason', $event)"
+					ariaLabelledby="ewb_partb_reason_label"
+					[value]="form().partBReason"
+					(update)="set('partBReason', $any($event.value))"
 				>
 					@for (r of partBReasons; track r) {
-					<option [value]="r">{{ 'ewb_partb_reason_' + r | transloco }}</option>
+					<ng-option
+						[value]="r"
+						[label]="'ewb_partb_reason_' + r | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-6">
 				<label
@@ -163,19 +168,25 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_from_state"
+					id="ewb_from_state_label"
 				>
 					{{ 'ewb_state' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_from_state"
-					[ngModel]="form().fromStateCode"
-					(ngModelChange)="set('fromStateCode', $event)"
+					ariaLabelledby="ewb_from_state_label"
+					[value]="form().fromStateCode"
+					[minCountForSearch]="0"
+					(update)="set('fromStateCode', $any($event.value))"
 				>
 					@for (s of states; track s.code) {
-					<option [value]="s.code">{{ s.name }}</option>
+					<ng-option
+						[value]="s.code"
+						[label]="s.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			@if (byHand()) {
 			<div class="col-md-6">
@@ -282,19 +293,24 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_held_at"
+					id="ewb_held_at_label"
 				>
 					{{ 'ewb_held_at' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_held_at"
-					[ngModel]="form().heldAt"
-					(ngModelChange)="set('heldAt', $event)"
+					ariaLabelledby="ewb_held_at_label"
+					[value]="form().heldAt"
+					(update)="set('heldAt', $any($event.value))"
 				>
 					@for (h of ['road', 'warehouse', 'other']; track h) {
-					<option [value]="h">{{ 'ewb_held_' + h | transloco }}</option>
+					<ng-option
+						[value]="h"
+						[label]="'ewb_held_' + h | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			}
 			<div class="col-md-6">
@@ -333,19 +349,25 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_state"
+					id="ewb_state_label"
 				>
 					{{ 'ewb_state' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_state"
-					[ngModel]="form().stateCode"
-					(ngModelChange)="set('stateCode', $event)"
+					ariaLabelledby="ewb_state_label"
+					[value]="form().stateCode"
+					[minCountForSearch]="0"
+					(update)="set('stateCode', $any($event.value))"
 				>
 					@for (s of states; track s.code) {
-					<option [value]="s.code">{{ s.name }}</option>
+					<ng-option
+						[value]="s.code"
+						[label]="s.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-6">
 				<label
@@ -367,19 +389,24 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_extend_reason"
+					id="ewb_extend_reason_label"
 				>
 					{{ 'ewb_why' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_extend_reason"
-					[ngModel]="form().extendReason"
-					(ngModelChange)="set('extendReason', $event)"
+					ariaLabelledby="ewb_extend_reason_label"
+					[value]="form().extendReason"
+					(update)="set('extendReason', $any($event.value))"
 				>
 					@for (r of extendReasons; track r) {
-					<option [value]="r">{{ 'ewb_extend_reason_' + r | transloco }}</option>
+					<ng-option
+						[value]="r"
+						[label]="'ewb_extend_reason_' + r | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			@if (byHand()) {
 			<div class="col-md-6">
@@ -451,19 +478,24 @@ reason for someone who can only look there. The permission for each step comes i
 				<label
 					class="form-label"
 					for="ewb_cancel_reason"
+					id="ewb_cancel_reason_label"
 				>
 					{{ 'ewb_why' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ewb_cancel_reason"
-					[ngModel]="form().cancelReason"
-					(ngModelChange)="set('cancelReason', $event)"
+					ariaLabelledby="ewb_cancel_reason_label"
+					[value]="form().cancelReason"
+					(update)="set('cancelReason', $any($event.value))"
 				>
 					@for (r of cancelReasons; track r) {
-					<option [value]="r">{{ 'ewb_cancel_reason_' + r | transloco }}</option>
+					<ng-option
+						[value]="r"
+						[label]="'ewb_cancel_reason_' + r | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<ng-container *ngTemplateOutlet="remarkField" />
 		</div>
@@ -499,19 +531,24 @@ reason for someone who can only look there. The permission for each step comes i
 		<label
 			class="form-label"
 			for="ewb_mode"
+			id="ewb_mode_label"
 		>
 			{{ 'ewb_mode' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="ewb_mode"
-			[ngModel]="form().mode"
-			(ngModelChange)="set('mode', $event)"
+			ariaLabelledby="ewb_mode_label"
+			[value]="form().mode"
+			(update)="set('mode', $any($event.value))"
 		>
 			@for (m of moves; track m) {
-			<option [value]="m">{{ 'ewb_mode_' + m | transloco }}</option>
+			<ng-option
+				[value]="m"
+				[label]="'ewb_mode_' + m | transloco"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	@if (form().mode === 'road') {
 	<div class="col-md-6">

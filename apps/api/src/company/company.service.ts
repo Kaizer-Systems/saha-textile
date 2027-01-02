@@ -101,10 +101,11 @@ import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
 
-const refuse = (codes: readonly string[]) =>
+/** Each reason by its code, with the figures a sentence names (`params`). */
+const refuse = (codes: readonly string[], params: Record<string, number> = {}) =>
 	new BadRequestException({
 		message: String(codes[0]),
-		issues: codes.map((code) => ({ path: [code], message: code, code })),
+		issues: codes.map((code) => ({ path: [code], message: code, code, params })),
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
@@ -602,7 +603,15 @@ export class CompanyService implements OnModuleInit {
 		// Owner lock: the turnover limits come from the company's installed limits rule set (RS-LIMITS).
 		const limits = registrationLimitsFrom(await this.templates.ruleSetEntries('RS-LIMITS'));
 		const problems = termsProblems(write.terms, stateCode, limits);
-		if (problems.length) throw refuse(problems);
+		if (problems.length) {
+			const { quarterly } = registrationChecks(
+				write.terms.lastYearTurnoverINR,
+				stateCode,
+				write.terms.from,
+				limits,
+			);
+			throw refuse(problems, quarterly.limitINR === null ? {} : { limitINR: quarterly.limitINR });
+		}
 		const at = new Date();
 		const now = at.toISOString();
 		const existing = id
@@ -725,7 +734,14 @@ export class CompanyService implements OnModuleInit {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const saved = (await this.repository.getFeatures()) ?? FeatureSwitches.parse({});
 		const refusals = switchRefusals(next, saved.on, inUse);
-		if (refusals.length) throw refuse(refusals.map((refusal) => `feature_${refusal.reason}:${refusal.key}`));
+		if (refusals.length)
+			throw refuse(
+				refusals.map((refusal) =>
+					refusal.reason === 'needs'
+						? `feature_needs:${refusal.key}:${refusal.needs}`
+						: `feature_in_use:${refusal.key}`,
+				),
+			);
 		const features = FeatureSwitches.parse({
 			on: { ...saved.on, ...next },
 			revision: saved.revision + 1,

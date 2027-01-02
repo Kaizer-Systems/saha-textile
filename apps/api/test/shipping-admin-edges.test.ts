@@ -67,6 +67,7 @@ function memoryRepository(
 		versions,
 		listRuleSets: async () => [...sets.values()],
 		findRuleSet: async (id) => sets.get(id) ?? null,
+		holdRuleSet: async (id) => (sets.get(id)?.activeVersion ?? null) !== null,
 		createRuleSet: async (r) => (sets.has(r.id) ? false : (sets.set(r.id, r), true)),
 		saveRuleSet: async (r, expected) => (sets.get(r.id)?.revision === expected ? (sets.set(r.id, r), true) : false),
 		deleteRuleSet: async (id, expected) => (sets.get(id)?.revision === expected ? sets.delete(id) : false),
@@ -506,6 +507,20 @@ describe('zone settings, overview and exceptions: the remaining cases', () => {
 		await expect(service.saveSettings(write as never, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'rule_set_wrong_zone' }] },
 		});
+	});
+
+	it('refuses a rule set that went after it was picked, for a zone and for an exception, and keeps nothing', async () => {
+		const { service, repo } = harness();
+		repo.holdRuleSet = async () => false;
+		const gone = (path: string) => ({ response: { issues: [{ code: 'rule_set_not_active', path }] } });
+		const international = { kind: 'ruleSet', ruleSetId: PREMADE_ID };
+		const zones = { ...DEFAULT_SHIPPING_SETTINGS, revision: 0, international };
+		await expect(service.saveSettings(zones as never, null)).rejects.toMatchObject(gone('international.ruleSetId'));
+		const heavy = { target: { kind: 'product', productId: 'p-1' }, domestic: { kind: 'siteWide' }, international };
+		await expect(service.saveException(null, heavy as never, null)).rejects.toMatchObject(
+			gone('international.ruleSetId'),
+		);
+		expect([await repo.getSettings(), await repo.listExceptions()]).toEqual([null, []]);
 	});
 
 	it('checks an exception exists, its product, and keeps an active rule set it points to', async () => {

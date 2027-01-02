@@ -26,7 +26,7 @@ const run = Date.now().toString(36);
 const TRACKING = `D${run}`.toUpperCase();
 const PRODUCT = 'prd_1005';
 /** A seeded shopper with a saved address, whom no other spec signs in or buys for. */
-const BUYER = { customerId: 'cus_seed_051', savedAddressId: 'addr_seed_051' };
+const BUYER = { customerId: 'cus_seed_067', savedAddressId: 'addr_seed_067' };
 /** Where the browser sends a part of a file. */
 const PART = /[?&]partNumber=\d+/;
 
@@ -129,8 +129,9 @@ test.describe('A delivery partner’s list', () => {
 		await popup(page).locator('#bp_read').click();
 
 		// The two columns are found by their names.
-		await expect(popup(page).locator('#bp_col_tracking')).toHaveValue('0', { timeout: 60_000 });
-		await expect(popup(page).locator('#bp_col_amount')).toHaveValue('2');
+		const picked = (field: string) => popup(page).locator(`#bp_col_${field} .select2-selection__rendered`);
+		await expect(picked('tracking')).toContainText('AWB No', { timeout: 60_000 });
+		await expect(picked('amount')).toContainText('Freight');
 		expect(await wordKeysOn(page)).toEqual([]);
 		await popup(page).locator('#bp_next').click();
 

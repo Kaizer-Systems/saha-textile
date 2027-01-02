@@ -1,10 +1,10 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { GST_STATES } from '@saha-textile/core-domain/company';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -185,7 +185,7 @@ export function gstRefusalWords(
  */
 @Component({
 	selector: 'app-gst-returns-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
+	imports: [PageWrapper, TranslocoModule, HasPermissionDirective, ReadFailed, Select2, Select2OptionDirective],
 	templateUrl: './gst-returns-page.html',
 })
 export class GstReturnsPage {

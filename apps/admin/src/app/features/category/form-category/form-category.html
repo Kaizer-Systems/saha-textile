@@ -119,14 +119,13 @@
 			[for]="'category_returnable'"
 			[required]="false"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="category_returnable"
+				[title]="'can_be_returned' | transloco"
+				[data]="returnableOptions()"
 				formControlName="returnable"
-			>
-				<option value="yes">{{ 'yes' | transloco }}</option>
-				<option value="no">{{ 'no' | transloco }}</option>
-			</select>
+			/>
 			<p class="help-text">{{ 'category_returnable_help' | transloco }}</p>
 		</app-form-fields>
 		<h5 class="mt-4 mb-3">{{ 'shipping' | transloco }}</h5>

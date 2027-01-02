@@ -53,6 +53,21 @@ The header's right side holds the location chip (below desktop width, its short 
 
 Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. Every content-shell page ends with room under its last button (the footer's own padding), so at the end of a page the "+" stands below Save and never on it. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
 
+#### The bell
+
+The bell in the header (`layout/header/widgets/notification`) lists what needs the signed-in person: the worklist's count, storage nearly full, missing pictures, stock lines, files that are brought in, Page Builder drafts to review and layouts with problems, a deleted language's stored text, and notifications. An unread line is bold, and the badge counts the unread ones.
+
+- Opening a line reads it. **Mark all as read** in the panel's header reads every line at once: the badge goes, the bold goes, and the lines stay and still open where they point. The button shows only while something is unread.
+- What is read is kept per person on the server, with the number the line said then. A line is unread again when its number rises (15 rows waiting, then 16). When the number falls, the lower one is kept, so the next rise counts again. A draft sent for review again, and a language reminder after another 30 days, are new lines. So is a file that is brought in, each time it says something else: rows that wait for an answer, ready to go on, no room, come in.
+- `BellReads` (`core/bell/bell-reads.ts`) holds what was read and names each line (`bellLine`). The badge waits for the first answer, so no count shows that the answer takes away again. `features/notification` uses the same reads.
+
+| Method and path         | Purpose                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `GET /admin/bell/read`  | The lines the signed-in person read, each with the number it said then.                     |
+| `POST /admin/bell/read` | Marks lines read: `{ lines: [{ line, count }] }`, up to 200. The answer is every line kept. |
+
+Both routes need only a signed-in admin and work on that person's own account. The lines are the `bellRead` field of the account in `adminUsers`, the 200 read last. Marking is one update of that account, so two tabs pressing at the same moment both count, and the same press again changes nothing.
+
 ### Full shell
 
 Used for full-page screens, such as the error pages, where admin navigation should not appear. The `/auth` screens are matched before both shells and are not guarded.

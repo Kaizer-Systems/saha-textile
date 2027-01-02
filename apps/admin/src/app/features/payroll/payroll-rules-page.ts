@@ -22,6 +22,7 @@ import {
 	type WageHead,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
@@ -724,7 +725,16 @@ export function ruleRows(
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, TimeBox],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		DateBox,
+		TimeBox,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {

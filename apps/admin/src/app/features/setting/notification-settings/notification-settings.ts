@@ -1,5 +1,5 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { messageSavedAt, NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
@@ -35,6 +35,7 @@ import {
 } from './notification-messages';
 
 type TemplateStatus = NotificationTemplate['status'];
+const STATUSES: readonly TemplateStatus[] = ['draft', 'pending_approval', 'approved', 'disabled'];
 
 /** One row of the templates table: a message and its row on each channel (templates brief question f). */
 export interface NotificationMessageRow {
@@ -79,6 +80,7 @@ const placeOf = (key: string, category: NotificationTemplate['category']) =>
 	templateUrl: './notification-settings.html',
 	imports: [
 		PageWrapper,
+		FormsModule,
 		ReactiveFormsModule,
 		FormFields,
 		Button,
@@ -105,9 +107,7 @@ export class NotificationSettings {
 	readonly templates = computed(() => this.templatesQuery.data()?.items ?? []);
 
 	readonly badges = TEMPLATE_STATUS_BADGES;
-	readonly periods = translatedOptions(() =>
-		NOTIFICATION_PLAN_PERIODS.map((value) => ({ value, key: `ntpl_period_${value}` })),
-	);
+	readonly periods = NOTIFICATION_PLAN_PERIODS;
 
 	/** The table: one row per message, in the groups and order of `NOTIFICATION_MESSAGES`. */
 	readonly messageGroups = computed(() => {
@@ -138,6 +138,13 @@ export class NotificationSettings {
 
 	/** The message being edited; null while the form adds a new one. */
 	readonly editing = signal<NotificationMessageRow | null>(null);
+
+	readonly categoryOptions = [
+		{ value: 'transactional', label: 'transactional' },
+		{ value: 'marketing', label: 'marketing' },
+	];
+	readonly smsStatusOptions = this.statusOptions(() => !!this.editing()?.sms);
+	readonly emailStatusOptions = this.statusOptions(() => !!this.editing()?.email);
 
 	readonly templateForm = this.formBuilder.nonNullable.group({
 		key: ['', Validators.required],
@@ -233,6 +240,14 @@ export class NotificationSettings {
 		const target = event.target;
 		if (!(target instanceof HTMLInputElement)) return;
 		this.toggleEnabled(row, target.checked);
+	}
+
+	/** A channel's statuses. A message's stored row is stopped with "disabled", never removed here: "Not used" is off. */
+	private statusOptions(stored: () => boolean) {
+		return translatedOptions(() => [
+			{ value: '', key: 'ntpl_not_used', disabled: stored() },
+			...STATUSES.map((value) => ({ value, key: `ntpl_status_${value}` })),
+		]);
 	}
 
 	editMessage(row: NotificationMessageRow): void {

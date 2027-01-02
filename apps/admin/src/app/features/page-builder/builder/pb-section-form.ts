@@ -2,6 +2,7 @@ import { Component, inject, input, output, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
@@ -55,7 +56,7 @@ export const BANNER_PROFILE = 'banner_keep_shape';
 @Component({
 	selector: 'app-pb-section-form',
 	templateUrl: './pb-section-form.html',
-	imports: [RangeBox, LanguageNamePipe, TranslocoModule],
+	imports: [RangeBox, LanguageNamePipe, TranslocoModule, Select2, Select2OptionDirective],
 })
 export class PbSectionForm {
 	private readonly modals = inject(NgbModal);

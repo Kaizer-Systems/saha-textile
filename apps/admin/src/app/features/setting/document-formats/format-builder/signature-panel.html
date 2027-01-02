@@ -100,19 +100,24 @@
 <label
 	class="form-label"
 	for="docf_sig_size"
+	id="docf_sig_size_label"
 >
 	{{ 'docf_sig_size' | transloco }}
 </label>
-<select
-	class="form-select mb-2"
+<select2
+	class="custom-select keep-case d-block mb-2"
 	id="docf_sig_size"
-	[ngModel]="block().signatureSize ?? 'standard'"
-	(ngModelChange)="setSize($event)"
+	ariaLabelledby="docf_sig_size_label"
+	[value]="block().signatureSize ?? 'standard'"
+	(update)="setSize($any($event.value))"
 >
 	@for (size of sizes; track size.key) {
-	<option [value]="size.key">{{ 'docf_sig_size_' + size.key | transloco: { mm: size.mm } }}</option>
+	<ng-option
+		[value]="size.key"
+		[label]="'docf_sig_size_' + size.key | transloco: { mm: size.mm }"
+	/>
 	}
-</select>
+</select2>
 } } @else {
 <p class="text-muted small">{{ 'docf_sig_no_place' | transloco }}</p>
 } @for (field of otherFields(); track field) {

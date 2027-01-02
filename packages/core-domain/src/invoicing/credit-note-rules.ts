@@ -30,9 +30,10 @@ export const NOTE_DELIVERY_SAC = '996812';
 export const PIECES_CANCELLED_REASON = 'Pieces cancelled before they left';
 
 /**
- * B10-PROMO (owner, 22 Dec 2026): whether a credit note's refund gives back the promotional gift card share of its pieces:
- * pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on pieces the
- * buyer keeps gives none.
+ * B10-PROMO (owner, 22 Dec 2026): whether the promotional gift card share of a credit note's pieces goes back to its
+ * cards: pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on
+ * pieces the buyer keeps gives none. Cancelled pieces get theirs from the cancel (`takesPiecesOffOrder`), any other with
+ * the note's refund.
  */
 export function notePromoBack(note: {
 	kind: CreditNoteKind;
@@ -173,6 +174,20 @@ export function creditNoteStands(note: { status: string; debitNoteId?: string | 
 	return note.status !== 'cancelled' && !note.debitNoteId;
 }
 
+/**
+ * Whether two credit notes are for the same pieces: both of one return, both of one parcel, or, where one of them was made
+ * without either, for a line they share. Two returns never hold the same pieces.
+ */
+export function samePieces(one: NotePieces, other: NotePieces): boolean {
+	if (one.returnId && other.returnId) return one.returnId === other.returnId;
+	if (one.shipmentId && other.shipmentId) return one.shipmentId === other.shipmentId;
+	const lines = new Set(one.lines.filter((line) => !line.delivery).map((line) => line.lineId));
+	return other.lines.some((line) => !line.delivery && lines.has(line.lineId));
+}
+type NotePieces = Pick<CreditNote, 'returnId' | 'shipmentId'> & {
+	lines: readonly Pick<CreditNoteLine, 'lineId' | 'delivery'>[];
+};
+
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
 	deliveredOn: string | null,
@@ -234,6 +249,17 @@ export function moneyTakenBefore(
 		);
 	}
 	return taken;
+}
+
+/**
+ * What notes gave back on their invoice, by the totals of their lines, the delivery charge among them, before any round
+ * off: what `creditNoteProblems` measures the next note by. Never by a note's taxable value and GST added up. A part of a
+ * line has each of those rounded alone, so for some prices they come to a paisa more than the part's own total, and the
+ * last piece of the line would then be refused.
+ */
+export function creditedByLines(notes: readonly { lines: readonly Pick<CreditNoteLine, 'totalINR'>[] }[]): number {
+	const lines = notes.flatMap((note) => note.lines);
+	return rupees(lines.reduce((sum, line) => sum + paise(line.totalINR), 0));
 }
 
 /**
@@ -499,17 +525,33 @@ export const noteGstINR = (
 export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'too_many_pieces';
 
 /**
+ * Whether goods lines have anything to credit: a line worth something, or pieces that stand on their tax invoice at ₹0
+ * because a coupon or promotional gift card money paid their whole price. Those come back on a credit note of ₹0: the
+ * pieces and their cost return, and no money. A line whose price earlier notes gave back comes to ₹0 too, but not on its
+ * invoice: nothing is left to credit on it.
+ */
+export function anythingToCredit(
+	goods: readonly Pick<CreditNoteLine, 'lineId' | 'totalINR'>[],
+	invoiceLines: readonly Pick<TaxInvoiceLine, 'lineId' | 'totalINR'>[],
+): boolean {
+	return goods.some(
+		(line) => line.totalINR > 0 || invoiceLines.find((invoiced) => invoiced.lineId === line.lineId)?.totalINR === 0,
+	);
+}
+
+/**
  * Before a credit note is saved or issued: something to give back, never more pieces than are left on a line, and
  * never more money than the invoice less earlier notes. The s.34 deadline refuses nothing: it decides the note's kind.
+ * A price adjustment gives money back or nothing; any other note may be for ₹0 (`anythingToCredit`).
  */
 export function creditNoteProblems(input: {
 	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery' | 'piecesKept'>[];
 	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'> & { roundOffINR?: number };
 	creditedINR: number;
 	/**
-	 * What the earlier notes' lines came to before their round offs. Given with the invoice's own round off, the
-	 * "never more than was invoiced" check compares the lines with the invoice's lines, paisa for paisa: an invoice
-	 * rounded down to the rupee can then be credited in full (its lines add up to a few paise more than its total).
+	 * What the earlier notes' lines came to before their round offs (`creditedByLines`). Given with the invoice's own
+	 * round off, the "never more than was invoiced" check compares the lines with the invoice's lines, paisa for paisa: an
+	 * invoice rounded down to the rupee can then be credited in full (its lines add up to a few paise more than its total).
 	 */
 	creditedExactINR?: number;
 	creditedPieces: ReadonlyMap<string, number>;
@@ -518,7 +560,8 @@ export function creditNoteProblems(input: {
 	const problems = new Set<NoteProblem>();
 	const goods = input.lines.filter((l) => !l.delivery);
 	const total = input.lines.reduce((s, l) => s + paise(l.totalINR), 0);
-	if (!goods.length || total <= 0) problems.add('nothing_to_credit');
+	const ofNothing = input.kind !== 'price_adjustment' && anythingToCredit(goods, input.invoice.lines);
+	if (!goods.length || (total <= 0 && !ofNothing)) problems.add('nothing_to_credit');
 	const exactly = input.creditedExactINR !== undefined && input.invoice.roundOffINR !== undefined;
 	const before = exactly ? paise(input.creditedExactINR as number) : paise(input.creditedINR);
 	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);

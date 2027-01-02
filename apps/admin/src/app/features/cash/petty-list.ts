@@ -6,6 +6,7 @@ import type { Params } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -33,7 +34,16 @@ type PettyRow = PettyList['items'][number] & { [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-petty-list',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		Table,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './petty-list.html',
 })
 export class CashPettyListPage {

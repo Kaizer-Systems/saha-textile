@@ -234,9 +234,8 @@ describe.runIf(hasMongoEnv())('media library, page layouts and shipping: the rem
 
 	it('reads no settings, and saves them only over the revision read', async () => {
 		const rules = new MongoShippingRuleRepository();
-		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce({
-			lean: () => ({ exec: async () => null }),
-		} as never);
+		const none = { session: (): unknown => none, lean: () => ({ exec: async () => null }) };
+		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce(none as never);
 		expect(await rules.getSettings()).toBeNull();
 		const update = vi.spyOn(ShippingProviderConfigModel, 'updateOne');
 		update.mockReturnValueOnce({ exec: async () => ({ upsertedCount: 1 }) } as never);

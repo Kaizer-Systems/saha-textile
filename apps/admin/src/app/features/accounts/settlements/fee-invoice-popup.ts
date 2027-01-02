@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankInvoiceOf, bankOfFeeInvoice } from '@saha-textile/contracts/values';
 import { monthEnd } from '@saha-textile/core-domain/days';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -63,7 +64,7 @@ export function feeProviders(rows: readonly PaymentMethodRowView[]): PaymentMeth
  */
 @Component({
 	selector: 'app-fee-invoice-popup',
-	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule, Select2, Select2OptionDirective],
 	templateUrl: './fee-invoice-popup.html',
 })
 export class FeeInvoicePopup {

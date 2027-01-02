@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -65,7 +66,15 @@ export function signedRupees(inr: number): string {
  */
 @Component({
 	selector: 'app-gstr1-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './gstr1-page.html',
 })
 export class Gstr1Page {

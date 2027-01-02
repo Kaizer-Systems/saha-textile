@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { limitSaid } from '@core/company/limit-said';
@@ -66,7 +67,7 @@ const keysIn = (settings: EDocSettings | null, path: AutomaticEDocPath) =>
  */
 @Component({
 	selector: 'app-edoc-settings',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './edoc-settings.html',
 })
 export class EDocSettingsPage {

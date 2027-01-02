@@ -1,4 +1,4 @@
-import { Component, inject, input } from '@angular/core';
+import { afterNextRender, Component, type ElementRef, inject, Injector, input, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -17,6 +17,9 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import type { LocationChip } from '@saha-textile/contracts';
 
+/** Past this many locations the open list gets a search box (brief "Dropdowns, alerts and screen polish", header). */
+const SEARCH_PAST = 10;
+
 /**
  * The header's location chip (accounts brief L2, L3; owner-approved 2026-11-23). Owners and admins switch the
  * location or pick All locations, and every list follows (the API enforces it); staff see a fixed chip with a lock.
@@ -29,6 +32,9 @@ import type { LocationChip } from '@saha-textile/contracts';
  * locations" for someone who has every one), then the locations the person works at (their Home marked), then the
  * ones they can only look at, each with an eye. A look-only location can be picked too: the pill then wears the eye
  * and says nothing can be changed there. A refused move says why in words.
+ *
+ * The open list is about eight rows tall and scrolls; with more than ten locations it has a search box, which finds a
+ * location by its name or its short code.
  */
 @Component({
 	selector: 'app-location-chip',
@@ -42,6 +48,11 @@ export class LocationChipComponent {
 	 */
 	readonly compact = input(false);
 
+	/** What is typed in the list's search box. */
+	readonly words = signal('');
+	private readonly find = viewChild<ElementRef<HTMLInputElement>>('find');
+
+	private readonly injector = inject(Injector);
 	private readonly gateway = inject(LocationsGateway);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -54,6 +65,33 @@ export class LocationChipComponent {
 	/** The pill sits on a location the person can only look at. */
 	isLookOnly(chip: LocationChip): boolean {
 		return !!chip.current && (chip.lookOnly ?? []).some((place) => place.id === chip.current?.id);
+	}
+
+	/** The locations the open list shows: each one, or the ones the typed words are in. */
+	matching(chip: LocationChip) {
+		const lookOnly = chip.lookOnly ?? [];
+		const total = chip.choices.length + lookOnly.length + chip.elsewhere.length;
+		const words = this.words().trim().toLowerCase();
+		const found = <T extends { name: string; shortCode: string }>(places: readonly T[]) =>
+			places.filter((place) => `${place.name} ${place.shortCode}`.toLowerCase().includes(words));
+		const shown = {
+			choices: found(chip.choices),
+			lookOnly: found(lookOnly),
+			elsewhere: found(chip.elsewhere),
+		};
+		return {
+			...shown,
+			total,
+			searched: total > SEARCH_PAST,
+			none: !!words && !shown.choices.length && !shown.lookOnly.length && !shown.elsewhere.length,
+		};
+	}
+
+	/** Each opening starts with the whole list, ready to type in the search box where there is one. */
+	opened(open: boolean): void {
+		if (!open) return;
+		this.words.set('');
+		afterNextRender({ read: () => this.find()?.nativeElement.focus() }, { injector: this.injector });
 	}
 
 	async pick(locationId: string | null): Promise<void> {

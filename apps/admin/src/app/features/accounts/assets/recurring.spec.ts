@@ -22,6 +22,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { RecurringPage, dueThisWeek, entryAmount } from './recurring-page';
 
@@ -171,6 +172,7 @@ const lineRows = () =>
 	) as HTMLElement[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };

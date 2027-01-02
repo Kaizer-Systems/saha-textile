@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { monthNameText } from '@core/date-rules/date-text';
 
@@ -62,7 +63,7 @@ export function valueKindOf(entry: TaxRuleEntry): ValueKind {
 @Component({
 	selector: 'app-rule-value-fields',
 	templateUrl: './rule-value-fields.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class RuleValueFields {
 	readonly entry = input.required<TaxRuleEntry>();

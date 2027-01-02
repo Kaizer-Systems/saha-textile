@@ -7,6 +7,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
@@ -43,6 +44,7 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { setOffProblem } from './business-setoff-words';
 
@@ -103,6 +105,8 @@ interface DraftAddress {
 		TitleCaseDirective,
 		ReadFailed,
 		RecordMissing,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class BusinessForm {
@@ -124,7 +128,18 @@ export class BusinessForm {
 	readonly saved = output<Business>();
 	/** In a pop-up: Cancel. */
 	readonly cancelled = output<void>();
-	readonly types = BUSINESS_TYPES;
+	readonly typeOptions = translatedOptions(() =>
+		BUSINESS_TYPES.map((value) => ({ value, key: `biz_type_${value}` })),
+	);
+	readonly kindOptions = translatedOptions(() =>
+		(['regular', 'composition', 'unregistered'] as const).map((value) => ({
+			value,
+			key: `supplier_kind_${value}_long`,
+		})),
+	);
+	readonly standingOptions = translatedOptions(() =>
+		(['active', 'creditOnHold', 'blocked'] as const).map((value) => ({ value, key: `ord_standing_${value}` })),
+	);
 	readonly states = toSignal(this.purchasing.states(), {
 		initialValue: [] as Array<{ code: string; name: string }>,
 	});
@@ -168,6 +183,13 @@ export class BusinessForm {
 		notes: ['', Validators.maxLength(1000)],
 		active: [true],
 	});
+
+	/**
+	 * What the State and zone lists show. Their rows are read from the API, and a theme dropdown bound to the form
+	 * itself empties a value whose row hasn't come yet, so they show the form's value and change it when one is picked.
+	 */
+	readonly stateCode = toSignal(this.form.controls.stateCode.valueChanges, { initialValue: '' });
+	readonly zoneId = toSignal(this.form.controls.zoneId.valueChanges, { initialValue: RETAIL_ZONE });
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -450,6 +472,10 @@ export class BusinessForm {
 
 	removeContact(index: number): void {
 		this.contacts.removeAt(index);
+	}
+
+	pick(field: 'stateCode' | 'zoneId', value: string): void {
+		this.form.controls[field].setValue(value);
 	}
 
 	/** One accounts contact: choosing one clears the others. */

@@ -20,6 +20,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { payoutDifference } from './payout-difference';
 import { SettlementImportPopup } from './settlement-import-popup';
@@ -395,7 +396,7 @@ describe('importing a payout file', () => {
 		(element(fixture, '#stl_kind_gateway') as HTMLInputElement).dispatchEvent(new Event('change'));
 		expect([page.kind(), page.provider()]).toEqual(['gateway', 'CCAvenue']);
 		fixture.detectChanges();
-		expect(fixture.nativeElement.querySelectorAll('#stl_bank option')).toHaveLength(2);
+		expect(optionsOf(element(fixture, '#stl_bank'))).toHaveLength(2);
 	});
 
 	it('refuses a file that is not CSV and an empty one, and does nothing with no file', async () => {
@@ -434,8 +435,8 @@ describe('importing a payout file', () => {
 		expect(page.read().rows).toHaveLength(2);
 		expect(page.read().problems).toEqual([5]);
 		expect(fixture.nativeElement.textContent).toContain('stl_rows_skipped');
-		const gst = element(fixture, '#stl_col_gst') as HTMLSelectElement;
-		expect([...gst.options].map((option) => option.value)).toEqual(['', '0', '1', '2', '3', '4', '5', '6']);
+		const gst = element(fixture, '#stl_col_gst') as HTMLElement;
+		expect(optionsOf(gst).map((option) => option.value)).toEqual(['', '0', '1', '2', '3', '4', '5', '6']);
 
 		page.setColumn('gst', '');
 		expect(page.columns().gst).toBeNull();
@@ -723,7 +724,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		fixture.detectChanges();
 		expect([page.kind(), page.provider()]).toEqual(['card_machine', 'Card machine']);
 		expect(page.storeChoices().map((l) => l.id)).toEqual(['loc_gar']);
-		expect(fixture.nativeElement.querySelectorAll('#stl_store option')).toHaveLength(2);
+		expect(optionsOf(element(fixture, '#stl_store'))).toHaveLength(2);
 		expect(fixture.nativeElement.textContent).toContain('stl_provider_card');
 		await page.readFile(csv('hdfc-pos.csv', CARD_FILE));
 		page.bankAccountId.set('bank_1');

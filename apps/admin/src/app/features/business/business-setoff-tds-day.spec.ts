@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { BusinessSetOffPopup } from './business-setoff-popup';
 
@@ -105,9 +106,7 @@ async function open() {
 	const box = page.querySelector('app-tds-deduct') as HTMLElement;
 	const tick = box.querySelector('input[type=checkbox]') as HTMLInputElement;
 	const pick = async (key: string) => {
-		const section = box.querySelector('select') as HTMLSelectElement;
-		section.value = key;
-		section.dispatchEvent(new Event('change'));
+		choose(box.querySelector('select2'), key);
 		await settle();
 	};
 	tick.click();

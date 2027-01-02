@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
 import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { ImportRuns } from '@core/file-imports/import-runs';
 import { madeImport, shippedBarWords } from '@core/file-imports/made-import.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
@@ -15,7 +16,7 @@ import { NavService } from '@data-access/services/nav.service';
 
 import { Notification } from './notification';
 
-import type { FileImportView } from '@saha-textile/contracts';
+import type { BellLine, FileImportView } from '@saha-textile/contracts';
 
 /** A file that is brought in, in the bell: what it waits for, or how it ended, leading to its page. */
 
@@ -38,8 +39,9 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	injectStockAlertsQuery: nothing,
 }));
 
-function bell(files: FileImportView[] | undefined) {
+function bell(files: FileImportView[] | undefined, read: BellLine[] = []) {
 	told.files = files;
+	const { reads, provider } = bellReads(read);
 	const runs = { open: vi.fn(async () => true), words: shippedBarWords() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -53,6 +55,7 @@ function bell(files: FileImportView[] | undefined) {
 		],
 		providers: [
 			provideRouter([]),
+			provider,
 			{ provide: NavService, useValue: {} },
 			{ provide: AuthStore, useValue: { permissions: signal([]) } },
 			{ provide: StockGateway, useValue: { markSeen: vi.fn() } },
@@ -62,7 +65,9 @@ function bell(files: FileImportView[] | undefined) {
 	});
 	const fixture = TestBed.createComponent(Notification);
 	fixture.detectChanges();
-	return { page: fixture.nativeElement as HTMLElement, widget: fixture.componentInstance, runs };
+	const page = fixture.nativeElement as HTMLElement;
+	const bold = () => [...page.querySelectorAll('p.fw-bold')].map((line) => line.parentElement?.id);
+	return { fixture, page, widget: fixture.componentInstance, runs, reads, bold };
 }
 
 describe('files that are brought in, in the bell', () => {
@@ -77,6 +82,26 @@ describe('files that are brought in, in the bell', () => {
 		expect([widget.unreadNotificationCount(), page.querySelector('.badge')?.textContent?.trim()]).toEqual([2, '2']);
 		lines[0]?.click();
 		expect(runs.open).toHaveBeenCalledExactlyOnceWith(waits);
+	});
+
+	it('is read once it is opened, or with every other line, until it says something else', () => {
+		const waits = madeImport({ state: 'placing', run: 5, open: 3 });
+		const done = madeImport({ id: 'imp_2', state: 'brought_in', run: 9, rows: 1_200 });
+		const { fixture, page, widget, reads, bold } = bell([waits, done]);
+		expect(bold()).toEqual(['import_bell_imp_1', 'import_bell_imp_2']);
+		page.querySelector<HTMLElement>('#import_bell_imp_1')?.click();
+		fixture.detectChanges();
+		expect(reads.mark).toHaveBeenLastCalledWith([{ line: 'import-imp_1-5-open', count: 1 }]);
+		expect([bold(), widget.unreadNotificationCount()]).toEqual([['import_bell_imp_2'], 1]);
+		page.querySelector<HTMLElement>('#bell_mark_all')?.click();
+		fixture.detectChanges();
+		expect(reads.mark).toHaveBeenLastCalledWith([{ line: 'import-imp_2-9', count: 1 }]);
+		expect([bold(), widget.unreadNotificationCount()]).toEqual([[], 0]);
+
+		const read: BellLine[] = [{ line: 'import-imp_1-5-open', count: 1 }];
+		expect(bell([{ ...waits, open: 1 }], read).bold()).toEqual([]);
+		// Its last row is answered: it waits for "Match" now.
+		expect(bell([{ ...waits, open: 0 }], read).bold()).toEqual(['import_bell_imp_1']);
 	});
 
 	it('has no line before they are read, nor when there is nothing to tell', () => {

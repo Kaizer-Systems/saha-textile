@@ -53,6 +53,19 @@ function posted(metadata: Record<string, unknown>, t: Translate, inr: (value: nu
 /** One log entry's rows, before the table adds when and who. */
 type EntryRow = Omit<EditLogRow, 'when' | 'who'>;
 
+/** What an undone credit note took off the gift card again, and what was no longer there: a row, when it had given any. */
+function promoRow(
+	base: EntryRow,
+	m: Record<string, unknown>,
+	t: Translate,
+	inr: (value: number) => string,
+): EntryRow[] {
+	const said = (['promoTakenBackINR', 'promoNotTakenBackINR'] as const)
+		.filter((key) => m[key] !== undefined)
+		.map((key) => t(`log_${key}`, { amount: inr(Number(m[key])) }));
+	return said.length ? [{ ...base, field: t('log_field_promo'), after: said.join(' · ') }] : [];
+}
+
 /** One audit entry as Q11's rows: one per changed field (the table) or one line each (the History). */
 function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => string): EntryRow[] {
 	const rows: EntryRow[] = [];
@@ -101,6 +114,7 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 			break;
 		case 'creditNote.cancel':
 			rows.push({ ...base, what: t('log_cancelled'), why: text(m['reason']) });
+			rows.push(...promoRow({ ...base, what: t('log_cancelled') }, m, t, inr));
 			break;
 		case 'creditNote.refund':
 			rows.push({
@@ -130,6 +144,7 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 				after: text(m['number']),
 				why: text(m['reason']),
 			});
+			rows.push(...promoRow({ ...base, what: t('log_debit_note') }, m, t, inr));
 			break;
 		case 'document.lock.take_over': {
 			const holder = entry.diffs[0];

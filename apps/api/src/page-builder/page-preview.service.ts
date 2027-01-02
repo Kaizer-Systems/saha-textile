@@ -8,9 +8,20 @@ import {
 	type PreviewExchangeResponse,
 	type StorefrontPageLayout,
 } from '@saha-textile/contracts';
-import type { PageLayoutRepository, PreviewTokenRepository, ProductRepository } from '@saha-textile/core-domain';
+import type {
+	PageLayoutRepository,
+	PreviewTokenRepository,
+	ProductRepository,
+	TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
-import { PAGE_LAYOUT_REPOSITORY, PREVIEW_TOKEN_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import {
+	PAGE_LAYOUT_REPOSITORY,
+	PREVIEW_TOKEN_REPOSITORY,
+	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { gone } from './page-builder-refusals';
 import { PageBuilderService } from './page-builder.service';
 
@@ -33,6 +44,8 @@ export class PagePreviewService {
 		@Inject(PAGE_LAYOUT_REPOSITORY) private readonly layouts: PageLayoutRepository,
 		private readonly builder: PageBuilderService,
 		@Optional() @Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/**
@@ -79,18 +92,21 @@ export class PagePreviewService {
 			const expiresAt = new Date(now.getTime() + PREVIEW_SESSION_SECONDS * 1000).toISOString();
 			return { token: newToken(), pageType: 'bundle', expiresAt };
 		}
-		const used = await this.tokens.useCode(tokenHash(code), now.toISOString());
-		const layout = used ? await this.layouts.layout(used.layoutId) : null;
-		if (!layout) throw new NotFoundException('No such preview');
-		const token = newToken();
-		const expiresAt = new Date(now.getTime() + PREVIEW_SESSION_SECONDS * 1000).toISOString();
-		await this.tokens.createSession({
-			tokenHash: tokenHash(token),
-			layoutId: layout.id,
-			revisionId: used?.revisionId ?? null,
-			expiresAt,
+		// The code is used up with the session it opens: after a stop in between it still opens one.
+		return this.transactions.withTransaction(async () => {
+			const used = await this.tokens.useCode(tokenHash(code), now.toISOString());
+			const layout = used ? await this.layouts.layout(used.layoutId) : null;
+			if (!layout) throw new NotFoundException('No such preview');
+			const token = newToken();
+			const expiresAt = new Date(now.getTime() + PREVIEW_SESSION_SECONDS * 1000).toISOString();
+			await this.tokens.createSession({
+				tokenHash: tokenHash(token),
+				layoutId: layout.id,
+				revisionId: used?.revisionId ?? null,
+				expiresAt,
+			});
+			return { token, pageType: layout.pageType, expiresAt };
 		});
-		return { token, pageType: layout.pageType, expiresAt };
 	}
 
 	/** The layout's draft (or last live revision) as the shop would draw it now, in one language. */

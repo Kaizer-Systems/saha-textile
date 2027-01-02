@@ -3,6 +3,7 @@ import {
 	MongoAdminInviteRepository,
 	MongoAdminUserAuthRepository,
 	MongoAdminUserRepository,
+	MongoBellReadRepository,
 	MongoAuthRateLimitRepository,
 	MongoAuthSessionRepository,
 	MongoAuditLogRepository,
@@ -350,6 +351,7 @@ import {
 	ADMIN_INVITE_REPOSITORY,
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
+	BELL_READ_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CONSENT_REPOSITORY,
 	MARKETING_CONSENT_REPOSITORY,
@@ -551,6 +553,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: POSTAL_PLACE_REPOSITORY, useFactory: () => new MongoPostalPlaceRepository() },
 		{ provide: CUSTOMER_REPOSITORY, useClass: MongoCustomerRepository },
 		{ provide: ADMIN_USER_REPOSITORY, useClass: MongoAdminUserRepository },
+		{ provide: BELL_READ_REPOSITORY, useClass: MongoBellReadRepository },
 		// Unit-of-work boundary: multi-document commerce writes commit or roll back together.
 		{ provide: TRANSACTION_MANAGER, useClass: MongoTransactionManager },
 		// Chunk D auth stores. Credential material lives behind these ports only.
@@ -944,6 +947,7 @@ import { LanguageStore } from '../languages/language-store';
 		POSTAL_PLACE_REPOSITORY,
 		CUSTOMER_REPOSITORY,
 		ADMIN_USER_REPOSITORY,
+		BELL_READ_REPOSITORY,
 		TRANSACTION_MANAGER,
 		AUTH_SESSION_REPOSITORY,
 		CUSTOMER_AUTH_REPOSITORY,

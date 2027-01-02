@@ -77,19 +77,27 @@
 						<label
 							class="form-label-title"
 							for="rb_columns"
+							id="rb_columns_label"
 						>
 							{{ 'rb_columns' | transloco }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="rb_columns"
+							ariaLabelledby="rb_columns_label"
+							[value]="c.columns"
 							[disabled]="!canEdit()"
-							[ngModel]="c.columns"
-							(ngModelChange)="setting({ columns: $event })"
+							(update)="setting({ columns: $any($event.value) })"
 						>
-							<option value="thisYear">{{ 'rb_columns_thisYear' | transloco }}</option>
-							<option value="thisAndLast">{{ 'rb_columns_thisAndLast' | transloco }}</option>
-						</select>
+							<ng-option
+								value="thisYear"
+								[label]="'rb_columns_thisYear' | transloco"
+							/>
+							<ng-option
+								value="thisAndLast"
+								[label]="'rb_columns_thisAndLast' | transloco"
+							/>
+						</select2>
 						<label class="d-block mb-2">
 							<input
 								type="checkbox"
@@ -103,22 +111,30 @@
 						<label
 							class="form-label-title"
 							for="rb_level"
+							id="rb_level_label"
 						>
 							{{ 'rb_level' | transloco }}
 							<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="rb_level"
+							ariaLabelledby="rb_level_label"
+							[value]="c.level ?? ''"
 							[disabled]="!canEdit()"
-							[ngModel]="c.level ?? ''"
-							(ngModelChange)="setting({ level: $event || null })"
+							(update)="setting({ level: $any($event.value) || null })"
 						>
-							<option value="">{{ 'rb_level_none' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'rb_level_none' | transloco"
+							/>
 							@for (l of levels; track l) {
-							<option [value]="l">{{ 'rb_level_' + l | transloco }}</option>
+							<ng-option
+								[value]="l"
+								[label]="'rb_level_' + l | transloco"
+							/>
 							}
-						</select>
+						</select2>
 					</div>
 					<div class="box rounded border p-3">
 						@if (line(); as l) {
@@ -157,21 +173,29 @@
 						<label
 							class="form-label-title"
 							for="rb_under"
+							id="rb_under_label"
 						>
 							{{ 'rb_under' | transloco }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="rb_under"
+							ariaLabelledby="rb_under_label"
+							[value]="l.parentKey ?? ''"
 							[disabled]="!canEdit()"
-							[ngModel]="l.parentKey ?? ''"
-							(ngModelChange)="patchLine(l.key, { parentKey: $event || null })"
+							(update)="patchLine(l.key, { parentKey: $any($event.value) || null })"
 						>
-							<option value="">{{ 'rb_top' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'rb_top' | transloco"
+							/>
 							@for (p of parents(); track p.key) {
-							<option [value]="p.key">{{ p.label }}</option>
+							<ng-option
+								[value]="p.key"
+								[label]="p.label"
+							/>
 							}
-						</select>
+						</select2>
 						@for (k of kinds; track k) {
 						<label
 							class="form-label-title"

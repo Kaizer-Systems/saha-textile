@@ -12,7 +12,7 @@ import { LocationChipComponent } from './location-chip';
 
 import type { LocationChip } from '@saha-textile/contracts';
 
-async function render(chip: LocationChip, compact = false) {
+async function mount(chip: LocationChip, compact = false) {
 	TestBed.configureTestingModule({
 		imports: [
 			LocationChipComponent,
@@ -29,12 +29,16 @@ async function render(chip: LocationChip, compact = false) {
 	});
 	const fixture = TestBed.createComponent(LocationChipComponent);
 	fixture.componentRef.setInput('compact', compact);
-	for (let i = 0; i < 4; i++) {
-		await new Promise((r) => setTimeout(r, 0));
-		fixture.detectChanges();
-	}
-	return fixture.nativeElement as HTMLElement;
+	const settle = async () => {
+		for (let i = 0; i < 4; i++) {
+			await new Promise((r) => setTimeout(r, 0));
+			fixture.detectChanges();
+		}
+	};
+	await settle();
+	return { el: fixture.nativeElement as HTMLElement, settle };
 }
+const render = async (chip: LocationChip, compact = false) => (await mount(chip, compact)).el;
 
 describe('the header location chip (accounts brief L2, L3)', () => {
 	it('is fixed with a lock for staff who may not switch', async () => {
@@ -138,5 +142,63 @@ describe('the header location chip (accounts brief L2, L3)', () => {
 		expect(greyed.querySelector('.ri-lock-line')).not.toBeNull();
 		// One line under "All my locations", one over the locations out of reach.
 		expect(el.querySelectorAll('#location_chip hr')).toHaveLength(2);
+	});
+	describe('with many locations (the header, brief of 22 Dec 2026)', () => {
+		const place = (n: number) => ({ id: `l${n}`, name: `Store ${n}`, shortCode: `S${n}X` });
+		const many = (choices: number): LocationChip => ({
+			current: null,
+			allLocations: true,
+			choices: Array.from({ length: choices }, (_, n) => place(n)),
+			elsewhere: [{ id: 'far', name: 'Durgapur store', shortCode: 'DGP' }],
+			lookOnly: [{ id: 'look', name: 'Barasat warehouse', shortCode: 'BAR' }],
+			maySwitch: true,
+			maySeeAll: true,
+		});
+		const rows = (el: HTMLElement) =>
+			[...el.querySelectorAll('#location_chip .overflow-auto [ngbDropdownItem]')].map((row) =>
+				row.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+
+		it('has no search box up to ten locations', async () => {
+			const el = await render(many(8));
+			expect(rows(el)).toHaveLength(10);
+			expect(el.querySelector('#location_chip input')).toBeNull();
+			expect(el.textContent).not.toContain('location_count_hint');
+		});
+
+		it('finds a location by its name or short code past ten, and starts again at each opening', async () => {
+			const { el, settle } = await mount(many(9));
+			const toggle = el.querySelector('#location_chip > button') as HTMLButtonElement;
+			const box = el.querySelector('#location_chip input') as HTMLInputElement;
+			const type = async (words: string) => {
+				box.value = words;
+				box.dispatchEvent(new Event('input'));
+				await settle();
+			};
+			expect(rows(el)).toHaveLength(11);
+			expect(el.textContent).toContain('location_count_hint');
+			toggle.click();
+			await settle();
+			expect(document.activeElement).toBe(box);
+			await type(' store 3 ');
+			expect(rows(el)).toEqual(['Store 3 S3X']);
+			expect(el.querySelectorAll('.dropdown-header')).toHaveLength(1);
+			await type('dgp');
+			expect(rows(el)).toEqual(['Durgapur store']);
+			await type('bar');
+			expect(rows(el)).toEqual(['Barasat warehouse BAR']);
+			expect(el.textContent).not.toContain('no_data_found');
+			await type('nowhere');
+			expect(rows(el)).toEqual([]);
+			expect(el.textContent).toContain('no_data_found');
+			// The way back to every location stays in reach.
+			expect(el.querySelector('#location_chip_all')).not.toBeNull();
+			toggle.click();
+			await settle();
+			expect(box.value).toBe('nowhere');
+			toggle.click();
+			await settle();
+			expect([box.value, rows(el).length]).toEqual(['', 11]);
+		});
 	});
 });

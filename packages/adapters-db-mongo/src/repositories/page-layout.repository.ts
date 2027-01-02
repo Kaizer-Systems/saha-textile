@@ -345,7 +345,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		const doc = await PageLayoutModel.findOneAndUpdate(
 			{ previewTokens: { $elemMatch: { hash: codeHash, kind: 'code', usedAt: null, expiresAt: { $gt: at } } } },
 			{ $set: { 'previewTokens.$.usedAt': at } },
-			{ projection: { _id: 1, previewTokens: { $elemMatch: { hash: codeHash } } } },
+			{ projection: { _id: 1, previewTokens: { $elemMatch: { hash: codeHash } } }, session: sessionFrom() },
 		)
 			.lean<Pick<PageLayoutDoc, '_id' | 'previewTokens'>>()
 			.exec();
@@ -418,6 +418,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 					},
 				},
 			},
+			{ session: sessionFrom() },
 		).exec();
 	}
 

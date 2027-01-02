@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
-import type { ShopEvent } from '@saha-textile/contracts';
-import { type AuditLogRepository, heldOfferSmsEventCheck, type ShopEventRepository } from '@saha-textile/core-domain';
+import type { AuditLog, ShopEvent } from '@saha-textile/contracts';
+import {
+	type AuditLogRepository,
+	heldOfferSmsEventCheck,
+	type ShopEventRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
-import { AUDIT_LOG_REPOSITORY, SHOP_EVENT_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { AUDIT_LOG_REPOSITORY, SHOP_EVENT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { EventMessenger } from './event-messenger';
 
 /** How often the job looks for a published event whose message is still to go. */
@@ -20,7 +27,8 @@ export const EVENT_MESSAGE_LEASE_MS = 2 * EVENT_MESSAGE_SWEEP_MS;
  * people who agreed. The event is read again before every email: one cancelled, unpublished or over by then stops the
  * emails not sent yet. A run that is stopped, or whose copy goes away, leaves the event waiting, and the next one goes
  * through the list again: every message carries the event's and the person's key, so the ones already sent are not sent
- * twice, by this copy or another. `messageSentAt` is noted once the whole list is done, that field alone.
+ * twice, by this copy or another. `messageSentAt` is noted once the whole list is done, that field alone, with its line
+ * in the edit log.
  */
 @Injectable()
 export class EventMessageJob implements OnModuleInit {
@@ -32,6 +40,8 @@ export class EventMessageJob implements OnModuleInit {
 		@Inject(EventMessenger) private readonly messenger: Pick<EventMessenger, 'announce'>,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	onModuleInit(): void {
@@ -75,13 +85,21 @@ export class EventMessageJob implements OnModuleInit {
 		const event = await current();
 		if (!event) return undefined;
 		const messages = await this.messenger.announce(event, current);
-		if (whole) await this.events.markMessageSent(id, clock().toISOString());
-		await this.record(event, messages, whole, clock());
+		await this.transactions.withTransaction(async (context) => {
+			if (whole) await this.events.markMessageSent(id, clock().toISOString());
+			await this.record(event, messages, whole, clock(), context);
+		});
 		return whole ? `${messages} messages` : `${messages} messages, then stopped`;
 	}
 
-	private async record(event: ShopEvent, messages: number, whole: boolean, now: Date): Promise<void> {
-		await this.audit?.append({
+	private async record(
+		event: ShopEvent,
+		messages: number,
+		whole: boolean,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: null,
 			targetUserId: null,
@@ -97,6 +115,7 @@ export class EventMessageJob implements OnModuleInit {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: now.toISOString(),
-		});
+		};
+		await this.audit?.append(entry, context);
 	}
 }

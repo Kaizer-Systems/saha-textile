@@ -273,18 +273,25 @@ export class FmUploadFlow {
 		});
 	}
 
-	/** B21: each fill ticked under a profile becomes its own version; the last one cannot be unticked. */
+	/**
+	 * B21: each fill ticked under a profile becomes its own version; the last one cannot be unticked. Every profile's
+	 * fills stand in the list, so a fill ticked under a profile not chosen yet chooses the profile with it.
+	 */
 	toggleFill(rowKey: string, profileKey: string, fill: MediaFill): void {
-		this.updateRow(rowKey, (row) => ({
-			...row,
-			picks: row.picks.map((pick) => {
-				if (pick.profileKey !== profileKey) return pick;
-				const fills = pick.fills.includes(fill)
-					? pick.fills.filter((entry) => entry !== fill)
-					: [...pick.fills, fill];
-				return fills.length ? { ...pick, fills } : pick;
-			}),
-		}));
+		this.updateRow(rowKey, (row) => {
+			if (!this.isPicked(row, profileKey))
+				return { ...row, picks: [...row.picks, { profileKey, fills: [fill] }] };
+			return {
+				...row,
+				picks: row.picks.map((pick) => {
+					if (pick.profileKey !== profileKey) return pick;
+					const fills = pick.fills.includes(fill)
+						? pick.fills.filter((entry) => entry !== fill)
+						: [...pick.fills, fill];
+					return fills.length ? { ...pick, fills } : pick;
+				}),
+			};
+		});
 	}
 
 	/** B02's bar: one profile added to, or taken off, every ticked photo. */

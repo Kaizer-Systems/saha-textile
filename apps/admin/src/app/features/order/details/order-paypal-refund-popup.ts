@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -41,7 +42,7 @@ export interface PaypalRefundChoice {
 @Component({
 	selector: 'app-order-paypal-refund-popup',
 	templateUrl: './order-paypal-refund-popup.html',
-	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule, Select2, Select2OptionDirective],
 })
 export class OrderPaypalRefundPopup {
 	readonly modal = inject(NgbActiveModal);

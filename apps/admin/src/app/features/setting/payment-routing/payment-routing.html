@@ -167,18 +167,25 @@
 						[gridClass]="'col-sm-9'"
 					>
 						<div class="d-flex align-items-center flex-wrap gap-2">
-							<select
-								class="form-select w-auto"
+							<select2
+								class="custom-select min-w-cls keep-case"
 								[id]="'pay_bank_' + id"
+								[title]="'pay_pays_into' | transloco"
+								[value]="bankOf(id)"
 								[disabled]="!canEdit()"
-								[ngModel]="bankOf(id)"
-								(ngModelChange)="setBank(id, $event)"
+								(update)="setBank(id, $any($event.value))"
 							>
-								<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+								<ng-option
+									value=""
+									[label]="'pay_pays_into_none' | transloco"
+								/>
 								@for (a of accounts.data()?.items ?? []; track a.id) {
-								<option [value]="a.id">{{ a.shortName }}</option>
+								<ng-option
+									[value]="a.id"
+									[label]="a.shortName"
+								/>
 								}
-							</select>
+							</select2>
 							@if (changingBank(id)) {
 							<label
 								class="small text-muted"

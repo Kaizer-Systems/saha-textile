@@ -104,6 +104,38 @@
 					[title]="'ins_d6_pick' | transloco"
 					(update)="pickEvent($event.value)"
 				/>
+				} @if (widget() === 'D30' && data.data()) {
+				<!-- The country whose States the card shows (ins-d30): the closed box names it alone. -->
+				<span
+					class="ins-mini"
+					id="ins_d30_country_label"
+				>
+					{{ 'ins_dim_country' | transloco }}
+				</span>
+				<select2
+					class="custom-select keep-case min-w-cls ins-pick d-block"
+					id="ins_d30_country"
+					ariaLabelledby="ins_d30_country_label"
+					[data]="countryOptions()"
+					[value]="countryChosen()"
+					[templates]="{ option: countryOption, templateSelection: countryShown }"
+					(update)="pickCountry($event.value)"
+				>
+					<ng-template
+						#countryOption
+						let-data="data"
+						let-label="label"
+					>
+						{{ label }}
+						<small class="opacity-75">· {{ data.note }}</small>
+					</ng-template>
+					<ng-template
+						#countryShown
+						let-label="label"
+					>
+						{{ label }}
+					</ng-template>
+				</select2>
 				} @if (canNote()) {
 				<button
 					type="button"

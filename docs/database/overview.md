@@ -72,7 +72,7 @@ Enum values in Mongoose schemas derive from shared contract and domain option se
 
 - Schema Nebula shows 16 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
 - Some models use `Mixed` nested fields, which the catalogue flags as having no fixed shape. The accounts families are loose documents, so the catalogue lists only the few fields their schemas declare.
-- MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it.
+- MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it. In a working copy (git worktree) it stops for a workspace with database tests until `MONGODB_HOST` and `MONGODB_PORT` name a test server, because it would otherwise run on the main folder's own.
 - Backups run nightly, and before each production deploy, so a total disk loss can lose up to a day of orders. A restore replaces the whole shop database. See [Deploy and recovery](/deployment/deploy-and-recovery#backups).
 
 ## Where to go next

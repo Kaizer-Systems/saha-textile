@@ -90,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1405 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1407 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -273,6 +273,8 @@ Every route needs an admin session and the named permission. Effective permissio
 
 | Method   | Route                                | Access                                                             | Purpose                                                                                                                                              |
 | -------- | ------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/bell/read`                   | Admin session                                                      | The bell’s lines I read, with the number each said then                                                                                              |
+| `POST`   | `/admin/bell/read`                   | Admin session                                                      | Mark lines of my bell as read, one or all of them                                                                                                    |
 | `GET`    | `/admin/users`                       | `admin_user.index`                                                 | Paginated operator directory                                                                                                                         |
 | `GET`    | `/admin/users/givable`               | `admin_user_role.assign`                                           | The roles and extra permissions the signed-in person may give, by the grant rules                                                                    |
 | `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`                                                 | Roles held above the person’s own tier, which grant nothing (read-only)                                                                              |

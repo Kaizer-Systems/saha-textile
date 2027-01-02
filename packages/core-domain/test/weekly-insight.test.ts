@@ -22,6 +22,7 @@ function run(orders: readonly PurchasedOrder[]) {
 		products: { setInsightBadges },
 		relations: { replaceFromInsightSet },
 		insightSets: { save },
+		transactions: { withTransaction: (work: (context: unknown) => unknown) => work({}) },
 		now: () => now,
 	} as unknown as WeeklyInsightDeps;
 	return { result: runWeeklyInsight(deps), setInsightBadges, replaceFromInsightSet, save };

@@ -14,6 +14,7 @@ import { madeHead, madeImport, shippedBarWords } from '@core/file-imports/made-i
 import { ImportProgress } from '@shared/ui/file-import/import-progress';
 import { ImportRows } from '@shared/ui/file-import/import-rows';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
+import { choose, chosenIn, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import { BillParcelsUploadPopup } from './bill-parcels-upload';
 
@@ -168,9 +169,15 @@ describe('uploading the partner’s list (DB1)', () => {
 		expect(setup([{ file }], view({ columns: remembered })).popup.columns()).toEqual({ tracking: 1, amount: 0 });
 		const made = setup([{ file }]);
 		expect([made.popup.step(), made.popup.columns()]).toEqual(['columns', { tracking: 0, amount: 1 }]);
-		const offered = [...made.page.querySelectorAll('#bp_col_amount option')].map((one) => one.textContent?.trim());
+		const list = (field: string) => made.page.querySelector(`#bp_col_${field}`);
+		expect(['tracking', 'amount'].map((field) => chosenIn(list(field)))).toEqual(['0', '1']);
+		expect(['tracking', 'amount'].map((field) => nameOf(list(field)))).toEqual([
+			'Tracking number column',
+			'Amount column (before GST)',
+		]);
+		const offered = optionsOf(list('amount')).map(({ textContent }) => textContent);
 		expect(offered).toEqual(['—', 'AWB No', 'Freight', 'Column 3']);
-		made.popup.setColumn('amount', '0');
+		choose(list('amount'), '0');
 		made.fixture.detectChanges();
 		expect(made.buttons()).toEqual(['Give up', 'Next (off)']);
 		for (const field of ['amount', 'tracking'] as const) {

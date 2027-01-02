@@ -31,6 +31,8 @@ const open = (from: string, by: string, note: string): CopiedValue => ({ from, f
 
 export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	// Customers and staff
+	// A line of the bell counts as unread again once it holds more than the person had read, so the number stays as read.
+	'adminUsers.bellRead.count': asIssued('the bell’s count when it was read', `${STORE}/bell-read.repository.ts`),
 	'adminUsers.permissionsVersion': sameStep('roles.permissions', `${STORE}/auth.repository.ts`),
 	'authSessions.roleAtLogin': asIssued('adminUsers.role', `${API}/auth/session.service.ts`),
 	'customers.identities': sameStep('authIdentities', `${STORE}/customer.repository.ts`),

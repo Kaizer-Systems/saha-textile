@@ -30,6 +30,7 @@ const KINDS: readonly WaitingMessageKind[] = [
 	'question_answer',
 	'payment_request',
 	'gift_card',
+	'invoice',
 ];
 
 const WaitingMessageSchema = new Schema<WaitingMessageDoc>(

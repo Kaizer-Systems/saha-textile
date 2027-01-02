@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstMomentAfter, firstMomentOf, indiaStampOf, istDay } from '@saha-textile/core-domain/days';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { everyRow } from '@core/lists/every-row';
@@ -83,7 +84,16 @@ export function changeLine(e: AuditLogEntry, words: (code: string) => string | n
  */
 @Component({
 	selector: 'app-audit-trail-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		ExportMenu,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './audit-trail-page.html',
 })
 export class AuditTrailPage {

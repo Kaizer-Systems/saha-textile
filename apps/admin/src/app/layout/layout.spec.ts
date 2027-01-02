@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -125,6 +126,7 @@ const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 					},
 				},
 			},
+			bellReads().provider,
 			...(providers as never[]),
 		] as never[],
 	});

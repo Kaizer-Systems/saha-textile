@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
@@ -30,7 +30,7 @@ type Step = 'file' | 'bars' | 'columns' | 'ready' | 'refused' | 'stopped';
  */
 @Component({
 	selector: 'app-bill-parcels-upload',
-	imports: [ConfirmationModal, FormsModule, ImportProgress, ImportRows, TranslocoModule],
+	imports: [ConfirmationModal, ImportProgress, ImportRows, Select2, Select2OptionDirective, TranslocoModule],
 	templateUrl: './bill-parcels-upload.html',
 })
 export class BillParcelsUploadPopup {

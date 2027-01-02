@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { orderProblem } from '@core/orders/order-refusal';
@@ -66,17 +67,20 @@ export interface StockPlaceRow {
 		<div class="modal-body">
 			@if (stock(); as s) {
 				@if (s.variants.length > 1) {
-					<select
-						class="form-select mb-3 w-auto"
+					<select2
+						class="custom-select min-w-cls keep-case d-block mb-3"
 						id="order_stock_variant"
-						[attr.aria-label]="'ord_variant' | transloco"
-						[ngModel]="variantId()"
-						(ngModelChange)="pickVariant($event)"
+						[title]="'ord_variant' | transloco"
+						[value]="variantId()"
+						(update)="pickVariant($any($event.value))"
 					>
 						@for (v of s.variants; track v.variantId) {
-							<option [value]="v.variantId">{{ v.label || v.sku }} ({{ v.sku }})</option>
+							<ng-option
+								[value]="v.variantId"
+								[label]="(v.label || v.sku) + ' (' + v.sku + ')'"
+							/>
 						}
-					</select>
+					</select2>
 				}
 				<div class="table-responsive datatable-wrapper border-table">
 					<table class="all-package theme-table no-footer table">
@@ -221,7 +225,7 @@ export interface StockPlaceRow {
 			width: 110px;
 		}
 	`,
-	imports: [NumberDirective, TranslocoModule, FormsModule, RouterModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, RouterModule, Select2, Select2OptionDirective],
 })
 export class OrderStockPopup {
 	readonly modal = inject(NgbActiveModal);

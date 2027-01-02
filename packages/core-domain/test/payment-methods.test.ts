@@ -423,6 +423,19 @@ describe('the checks on Add and Save', () => {
 				used: true,
 			}),
 		).toBe('payment_method_kind_fixed');
+		// One the shop came with keeps its kind before its first payment too; a method somebody added may change it.
+		const method = row({ id: 'pm_cash', kind: 'cash', takenAt: TAKEN });
+		const asOther = write({
+			parentId: null,
+			kind: 'bankTransfer',
+			takenAt: TAKEN,
+			name: { en: 'Cash', bn: 'ক্যাশ' },
+		});
+		expect(methodWriteRefusal(rows, asOther, { ...method, systemKey: 'cash' })).toBe(
+			'payment_method_kind_built_in',
+		);
+		expect(methodWriteRefusal(rows, asOther, method)).toBeNull();
+		expect(methodWriteRefusal(rows, { ...asOther, kind: 'cash' }, { ...method, systemKey: 'cash' })).toBeNull();
 		expect(
 			methodWriteRefusal(
 				[...rows, row({ id: 'card2', kind: 'card', takenAt: TAKEN, paysInto: hdfc })],

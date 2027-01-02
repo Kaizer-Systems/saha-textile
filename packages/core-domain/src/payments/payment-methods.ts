@@ -420,7 +420,8 @@ export const PAYMENT_METHOD_MAX_DEPTH = 6;
 
 /**
  * F2's checks on Add and Save, in words: a row inside a method has its method's kind; a method's name is printed,
- * so it needs বাংলা too; the kind is fixed once a payment used the row; a row moves only under one of the same kind,
+ * so it needs বাংলা too; the kind is fixed once a payment used the row, and always on a method the shop came with; a row
+ * moves only under one of the same kind,
  * never under itself; only UPI, card machine and courier methods hold rows; switching on needs a bank (F6).
  */
 export function methodWriteRefusal(
@@ -446,7 +447,10 @@ export function methodWriteRefusal(
 		const place = placeRefusal(rows, write);
 		if (place) return place;
 	}
-	if (editing?.used && editing.kind !== write.kind) return 'payment_method_kind_fixed';
+	if (editing && editing.kind !== write.kind) {
+		if (editing.systemKey) return 'payment_method_kind_built_in';
+		if (editing.used) return 'payment_method_kind_fixed';
+	}
 	if (editing && !editing.parentId && write.parentId) return 'payment_method_stays_a_method';
 	if (write.on && kindNeedsBank(write.kind)) {
 		const own = editing?.paysInto.length || (!editing && write.firstBank) ? true : null;

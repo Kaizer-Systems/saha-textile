@@ -30,6 +30,8 @@ The kind is the only thing the code decides, because it decides how the money re
 | Courier cash on delivery | Waits with the courier until its remittance               | Couriers and aggregators                                        | Yes            |
 | Online payment gateway   | Its own clearing, cleared by its payouts                  | CCAvenue, PayPal, Razorpay (Settings › Online payment gateways) | Yes            |
 
+A row inside a method has the method's kind. A method's kind is fixed once a payment used it (`payment_method_kind_fixed`), and from the start on a method that arrives set up (`payment_method_kind_built_in`).
+
 The wallet, on account and set-off are made by the app and are not rows here.
 
 ## Rows that arrive set up

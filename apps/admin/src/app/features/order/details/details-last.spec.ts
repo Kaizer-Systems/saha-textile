@@ -29,8 +29,10 @@ const h = vi.hoisted(() => ({
 	day: '',
 	dayAsked: null as unknown,
 	/** The last reason window's words. */
-	asked: null as { body?: string; params?: Record<string, unknown>; least?: number } | null,
+	asked: null as AskedWords | null,
 }));
+/** What a reason window says, and the fewest letters it takes. */
+type AskedWords = { body?: string; params?: Record<string, unknown>; least?: number };
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
 	| {
@@ -59,7 +61,7 @@ vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (
 		_modals: unknown,
-		ask: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+		ask: AskedWords & { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
 	) => {
 		const { act, day } = ask;
 		h.asked = ask;

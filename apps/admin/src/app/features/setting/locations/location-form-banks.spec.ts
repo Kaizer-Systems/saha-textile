@@ -239,6 +239,24 @@ describe('the bank accounts used at a location (B7)', () => {
 		expect(navigate).toHaveBeenCalledOnce();
 	});
 
+	it('greys the ticks, with the reason, for somebody who does not work at the location', async () => {
+		const here = { id: 'loc_b', name: 'Barasat', shortCode: 'BRS' };
+		const pressed = async (id: string | null, chip: object) => {
+			const { fixture, page, tick } = await locationForm({ id, gateway: { chip: () => of(chip) } });
+			tick('b2')?.click();
+			await settle(fixture);
+			const box = tick('b2')?.closest('[aria-disabled]');
+			return [box?.getAttribute('title') ?? null, tick('b2')?.checked, page.bankTicks()];
+		};
+		const greyed = ['location_problem_location_out_of_scope', false, {}];
+		const turned = [null, true, { b2: true }];
+		expect(await pressed('loc_b', { choices: [here], maySeeAll: false })).toEqual(turned);
+		expect(await pressed('loc_b', { choices: [{ ...here, id: 'loc_g' }], maySeeAll: false })).toEqual(greyed);
+		// Nobody works at a new location yet but somebody who works at every one.
+		expect(await pressed(null, { choices: [here], maySeeAll: false })).toEqual(greyed);
+		expect(await pressed(null, { choices: [here], maySeeAll: true })).toEqual(turned);
+	});
+
 	it('sends no accounts when no tick changed, or for someone who may not change them', async () => {
 		const untouched = await locationForm();
 		await untouched.page.save();

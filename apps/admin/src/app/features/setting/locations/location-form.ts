@@ -18,6 +18,7 @@ import { DocumentFormatService } from '@data-access/services/document-format.ser
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
@@ -70,6 +71,7 @@ const blank = (): LocationWrite => ({
 @Component({
 	selector: 'app-location-form',
 	imports: [
+		ActsAtDirective,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,

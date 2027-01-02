@@ -190,7 +190,7 @@ The commercial credit or debit note (Sales group) is the paper of a credit note 
 
 The sales commission statement (Payroll group) is one person's commission for a payroll month. Its starter format holds the seller lines, the title with the payroll month and the day of print, the person (name, code, designation, location, the shop's commission rule set), a line per sale (Sale, Bill, Item, Taxable value, Rule, Amount, Pay date, Payroll, Status; Bill and Amount are locked), the figures closing with what is due in the month, and the computer-made line. It has no number of its own and is not kept as issued: each print shows what the books hold that day. See [Sales commission](../accounts/sales-commission.md#statements).
 
-The stock-out note (Orders and parcels group) prints a place's pieces one per row, with a Good box, a Can't go box and a line to write what is wrong; its header prints that place's name, address and GSTIN, and "Take from" names it. A note printed after pieces were marked on screen shows those marks.
+The stock-out note (Orders and parcels group) prints a place's pieces one per row, with a Good box, a Can't go box and a line to write what is wrong, in rows tall enough to write in by hand; its header prints that place's name, address and GSTIN, and "Take from" names it. A note printed after pieces were marked on screen shows those marks.
 
 The packing slip prints the Pack list flat: every piece with a tick box and where it came from ("Peacock Blue set, piece 1", "Free with piece 1 of …", "Line 2"), and no prices.
 

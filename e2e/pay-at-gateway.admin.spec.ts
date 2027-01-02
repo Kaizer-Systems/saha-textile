@@ -52,7 +52,7 @@ const PAID_LINK = { product: 'prd_1019', customer: 'cus_seed_049', address: 'add
 /** An order staff take for a shopper, paid in dollars through PayPal and then disputed. */
 const DISPUTED = { product: 'prd_1017', customer: 'cus_seed_053', address: 'addr_seed_053' };
 /** Another one, whose dispute PayPal reports and staff discard. */
-const REPORTED = { product: 'prd_1028', customer: 'cus_seed_061', address: 'addr_seed_061' };
+const REPORTED = { product: 'prd_1028', customer: 'cus_seed_037', address: 'addr_seed_037' };
 /** The second thing in a bag that has to go on without the first. */
 const ALSO = 'prd_1012';
 

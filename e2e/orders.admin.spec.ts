@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureSahaTextileShipping, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { formKey } from './form-key';
-import { takeByUpi } from './order-steps';
-import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
+import { buyerBox, pickBuyer, takeByUpi } from './order-steps';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -58,10 +58,8 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 async function checkoutFor(page: Page, buyer: { email: string; name: string }): Promise<void> {
 	await page.goto(`${ADMIN}/order/create`);
 	await page.waitForLoadState('networkidle');
-	await page.locator('app-order-buyer-card .select2-selection').click();
-	await typeInPicker(page, buyer.email);
-	await page.locator('.select2-results__option', { hasText: buyer.name }).click();
-	await expect(page.locator('app-order-buyer-card .select2-selection')).toContainText(buyer.name);
+	await pickBuyer(page, buyer.email, buyer.name);
+	await expect(buyerBox(page)).toContainText(buyer.name);
 	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
 	await expect(page.locator('.cart-listing li')).toHaveCount(1);
 	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();

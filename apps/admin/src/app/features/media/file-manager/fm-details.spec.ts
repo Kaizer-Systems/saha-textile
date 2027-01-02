@@ -252,7 +252,8 @@ describe('FmDetails', () => {
 	it('names no words for a photo that came without any, and keeps what was typed when somebody saved first', async () => {
 		const issues = [{ path: ['expectedUpdatedAt'], code: 'stale_revision' }];
 		const older = { error: { error: { message: 'Someone else saved this first', issues } } };
-		const { text: _text, ...wordless } = file();
+		const wordless: Partial<ReturnType<typeof file>> = file();
+		delete wordless.text;
 		const { popup, gateway, notifications } = setup(wordless, false, true, () => throwError(() => older));
 		await popup.start('med_1');
 		popup.setText('alt', 'Red saree');

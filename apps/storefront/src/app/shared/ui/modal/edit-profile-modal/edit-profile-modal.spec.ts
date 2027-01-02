@@ -241,6 +241,16 @@ describe('EditProfileModal contact change', () => {
 		modal.form.patchValue({ country_code: '65', phone: ' 81234567 ' });
 		await modal.startChange();
 		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+6581234567', { otpCode: '' });
+		// Typed or pasted as people write it, with its own code or the 0 of home; what is no number is the server's to refuse.
+		for (const [phone, sent] of [
+			['+91 91111-11111', '+919111111111'],
+			['98300', '+6598300'],
+		] as const) {
+			modal.form.patchValue({ country_code: '65', phone });
+			expect(modal.form.controls['phone'].errors).toBeNull();
+			await modal.startChange();
+			expect(contact.startPhoneChange).toHaveBeenLastCalledWith(sent, { otpCode: '' });
+		}
 		modal.form.patchValue({ country_code: null, phone: '9111111111' });
 		await modal.startChange();
 		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+919111111111', { otpCode: '' });

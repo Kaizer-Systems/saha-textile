@@ -20,7 +20,9 @@ import { SearchFromStartDirective } from '@shared/directives/search-from-start.d
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { refusedCountry } from '@shared/util/country-rows';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
 import { englishLetters } from '@shared/validators/english-letters';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import { Button } from '../../button/button';
 
@@ -110,7 +112,7 @@ export class EditProfileModal {
 			this.form = this.formBuilder.group({
 				name: new FormControl(user?.name, [Validators.required, englishLetters('name')]),
 				email: new FormControl(user?.email, [Validators.required, Validators.email]),
-				phone: new FormControl(user?.phone, [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl(user?.phone, [Validators.required, phoneDigits]),
 				country_code: new FormControl(user?.country_code),
 				profile_image_id: new FormControl(user?.profile_image_id),
 				/** Step-up: exactly one of these applies, chosen by `stepUpMethod`. */
@@ -226,9 +228,10 @@ export class EditProfileModal {
 
 		await this.guard(async () => {
 			const typed = String(this.form.value[field] ?? '').trim();
-			// The number goes with the code picked beside it: without it, one from abroad was read as Indian.
-			const value =
-				field === 'email' || !typed ? typed : `+${String(this.form.value.country_code ?? '91')}${typed}`;
+			// The number goes with the code picked beside it, unless it was typed with its own: without one, a number from
+			// abroad was read as Indian.
+			const code = String(this.form.value.country_code ?? '91');
+			const value = field === 'email' || !typed ? typed : (typedPhone(code, typed) ?? `+${code}${typed}`);
 			const pending = await firstValueFrom(
 				field === 'email'
 					? this.contactChange.startEmailChange(value, proof)

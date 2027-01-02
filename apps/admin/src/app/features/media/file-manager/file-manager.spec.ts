@@ -347,6 +347,18 @@ describe('Trash on the Media page (A18, A19)', () => {
 		});
 	});
 
+	it('restores a folder without a question: the API puts it back where it was', async () => {
+		const { page, gateway, modals } = setup();
+		await settled(page);
+		await page.restoreItem({ type: 'folder', id: 'fld_tant', name: 'Tant cotton', folderId: null });
+		expect(modals.open).not.toHaveBeenCalled();
+		expect(gateway.restore).toHaveBeenCalledWith({
+			fileIds: [],
+			folderIds: ['fld_tant'],
+			whenFolderGone: 'restore_folder',
+		});
+	});
+
 	it('deletes for good only after a yes, and empties Trash of what it shows', async () => {
 		const declined = setup('no');
 		await settled(declined.page);

@@ -1,4 +1,4 @@
-import type { RuleEntryRef } from '@saha-textile/contracts';
+import type { RuleEntryRef, TdsDeduction } from '@saha-textile/contracts';
 import {
 	entriesInForce,
 	kindEffects,
@@ -16,9 +16,21 @@ const TDS_SECTIONS_SET = 'RS-TDS';
 const LAST_DAY = '9999-12-31';
 
 /**
+ * What a deduction's paper is called on the screens that list it. A payment of an expense bill or a self-invoice is its
+ * payment voucher, whose id the deduction keeps; the other two are named as the books name them.
+ */
+const DOCUMENT_TYPES: Readonly<Record<TdsDeduction['source']['type'], string>> = {
+	expenseBillPayment: 'paymentVoucher',
+	selfInvoicePayment: 'paymentVoucher',
+	supplierPayment: 'supplierPayment',
+	businessSetOff: 'businessSetOff',
+};
+
+/**
  * Where a newer version of the TDS sections rule set (RS-TDS) finds the documents that read it: every deduction that
  * stands, with the entry it was deducted under (the reference it kept; for a deduction kept before references were,
- * the installed version's entry for its key, code and day). A deduction a challan has paid keeps its figures. The
+ * the installed version's entry for its key, code and day), under the paper it was made with, which is what a person
+ * opens. A deduction a challan has paid keeps its figures. The
  * API registers this with `RuleUseRegistry` and the release step reads the same documents through it.
  */
 export function tdsRuleUseSource(
@@ -52,8 +64,8 @@ export function tdsRuleUseSource(
 					from: deduction.date,
 				};
 				return {
-					documentType: 'tdsDeduction',
-					documentId: deduction.id,
+					documentType: DOCUMENT_TYPES[deduction.source.type],
+					documentId: deduction.source.id,
 					number: deduction.source.number,
 					date: deduction.date,
 					ref: deduction.rule ?? (set && entry ? ruleRef(setCode, set.version, set.entries, entry) : unnamed),

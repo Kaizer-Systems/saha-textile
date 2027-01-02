@@ -1,0 +1,207 @@
+@let t = terms();
+<div class="row g-2 border-top mt-3 pt-3">
+	<div class="col-md-6">
+		<span class="form-label-title d-block">{{ 'rs_who' | transloco }}</span>
+		@for (each of classes; track each) {
+		<label class="me-3">
+			<input
+				type="checkbox"
+				[id]="'rs_class_' + each"
+				[disabled]="disabled() || last(each)"
+				[checked]="deducts(each)"
+				(change)="toggleClass(each, $any($event.target).checked)"
+			/>
+			{{ 'rs_class_' + each | transloco }}
+		</label>
+		}
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_test"
+			id="rs_test_label"
+		>
+			{{ 'rs_when_deduct' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_test"
+			ariaLabelledby="rs_test_label"
+			[value]="t.test.test"
+			[disabled]="disabled()"
+			(update)="setTest($any($event.value))"
+		>
+			@for (test of tests; track test) { @if (offers(test)) {
+			<ng-option
+				[value]="test"
+				[label]="'rs_test_' + test | transloco"
+			/>
+			} }
+		</select2>
+	</div>
+	@if (t.test.test === 'prev_year_turnover_above') {
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_turnover_limits"
+			id="rs_turnover_limits_label"
+		>
+			{{ 'rs_turnover_limits' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_turnover_limits"
+			ariaLabelledby="rs_turnover_limits_label"
+			[value]="limitKeys()"
+			[disabled]="disabled()"
+			(update)="setLimits($any($event.value))"
+		>
+			@for (choice of limitChoices(); track choice.value) {
+			<ng-option
+				[value]="choice.value"
+				[label]="choice.words"
+			/>
+			}
+		</select2>
+	</div>
+	} @if (t.test.test === 'not_liable_under') {
+	<div
+		class="col-12"
+		id="rs_sections_named"
+	>
+		<span class="form-label-title d-block">{{ 'rs_sections_named' | transloco }}</span>
+		@for (row of sections(); track row.key) { @let on = named().includes(row.key);
+		<label class="me-3">
+			<input
+				type="checkbox"
+				[id]="'rs_section_' + row.key"
+				[disabled]="disabled() || (on && named().length === 1)"
+				[checked]="on"
+				(change)="toggleSection(row.key, $any($event.target).checked)"
+			/>
+			{{ row.name }} · {{ row.code }}
+		</label>
+		}
+	</div>
+	}
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_statement"
+			id="rs_statement_label"
+		>
+			{{ 'rs_statement' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_statement"
+			ariaLabelledby="rs_statement_label"
+			[value]="t.form"
+			[disabled]="disabled()"
+			(update)="set({ form: $any($event.value) })"
+		>
+			@for (form of forms; track form) {
+			<ng-option
+				[value]="form"
+				[label]="form"
+			/>
+			}
+		</select2>
+	</div>
+	<div class="col-md-3 align-self-end">
+		<label>
+			<input
+				type="checkbox"
+				id="rs_tan"
+				[disabled]="disabled()"
+				[checked]="t.tanNeeded"
+				(change)="set({ tanNeeded: $any($event.target).checked })"
+			/>
+			{{ 'rs_tan' | transloco }}
+		</label>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_deduct_at"
+			id="rs_deduct_at_label"
+		>
+			{{ 'rs_deducted' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_deduct_at"
+			ariaLabelledby="rs_deduct_at_label"
+			[value]="t.deductAt"
+			[disabled]="disabled()"
+			(update)="set({ deductAt: $any($event.value) })"
+		>
+			@for (time of times; track time) {
+			<ng-option
+				[value]="time"
+				[label]="'rs_deduct_' + time | transloco"
+			/>
+			}
+		</select2>
+	</div>
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_no_pan"
+		>
+			{{ 'rs_no_pan' | transloco }}
+		</label>
+		<input
+			type="number"
+			class="form-control"
+			id="rs_no_pan"
+			min="0"
+			max="100"
+			step="0.01"
+			[placeholder]="'rs_no_pan_general' | transloco"
+			[disabled]="disabled()"
+			[ngModel]="t.noPanRatePercent"
+			(ngModelChange)="setNoPan($event)"
+		/>
+	</div>
+	<div class="col-md-3 align-self-end">
+		<label>
+			<input
+				type="checkbox"
+				id="rs_on_excess"
+				[disabled]="disabled()"
+				[checked]="t.onExcess"
+				(change)="set({ onExcess: $any($event.target).checked })"
+			/>
+			{{ 'rs_on_excess' | transloco }}
+		</label>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_tested_on"
+			id="rs_tested_on_label"
+		>
+			{{ 'rs_tested_on' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_tested_on"
+			ariaLabelledby="rs_tested_on_label"
+			[value]="entry().testedOn ?? ''"
+			[disabled]="disabled()"
+			(update)="changed.emit({ testedOn: $any($event.value) || undefined })"
+		>
+			<ng-option
+				value=""
+				label="—"
+			/>
+			@for (day of days; track day) {
+			<ng-option
+				[value]="day"
+				[label]="'rs_tested_' + day | transloco"
+			/>
+			}
+		</select2>
+	</div>
+</div>

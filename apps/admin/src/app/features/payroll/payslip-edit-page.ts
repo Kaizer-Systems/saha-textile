@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -29,6 +29,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel, payrollRefusal } from './payroll-format';
@@ -229,16 +230,16 @@ export class PayslipEditPage {
 
 	/** What is typed: the row's saved edits until changed here. */
 	readonly edits = signal<PayslipEditsInput>(EMPTY);
-	private loaded = '';
+	/** The run they were filled from, by its version: the save names it, and keeps what is typed when it is refused. */
+	private readonly made = new MadeFrom<PayslipEditsInput, number>();
 
 	constructor() {
 		effect(() => {
-			const row = this.row();
-			const key = `${this.month()}/${row?.employeeId ?? ''}`;
-			if (row && this.loaded !== key) {
-				this.loaded = key;
-				this.edits.set(structuredClone(row.edits ?? EMPTY));
-			}
+			const [run, row] = [this.run.data(), this.row()];
+			if (!run || !row) return;
+			const saved = row.edits ?? EMPTY;
+			const copy = { id: `${run.month}/${row.employeeId}`, updatedAt: run.version };
+			if (this.made.fillsWith(copy, saved, untracked(this.edits))) this.edits.set(structuredClone(saved));
 		});
 	}
 
@@ -450,9 +451,13 @@ export class PayslipEditPage {
 	readonly unnamed = computed(() => this.edits().added.some((l) => !l.name.trim()));
 
 	async save(): Promise<void> {
+		const version = this.made.expectedUpdatedAt;
+		if (version === null) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.editPayslip(this.month(), this.employeeId(), this.edits()));
+			await firstValueFrom(
+				this.gateway.editPayslip(this.month(), this.employeeId(), { ...this.edits(), version }),
+			);
 			this.notifier.showSuccess(this.transloco.translate('pe_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			await this.router.navigate(['/payroll/runs'], { queryParams: { month: this.month() } });

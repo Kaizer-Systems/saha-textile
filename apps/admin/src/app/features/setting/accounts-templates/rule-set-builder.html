@@ -7,7 +7,7 @@
 		<div class="card-body theme-form theme-form-2">
 			<div class="title-header d-flex justify-content-between align-items-center flex-wrap gap-2">
 				<h5>{{ t.name }} · {{ t.code }}</h5>
-				<span class="d-flex gap-2">
+				<span class="d-flex flex-wrap gap-2">
 					@if (latest()) {
 					<button
 						type="button"
@@ -41,6 +41,13 @@
 			</div>
 			@for (p of problems(); track $index) {
 			<div class="alert alert-danger py-2">{{ p }}</div>
+			} @if (impactShown(); as impact) {
+			<div
+				class="box mb-3 rounded border p-3"
+				id="rs_impact"
+			>
+				<app-rule-impact [impact]="impact" />
+			</div>
 			} @if (comparing() && changes.data(); as ch) {
 			<div class="box small mb-3 rounded border p-3">
 				<b class="d-block">{{ 'tb_changes' | transloco: { version: latest() } }}</b>
@@ -61,21 +68,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="holds-text">{{ nameKey() | transloco }}</th>
-							@if (list() === 'dueDates') {
-							<th class="holds-text">{{ 'rs_due_return' | transloco }}</th>
-							<th class="holds-text">{{ 'rs_due_when' | transloco }}</th>
-							} @else { @if (list() !== 'limits') {
-							<th class="holds-text">{{ codeKey() | transloco }}</th>
-							<th class="holds-count">{{ 'rs_rate' | transloco }}</th>
-							} @if (list() === 'reverseCharge') {
-							<th class="holds-text">{{ 'rs_expense_role' | transloco }}</th>
-							} @else {
-							<th class="holds-money">{{ 'rs_limit' | transloco }}</th>
-							} }
-							<th class="holds-text">{{ 'at_applies_to' | transloco }}</th>
-							<th class="holds-label">{{ 'rs_from' | transloco }}</th>
-							<th class="holds-text">{{ 'rs_source' | transloco }}</th>
+							@for (column of columns(); track column) {
+							<th [class]="'holds-' + columnHolds[column]">{{ headOf(column) | transloco }}</th>
+							}
 						</tr>
 					</thead>
 					<tbody>
@@ -92,36 +87,24 @@
 									{{ e.name }}
 								</a>
 							</td>
-							@if (e.due; as d) {
-							<td class="text-nowrap">
-								{{ d.returnType }}@if (d.scheme) { · {{ 'rs_due_scheme_' + d.scheme | transloco }} }
-							</td>
-							<td>{{ dueText(e) }}</td>
-							} @else { @if (list() !== 'limits') {
-							<td>{{ e.code }}</td>
-							<td>{{ e.ratePercent }}%</td>
-							} @if (list() === 'reverseCharge') {
-							<td>{{ rolesText(e) || '—' }}</td>
-							} @else {
-							<td class="text-nowrap">{{ limitText(e) }}</td>
-							} }
-							<td>{{ appliesTo(e) }}</td>
-							<td>
+							@for (column of afterName(); track column) {
+							<td [class.text-nowrap]="column === 'return' || column === 'limit'">
+								@switch (column) { @case ('force') {
 								<span class="d-inline text-nowrap">{{ day(e.from) }}</span>
 								@if (e.to) { –
 								<span class="d-inline text-nowrap">{{ day(e.to) }}</span>
-								}
-							</td>
-							<td>
-								{{ e.source }} @if (e.caReview === 'pending') {
+								} } @case ('source') { {{ e.source }} @if (e.caReview === 'pending') {
 								<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>
-								}
+								} } @case ('who') { {{ cell(e, column) }} @for (note of whoNotes(e); track note) {
+								<small class="d-block text-muted">{{ note }}</small>
+								} } @default { {{ cell(e, column) }} } }
 							</td>
+							}
 						</tr>
 						} @empty {
 						<tr>
 							<td
-								[attr.colspan]="list() === 'limits' ? 5 : list() === 'dueDates' ? 6 : 7"
+								[attr.colspan]="columns().length"
 								class="text-muted py-4 text-center"
 							>
 								{{ 'rs_empty' | transloco }}
@@ -480,7 +463,14 @@
 						</label>
 					</div>
 				</div>
-				} @else {
+				@if (list() === 'tds') {
+				<app-rule-tds-terms
+					[entry]="e"
+					[entries]="c.entries"
+					[disabled]="!canEdit()"
+					(changed)="patch($event)"
+				/>
+				} } @else {
 				<p class="text-muted mb-0">{{ 'rs_pick' | transloco }}</p>
 				}
 			</div>
@@ -488,18 +478,17 @@
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
-						for="rs_valid_from"
+						for="rs_published_on"
 					>
-						{{ 'tb_valid_from' | transloco }}
+						{{ 'rs_published_on' | transloco }}
 					</label>
-					<app-date-box
-						boxId="rs_valid_from"
-						field="ruleData.validFrom"
-						[required]="true"
-						[disabled]="!canEdit()"
-						[value]="validFrom()"
-						(valueChange)="validFrom.set($event); dirty.set(true)"
+					<input
+						class="form-control"
+						id="rs_published_on"
+						readonly
+						[value]="publishedOn() ?? ('rs_published_on_waits' | transloco)"
 					/>
+					<small class="help-text d-block">{{ 'rs_published_on_note' | transloco }}</small>
 				</div>
 				<div class="col-md-8">
 					<label

@@ -16,14 +16,16 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { gstProblemWords } from './gst-returns-page';
 
-import type { GstDraftType, GstReturnType, VoucherAttachment } from '@saha-textile/contracts';
+import type { GstReturnType, VoucherAttachment } from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 export interface MarkFiledStart {
 	gstRegistrationId: string;
 	gstin: string;
-	returnType: GstDraftType;
+	returnType: GstReturnType;
+	/** The month it is filed under; the annual return's is its year's last. */
 	month: string;
+	/** The period in words: a month, or the annual return's year. */
 	monthName: string;
 }
 
@@ -51,8 +53,8 @@ export async function askTakeBackFiling(
 
 /**
  * G8 Mark filed and lock, as a pop-up any return page opens: the ARN and day from the portal and its acknowledgement;
- * what it changes is listed (the month's books lock for the GSTIN, the filed figures are kept, the edit log). Closes
- * with true once saved.
+ * what it changes is listed (the month's books lock for the GSTIN, the filed figures are kept, the edit log). The annual
+ * GSTR-9 locks nothing; its filing day can end the year's credit (SB-16). Closes with true once saved.
  */
 @Component({
 	selector: 'app-mark-filed-popup',

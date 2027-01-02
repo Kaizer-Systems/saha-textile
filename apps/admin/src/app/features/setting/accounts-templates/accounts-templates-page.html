@@ -129,7 +129,8 @@
 					[disabled]="installing()"
 					(click)="install(u)"
 				>
-					{{ 'au_install' | transloco: { date: day(u.validFrom) } }}
+					{{ (u.kind === 'taxRules' ? 'au_install_version' : 'au_install') | transloco: { version: u.version,
+					date: day(u.validFrom) } }}
 				</button>
 				}
 			</span>
@@ -144,6 +145,8 @@
 		<span class="d-block">~ {{ c }}</span>
 		} @for (k of u.kept; track $index) {
 		<span class="d-block">{{ keptWords(k) }}</span>
+		} @if (u.impact; as impact) {
+		<app-rule-impact [impact]="impact" />
 		}
 		<span class="d-block text-muted">{{ 'au_documents_keep' | transloco }}</span>
 	</div>
@@ -187,8 +190,9 @@
 					<td>{{ 'at_type_' + row.kind | transloco }}</td>
 					<td>{{ appliesTo(row) }}</td>
 					<td class="text-nowrap">
-						@if (row.latestVersion !== null && row.validFrom) { {{ 'at_version_from' | transloco: { version:
-						row.latestVersion, date: day(row.validFrom) } }} } @if (row.caReview === 'pending') {
+						@if (row.latestVersion !== null && row.validFrom) { {{ (row.kind === 'taxRules' ?
+						'at_version_published' : 'at_version_from') | transloco: { version: row.latestVersion, date:
+						day(row.validFrom) } }} } @if (row.caReview === 'pending') {
 						<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>
 						} @if (row.hasDraft) {
 						<span class="badge bg-light text-dark ms-1">{{ 'at_has_draft' | transloco }}</span>

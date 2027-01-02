@@ -49,10 +49,21 @@ marked filed for a time before the GSTIN was registered (`gst_period_before_regi
 | Composition               | —                                                           | CMP-08          | GSTR-4               |
 | Input service distributor | GSTR-6                                                      | —               | —                    |
 
+The registration's form shows what last year's turnover sets: e-invoices, GSTR-9 and GSTR-9C, whether quarterly returns
+and composition are allowed, and the HSN digits. `GET /admin/company/registration-checks?turnover=&state=&day=` works each
+out with the limits set (`RS-LIMITS`) the company has installed, as in force on the terms' first day, and answers the
+limit it used; a State with a lower composition limit has that one. The form names the set's version and the day, and
+says when that version lacks some of the limits: those are read from the newest version the app came with. Save asks
+again for the figures as they stand, so the terms keep what the installed limits give, and the API refuses quarterly
+returns or composition above their limits.
+
 Due dates come from the installed due-date rule set `RS-DUE` (version 2 adds IFF on the 13th, PMT-06 on the 25th,
 CMP-08 on the 18th, GSTR-6 on the 13th and GSTR-4 on 30 April; in version 3 GSTR-4 is due on 30 June from the year
 2024-25). A State-specific rule beats the general one, and a one-off extension for a period beats both. The calendar
-(Accounts › GST › Returns) lists each period's returns, their due dates and where each stands.
+(Accounts › GST › Returns) lists each period's returns, their due dates and where each stands. An ARN's shape is checked
+where it is typed. A filed return kept with one the portal never gives (an import, a change by hand) is read like the
+others and still shuts its months; the page names it above the list (`wrongArns`), to be taken back on Accounts ›
+Periods and locks and marked filed again with the right ARN.
 
 A quarterly return is keyed by the quarter's last month (`2026-09` is July–September); GSTR-4 by March.
 
@@ -374,6 +385,22 @@ beside the books of its three months.
 A note on a table (`POST /admin/accounts/gst/annual/notes`) is saved for a year that has begun and that the GSTIN and the
 books both know: `gst_period_not_begun`, `gst_period_before_registration` and `gst_period_before_books` refuse the rest.
 
+### GSTR-9 marked filed
+
+**Mark filed** on the GSTR-9 page (`accounts.lock`) records the return once it is filed on the portal. It opens the pop-up
+the monthly returns use, for the ARN, the day and the acknowledgement, and says what filing this return changes:
+
+- Its day ends the claim of the year's purchase credit, when it comes before the day section 16(4) gives.
+- No month locks. The year's sales and purchases are locked by its monthly returns.
+
+The filing is kept under the year's last month for the GSTIN, once. The page offers the button from the day after the
+year ends, for a GSTIN that was a regular one in some month of it: one that was composition all year files GSTR-4. Once
+marked, the page shows the ARN and the day, and the list of returns shows the row as **Filed**.
+
+An Administrator takes back a filing marked by mistake with **Take back the filing** on the same page. It comes before
+the year's GSTR-1s and GSTR-3Bs: they can't be taken back while the GSTR-9 worked out from them is marked filed.
+`GET /admin/accounts/gst/annual` answers all of it in `filing` (`month`, `arn`, `filedOn`, `canMark`, `canTakeBack`).
+
 ## The first GSTR-3B
 
 A GSTIN whose GSTR-3Bs were filed outside the app until some month has a balance in its electronic credit ledger that only
@@ -386,7 +413,8 @@ the portal knows. The first GSTR-3B worked out here starts from it, so a person 
 - the credit taken back in 4(B)(2) of earlier returns and still to be claimed again, by head.
 
 It is kept with the GST registration (`openingCredit`) as typed, with who recorded it and when, and does not follow the
-portal afterwards. Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
+portal afterwards. A change to it names the record it was made from (`expectedUpdatedAt`, null while there is none) and is
+refused when somebody else has recorded it since (`gst_opening_changed`). Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
 books and can't be approved (`opening_credit_unanswered`): those balances still hold the last outside month's credit when
 the opening trial balance was taken before that month's set-off, and the page shows them beside the figure to record. A
 return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`): the last month filed
@@ -421,8 +449,8 @@ saved line already holds; saving a purchase line with a rate not in force that d
 (`gst_rate_not_in_force`, naming the rates that would work; core `rateNotInForce`).
 
 With no entry in force the return says so instead of guessing (`b2cl_limit_missing`, `iff_limit_missing`,
-`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
-year's last month); its filing day ends the year's credit when it comes before 30 November.
+`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed ([on its
+page](#gstr-9-marked-filed)); its filing day ends the year's credit when it comes before the time limit's day.
 
 The GST financial year (April to March under the entry in force) is the RS-YEARS rule set's
 `gst_financial_year_start`: s.16(4) and s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month,

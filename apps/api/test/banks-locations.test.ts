@@ -107,6 +107,7 @@ function setup(options: Options = {}) {
 		})),
 	};
 	const listClaims = vi.fn(async () => ({ items: options.claims ?? [] }));
+	const append = vi.fn(async (..._line: unknown[]) => undefined);
 	const service = new BanksService(
 		{
 			list: async () => [...store.values()],
@@ -125,9 +126,10 @@ function setup(options: Options = {}) {
 		{ list: async () => options.locations ?? LOCATIONS } as never,
 		ledger as never,
 		{ summary: async () => ({}) } as never,
+		{ append },
 		...(options.claims === null ? [] : [{ listClaims } as never]),
 	);
-	return { service, store, saved, ledger, listClaims };
+	return { service, store, saved, ledger, listClaims, append };
 }
 
 describe('the accounts a person sees', () => {
@@ -258,9 +260,31 @@ describe('the accounts a location uses, from its form (B7)', () => {
 			['bank_sbi', ['loc_shop'], 'loc_shop', 'adm_owner'],
 		]);
 		expect(s.saved.map((x) => x.version)).toEqual([2, 2]);
+		// A line in the edit log for each account turned, in the step that turned it.
+		const line = (id: string, diffs: unknown[]) => [
+			'adm_owner',
+			'bank.account.locations',
+			'bankAccount',
+			id,
+			diffs,
+			{ name: account(id).shortName, locationId: 'loc_shop' },
+			{ session: 'tx' },
+		];
+		const lines = [
+			line('bank_hdfc', [
+				{ field: 'locationId', before: 'loc_shop', after: 'loc_bar' },
+				{ field: 'locationIds', before: ['loc_bar', 'loc_shop'], after: ['loc_bar'] },
+			]),
+			line('bank_sbi', [
+				{ field: 'locationId', before: null, after: 'loc_shop' },
+				{ field: 'locationIds', before: [], after: ['loc_shop'] },
+			]),
+		];
+		expect(s.append.mock.calls).toEqual(lines);
 		// The same ticks sent again find the accounts so, and one that is named in neither list stays as it is.
 		expect(await s.service.linkLocation('loc_shop', turned, manager, NOW)).toEqual([]);
 		expect(await s.service.linkLocation('loc_salt', { ticked: [], unticked: [] }, manager, NOW)).toEqual([]);
+		expect(s.append.mock.calls).toEqual(lines);
 	});
 
 	it('refuses an unknown location or account, and saves as no one when no one is signed in', async () => {
@@ -274,7 +298,7 @@ describe('the accounts a location uses, from its form (B7)', () => {
 		const gone = s.service.linkLocation('loc_bar', { ticked: [], unticked: ['bank_gone'] }, manager, NOW);
 		expect(await gone.catch((e: unknown) => code(e))).toBe('bank_account_not_found');
 		const [saved] = await s.service.linkLocation('loc_bar', { ticked: ['bank_hdfc'], unticked: [] }, undefined);
-		expect(saved?.updatedBy).toBeNull();
+		expect([saved?.updatedBy, s.append.mock.calls.at(-1)?.[0]]).toEqual([null, null]);
 	});
 });
 

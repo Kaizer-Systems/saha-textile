@@ -17,6 +17,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { RuleImpactList } from './rule-impact';
+
 import type {
 	BusinessKind,
 	KeptChange,
@@ -65,7 +67,7 @@ const blank = (): TemplateNew => ({
  */
 @Component({
 	selector: 'app-accounts-templates-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, RuleImpactList, Select2, Select2OptionDirective],
 	templateUrl: './accounts-templates-page.html',
 })
 export class AccountsTemplatesPage {

@@ -94,6 +94,8 @@ export class IncrementsPage {
 	readonly typedPct = signal<Record<string, number>>({});
 	readonly unselected = signal<Record<string, boolean>>({});
 	readonly busy = signal(false);
+	/** The plan as it was picked or saved here: its save names that copy, so a newer one is never written over. */
+	private plan: IncrementPlan | null = null;
 
 	private readonly noticeId = inject(ActivatedRoute).snapshot.queryParamMap.get('notice');
 	/** The minimum-wage notice the page was opened from, with who is still below it. */
@@ -308,6 +310,7 @@ export class IncrementsPage {
 	usePlan(id: string): void {
 		const plan = this.plans.data()?.find((p) => p.id === id);
 		if (!plan) return;
+		this.plan = plan;
 		this.planName.set(plan.name);
 		this.setKind(plan.kind);
 		this.bands.set(plan.bands.map((b) => ({ ...b })));
@@ -315,15 +318,24 @@ export class IncrementsPage {
 		this.amountMonth.set(plan.amountMonthINR);
 	}
 
+	/** The copy a save under this name replaces: the plan on screen, else the one the page lists; null for a new name. */
+	private copyOf(name: string): string | null {
+		const named = (plan: IncrementPlan | null) => plan?.name.toLowerCase() === name.toLowerCase();
+		const plan = named(this.plan) ? this.plan : this.plans.data()?.find(named);
+		return plan?.updatedAt ?? null;
+	}
+
 	async savePlan(): Promise<void> {
+		const name = this.planName().trim();
 		try {
-			await firstValueFrom(
+			this.plan = await firstValueFrom(
 				this.gateway.saveIncrementPlan({
-					name: this.planName().trim(),
+					name,
 					kind: this.kind(),
 					bands: this.bands(),
 					pct: this.pct(),
 					amountMonthINR: this.amountMonth(),
+					expectedUpdatedAt: this.copyOf(name),
 				}),
 			);
 			this.notifier.showSuccess(this.transloco.translate('inc_plan_saved'));

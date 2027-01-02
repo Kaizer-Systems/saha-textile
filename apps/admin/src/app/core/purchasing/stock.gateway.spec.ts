@@ -106,6 +106,7 @@ describe('StockGateway', () => {
 		await firstValueFrom(gateway.reject('r1', 'Wrong count'));
 		await firstValueFrom(gateway.startCount({ name: 'Shelf A' } as never));
 		await firstValueFrom(gateway.enterCounts('c1', { entries: [] } as never));
+		await firstValueFrom(gateway.noneFoundForRest('c1'));
 		await firstValueFrom(gateway.finishCount('c1'));
 		await firstValueFrom(gateway.recount('c1', ['v1']));
 		await firstValueFrom(gateway.postCount('c1'));
@@ -123,6 +124,7 @@ describe('StockGateway', () => {
 			'https://api.test/admin/stock/approvals/r1/reject',
 			'https://api.test/admin/stock-counts',
 			'https://api.test/admin/stock-counts/c1/entries',
+			'https://api.test/admin/stock-counts/c1/zero-lines',
 			'https://api.test/admin/stock-counts/c1/finish',
 			'https://api.test/admin/stock-counts/c1/recount',
 			'https://api.test/admin/stock-counts/c1/post',
@@ -133,8 +135,8 @@ describe('StockGateway', () => {
 		]);
 		for (const call of calls) expect(call[2]?.context?.get(QUIET_ERRORS)).toBe(true);
 		expect(calls[5][1]).toEqual({ reason: 'Wrong count' });
-		expect(calls[9][1]).toEqual({ variantIds: ['v1'] });
-		expect(calls[12][1]).toEqual({ rows: [], requestKey: 'k1' });
+		expect(calls[10][1]).toEqual({ variantIds: ['v1'] });
+		expect(calls[13][1]).toEqual({ rows: [], requestKey: 'k1' });
 	});
 
 	it('reads the prints, reports and settings', async () => {

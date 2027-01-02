@@ -408,6 +408,10 @@ export const GstCalendar = z.object({
 	gstin: z.string(),
 	rows: z.array(GstCalendarRow),
 	counts: z.record(GstCalendarChip, z.number().int().nonnegative()),
+	/** This GSTIN's filed returns whose kept ARN isn't in the portal's shape (an import, a change by hand), to correct. */
+	wrongArns: z
+		.array(z.object({ returnType: GstCalendarRow.shape.returnType, month: YearMonth, arn: z.string() }))
+		.default([]),
 });
 export type GstCalendar = z.infer<typeof GstCalendar>;
 
@@ -517,7 +521,12 @@ export const GstOpeningWrite = GstOpeningCredit.pick({
 	credit: true,
 	toReclaim: true,
 })
-	.extend({ gstRegistrationId: Id, month: YearMonth })
+	.extend({
+		gstRegistrationId: Id,
+		month: YearMonth,
+		/** The `at` of the record the pop-up was filled from, null while there is none; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
+	})
 	.refine((write) => write.basis === 'none' || (!!write.lastPeriod && write.lastPeriod < write.month), {
 		message: 'opening_last_period',
 		path: ['lastPeriod'],
@@ -761,6 +770,17 @@ export const GstAnnual = z.object({
 	year: FinancialYear,
 	rows: z.array(GstAnnualRow),
 	months: z.array(GstMonthCheck),
+	/**
+	 * SB-16, read each time: whether the return itself is marked filed for the GSTIN, under the year's last month. `null`
+	 * ARN and day while it isn't; `canMark` once the year is over, for a GSTIN that was a regular one in it.
+	 */
+	filing: z.object({
+		month: YearMonth,
+		arn: z.string().nullable(),
+		filedOn: IsoDate.nullable(),
+		canMark: z.boolean(),
+		canTakeBack: z.boolean(),
+	}),
 	version: z.number().int().nonnegative(),
 });
 export type GstAnnual = z.infer<typeof GstAnnual>;

@@ -401,6 +401,7 @@ test.describe('Money screens', () => {
 			await api.ok('PUT', `/admin/attendance/days/${person}/${day}`, {
 				status: 'present',
 				reason: 'From the attendance register',
+				version: null,
 			});
 		await api.ok('POST', `/admin/attendance/lock/${lastMonth}`, {});
 		// ₹18,000 when she joined, ₹19,500 from the next day: the month is paid on the rise.

@@ -145,6 +145,8 @@ export interface DayForm {
 	outTime: string;
 	reason: string;
 	was: string;
+	/** The day as it was opened, by its version (null: not kept yet); its save goes over that one only. */
+	version: number | null;
 }
 
 /** "10:05" on a day in India, as the instant the API keeps. */
@@ -903,6 +905,7 @@ export class AttendancePage {
 								? 'att_cal_kind_upcoming'
 								: 'att_not_marked',
 			),
+			version: person.days.find((kept) => kept.day === day)?.version ?? null,
 		});
 		this.modal = this.modals.open(template, { centered: true });
 	}
@@ -928,6 +931,7 @@ export class AttendancePage {
 					inAt: this.worked(f) ? instantOf(f.day, f.inTime) : null,
 					outAt: this.worked(f) ? instantOf(f.day, f.outTime) : null,
 					reason: f.reason.trim(),
+					version: f.version,
 				}),
 			);
 			this.notifier.showSuccess(

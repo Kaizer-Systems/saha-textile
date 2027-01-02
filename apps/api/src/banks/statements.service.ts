@@ -26,8 +26,10 @@ import { refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { changedFields } from '../infra/settings-log';
 import { BANK_REPOSITORY, BANK_STATEMENT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { EditLogService } from '../ledger/edit-log';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -42,6 +44,7 @@ export class StatementsService {
 		@Inject(BANK_STATEMENT_REPOSITORY) private readonly repo: BankStatementRepository,
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** The date rules: a bank lists nothing dated after today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
@@ -59,9 +62,14 @@ export class StatementsService {
 
 	/**
 	 * BA5: a layout saved for the next file, over the one it was filled from. Next on the page saves it every time, so a
-	 * layout sent as it stands is answered as it is, and nobody else's page is out of date for it.
+	 * layout sent as it stands is answered as it is, and nobody else's page is out of date for it. A change is saved with
+	 * its line in the edit log.
 	 */
-	async saveLayout({ expectedUpdatedAt, ...write }: BankLayoutWrite, now = new Date()): Promise<BankLayout> {
+	async saveLayout(
+		{ expectedUpdatedAt, ...write }: BankLayoutWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<BankLayout> {
 		const columns = write.columns;
 		const money =
 			write.money === 'split'
@@ -78,6 +86,15 @@ export class StatementsService {
 				if (stored && isDeepStrictEqual({ ...stored, updatedAt: layout.updatedAt }, layout)) return stored;
 				refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
 				await this.repo.saveLayout(layout, context);
+				await this.log.append(
+					principal?.userId ?? null,
+					'bank.layout.save',
+					'bankLayout',
+					layout.id,
+					changedFields(stored ?? null, layout),
+					{ name: layout.name },
+					context,
+				);
 				return layout;
 			},
 			({ id }) => ({ id }),

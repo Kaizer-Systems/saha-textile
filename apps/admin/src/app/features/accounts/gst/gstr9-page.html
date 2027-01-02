@@ -6,6 +6,14 @@
 		<div>
 			<h5 class="mb-1">GSTR-9 · {{ year() }}</h5>
 			<small class="text-muted">{{ 'gstr9_sub' | transloco }} · {{ view.data()?.gstin ?? '—' }}</small>
+			@if (view.data()?.filing; as filing) { @if (filing.arn) {
+			<small
+				class="d-block text-success"
+				id="gstr9_filed"
+			>
+				{{ 'gstr9_filed_with' | transloco: { arn: filing.arn, date: day(filing.filedOn) } }}
+			</small>
+			} }
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			<select2
@@ -41,7 +49,26 @@
 				id="gstr9_export"
 				[source]="exportSource(v)"
 			/>
-			}
+			@if (v.filing.canMark) {
+			<button
+				*hasPermission="'accounts.lock'"
+				type="button"
+				class="btn btn-theme"
+				id="gstr9_mark_filed"
+				(click)="openFile(v)"
+			>
+				{{ 'gst_mark_filed' | transloco }}
+			</button>
+			} @if (v.filing.canTakeBack && administrator()) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="gst_filing_take_back"
+				(click)="takeBackFiling(v)"
+			>
+				{{ 'gst_filing_take_back' | transloco }}
+			</button>
+			} }
 		</div>
 	</div>
 	@if (view.error()) {

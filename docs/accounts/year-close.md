@@ -85,6 +85,10 @@ waits for the year before it when that year lies inside the books (it ends on or
 closed: `year_before_not_closed`, with the year to close first. The first year in the books waits for none. The
 preparing steps (confirming, the marks, the closing entries) never wait; the page says which year is waited for.
 
+**A confirmation goes over the year as it was read.** The year carries its `revision`, and confirming the accruals,
+carrying the suspense or saving the profit choice names the one it was made on. When somebody else has saved the year
+since, it is refused (`year_close_changed`) and the page reads the year again; what was picked and typed stays.
+
 **The close saves what was checked.** The twelve months' locks, the closed record and its line in the edit log are saved
 in one transaction, and only while no entry came into the year since the ten checks were read. When one did, the checks
 are read again; an entry the closing entries leave out holds the close back (`year_close_checks_open`) until they are
@@ -217,7 +221,7 @@ Two reports follow the kind of business and its situation, from dated rule data:
   stock brought in during the year, purchases, purchase returns, sales, sales returns, shortages, excesses and closing
   stock for the year (pieces, or tenths of a metre), by the day each movement happened; holds, reservations and moves
   between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the one
-  confirmed for the whole PAN in Settings › Company › Turnover, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
+  confirmed for the whole PAN in Settings › Company › Turnover by year, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
   `tax_audit_turnover_low_cash` read on the year's last day: `yes`, `no`, `depends_on_cash_share` between the two, or
   `no_rule_data`.
 

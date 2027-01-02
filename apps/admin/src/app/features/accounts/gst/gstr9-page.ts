@@ -10,8 +10,10 @@ import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -19,6 +21,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { gstProblemWords } from './gst-returns-page';
+import { MarkFiledPopup, askTakeBackFiling, type MarkFiledStart } from './mark-filed-popup';
 
 import type { GstAnnual, GstAnnualRow, GstMonthCheck, GstYears } from '@saha-textile/contracts';
 
@@ -71,6 +74,8 @@ export class Gstr9Page {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
+	private readonly ledger = inject(LedgerGateway);
+	readonly administrator = inject(AuthStore).administrator;
 
 	/** GST's financial years, read from rule data by the API. */
 	readonly gstYears = injectQuery(() => ({
@@ -80,6 +85,7 @@ export class Gstr9Page {
 	readonly years = computed(() => pastYears(this.gstYears.data()));
 	readonly figure = figure;
 	readonly agrees = monthAgrees;
+	readonly day = shortDate;
 	readonly money = (value: number | null) => (value === null ? '—' : rupees(value));
 	private readonly asked = toSignal(this.route.queryParamMap.pipe(map((p) => p.get('year'))), { initialValue: null });
 	readonly year = signal('');
@@ -113,6 +119,26 @@ export class Gstr9Page {
 			const first = this.active()[0];
 			if (first && !this.registrationId()) this.registrationId.set(first.id);
 		});
+	}
+
+	/** SB-16: the annual return is marked filed for its GSTIN, under the year's last month, in the shared pop-up. */
+	openFile(view: GstAnnual): void {
+		const popup = this.modals.open(MarkFiledPopup, { centered: true });
+		(popup.componentInstance as MarkFiledPopup).start(this.filingOf(view));
+	}
+
+	/** One marked filed by mistake, taken back by an Administrator as on the monthly returns. */
+	async takeBackFiling(view: GstAnnual): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.ledger, queries: this.queries },
+			this.filingOf(view),
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
+	}
+
+	private filingOf({ gstin, year, filing }: GstAnnual): MarkFiledStart {
+		const gstRegistrationId = this.registrationId();
+		return { gstRegistrationId, gstin, returnType: 'GSTR-9', month: filing.month, monthName: year };
 	}
 
 	openNote(template: TemplateRef<unknown>, row: GstAnnualRow): void {

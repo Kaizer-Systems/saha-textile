@@ -432,10 +432,18 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		// Above it, the law alone decides while no portal date is recorded.
 		const { service } = setup();
 		expect(await service.eInvoiceEnabled('2026-11-23')).toBe(true);
-		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({ applies: true, reportWithinDays: null });
+		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: true,
+			reportWithinDays: null,
+			turnoverConfirmed: true,
+		});
 		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
 		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
-		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({ applies: false, reportWithinDays: null });
+		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: false,
+			reportWithinDays: null,
+			turnoverConfirmed: false,
+		});
 		const noProfile = new EDocsService(
 			{} as never,
 			{} as never,

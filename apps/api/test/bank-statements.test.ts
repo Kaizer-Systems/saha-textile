@@ -5,10 +5,12 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BanksController } from '../src/banks/banks.controller';
 import { BanksModule } from '../src/banks/banks.module';
 import { StatementsService } from '../src/banks/statements.service';
+import { plainSteps } from './plain-steps';
 
 /** Bank statements (accounts brief BA4–BA6). */
 
 const NOW = new Date('2026-11-28T06:00:00.000Z');
+const BY = { userId: 'usr_asha', permissions: ['accounts.edit'] } as never;
 const LAYOUT = {
 	id: 'lay_hdfc',
 	name: 'HDFC',
@@ -38,6 +40,7 @@ function setup() {
 		{ ...line({ reference: 'CCAV1' }), key: 'b' },
 		{ ...line({ reference: 'CCAV2' }), key: 'c' },
 	];
+	const append = vi.fn(async (..._line: unknown[]) => undefined);
 	const service = new StatementsService(
 		{
 			layouts: async () => layouts,
@@ -52,9 +55,10 @@ function setup() {
 			lines: vi.fn(async () => ({ items: [], total: 0, counts: {} })),
 		} as never,
 		{ get: async (id: string) => (id === 'bank_1' ? { id } : null) } as never,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		plainSteps,
+		{ append },
 	);
-	return { service, inserted, imports, layouts, held };
+	return { service, inserted, imports, layouts, held, append };
 }
 
 const line = (patch: Record<string, unknown> = {}) => ({
@@ -72,31 +76,59 @@ describe('statement layouts (BA5)', () => {
 		const s = setup();
 		const { id: _id, updatedAt: expectedUpdatedAt, ...fields } = LAYOUT;
 		const write = { ...fields, expectedUpdatedAt: null };
-		const fresh = await s.service.saveLayout({ ...write, id: null } as never, NOW);
+		const fresh = await s.service.saveLayout({ ...write, id: null } as never, BY, NOW);
 		expect(fresh.id).toMatch(/^lay_/);
 		// Next saves it again as it is: nothing is written, whichever copy the page had.
 		const later = new Date(NOW.getTime() + 60_000);
-		expect(await s.service.saveLayout({ ...write, id: 'lay_hdfc' } as never, later)).toEqual(LAYOUT);
+		expect(await s.service.saveLayout({ ...write, id: 'lay_hdfc' } as never, BY, later)).toEqual(LAYOUT);
+		expect(s.append).toHaveBeenCalledTimes(1);
 		const change = { ...write, id: 'lay_hdfc', skipRows: 9 };
-		const changed = await s.service.saveLayout({ ...change, expectedUpdatedAt } as never, later);
+		const changed = await s.service.saveLayout({ ...change, expectedUpdatedAt } as never, undefined, later);
 		expect(changed).toEqual({ ...LAYOUT, skipRows: 9, updatedAt: later.toISOString() });
+		// What each save wrote in the edit log: every field of a new one, and what a change changed.
+		expect(s.append.mock.calls).toEqual([
+			[
+				'usr_asha',
+				'bank.layout.save',
+				'bankLayout',
+				fresh.id,
+				expect.arrayContaining([{ field: 'skipRows', before: null, after: 1 }]),
+				{ name: 'HDFC' },
+				{},
+			],
+			[
+				null,
+				'bank.layout.save',
+				'bankLayout',
+				'lay_hdfc',
+				[{ field: 'skipRows', before: 1, after: 9 }],
+				{ name: 'HDFC' },
+				{},
+			],
+		]);
 		// Matched from a copy somebody else has changed since: refused, as is a layout that isn't there.
 		for (const copy of [expectedUpdatedAt, null])
 			await expect(
-				s.service.saveLayout({ ...change, skipRows: 4, expectedUpdatedAt: copy } as never, later),
+				s.service.saveLayout({ ...change, skipRows: 4, expectedUpdatedAt: copy } as never, BY, later),
 			).rejects.toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
-		await expect(s.service.saveLayout({ ...write, id: 'lay_gone' } as never)).rejects.toMatchObject({
+		await expect(s.service.saveLayout({ ...write, id: 'lay_gone' } as never, BY)).rejects.toMatchObject({
 			response: { message: 'bank_layout_unknown' },
 		});
-		await s.service.saveLayout({
-			...write,
-			id: null,
-			money: 'signed_drcr',
-			columns: { ...write.columns, amount: 3, drcr: 4 },
-		} as never);
+		await s.service.saveLayout(
+			{
+				...write,
+				id: null,
+				money: 'signed_drcr',
+				columns: { ...write.columns, amount: 3, drcr: 4 },
+			} as never,
+			BY,
+		);
 		const missing = (columns: Record<string, unknown>, money = 'split') =>
 			expect(
-				s.service.saveLayout({ ...write, id: null, money, columns: { ...write.columns, ...columns } } as never),
+				s.service.saveLayout(
+					{ ...write, id: null, money, columns: { ...write.columns, ...columns } } as never,
+					BY,
+				),
 			).rejects.toThrow('bank_layout_incomplete');
 		await missing({ date: null });
 		await missing({ description: null });
@@ -219,11 +251,12 @@ describe('statement routes', () => {
 		const p = { userId: 'u' } as never;
 		expect([
 			await c.layouts(),
-			await c.saveLayout({} as never),
+			await c.saveLayout({} as never, p),
 			await c.preview('b', {} as never),
 			await c.saveLines('b', {} as never, p),
 			await c.lines('b', {} as never),
 		]).toEqual(['layouts', 'saveLayout', 'preview', 'save', 'lines']);
+		expect(st['saveLayout']).toHaveBeenCalledWith({}, p);
 		const perm = (m: keyof BanksController) => new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m]);
 		expect([perm('layouts'), perm('lines')]).toEqual([['accounts.index'], ['accounts.index']]);
 		expect([perm('saveLayout'), perm('preview'), perm('saveLines')]).toEqual(Array(3).fill(['accounts.edit']));

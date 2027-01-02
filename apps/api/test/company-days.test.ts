@@ -40,7 +40,7 @@ function setup(saved: Record<string, unknown> | null, posted: { kind: string; fi
 	const service = new CompanyService(
 		{ getProfile: async () => profile, saveProfile: save } as never,
 		{ get: async () => null, save: async () => undefined },
-		{ booksSetUp: async () => false, ruleSetEntries: async () => [] },
+		{ booksSetUp: async () => false, ruleSetEntries: async () => [], installedRuleSet: async () => null },
 		{ append: async (row) => row },
 		{ postedDays: async () => posted.map((row) => ({ ...row, sourceType: null, last: row.first })) },
 		null,

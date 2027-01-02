@@ -406,6 +406,19 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await gst.list()).toMatchObject([{ arn: 'AA1911261234567', month: '2026-10' }]);
 	});
 
+	it('reads every return when one is kept with an ARN the portal never gives, that one too (SA-28)', async () => {
+		const gst = new MongoGstReturnRepository();
+		const [good] = await gst.list();
+		// Put there by hand, past the form's own check.
+		const odd = { ...good!, month: '2026-09', arn: 'seen on paper' };
+		await GstReturnModel.create([{ _id: 'reg_wb:GSTR-3B:2026-09', ...odd }]);
+		expect((await gst.list()).map(({ month, arn }) => [month, arn])).toEqual([
+			['2026-10', 'AA1911261234567'],
+			['2026-09', 'seen on paper'],
+		]);
+		expect(await gst.remove(odd)).toBe(true);
+	});
+
 	it('takes back only the filing named, and the second of two presses finds nothing', async () => {
 		const gst = new MongoGstReturnRepository();
 		const [filing] = await gst.list();

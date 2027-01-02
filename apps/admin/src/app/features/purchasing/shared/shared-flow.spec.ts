@@ -178,6 +178,17 @@ describe('ReasonPopup', () => {
 		expect(page.error()).toBe('purchasing_action_failed');
 	});
 
+	it('may go without a reason where the caller says so, never with one too short', async () => {
+		const { page } = render(ReasonPopup);
+		const act = vi.fn(async () => undefined);
+		page.start({ title: 't', label: 'l', confirm: 'c', optional: true, act });
+		page.reason.set(' ab ');
+		expect(page.canConfirm()).toBe(false);
+		page.reason.set('  ');
+		await page.confirm();
+		expect(act).toHaveBeenCalledExactlyOnceWith('');
+	});
+
 	it('asks the day too where the caller wants one, and waits until it is picked', () => {
 		const { page } = render(ReasonPopup);
 		const value = signal('2026-12-25');

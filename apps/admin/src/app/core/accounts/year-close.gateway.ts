@@ -30,7 +30,10 @@ export class YearCloseGateway {
 		return this.http.get<YearCloseView>(this.api(year));
 	}
 
-	confirm(year: string, write: Partial<YearCloseConfirm>): Observable<YearCloseView> {
+	confirm(
+		year: string,
+		write: Partial<YearCloseConfirm> & Pick<YearCloseConfirm, 'revision'>,
+	): Observable<YearCloseView> {
 		return this.http.post<YearCloseView>(this.api(`${year}/confirm`), write);
 	}
 

@@ -10,25 +10,75 @@ import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { RangeBox } from '@shared/ui/range-box/range-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateRefusals } from './accounts-templates-page';
+import {
+	COLUMN_HOLDS,
+	bandWords,
+	columnsOf,
+	limitWords,
+	statesWords,
+	valueWords,
+	whoNotes,
+	whoWords,
+	type RuleColumn,
+	type RuleWords,
+} from './rule-columns';
+import { RuleImpactList } from './rule-impact';
+import { RuleTdsTerms } from './rule-tds-terms';
 import { newKey } from './template-builder';
 
-import type { BusinessKind, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
+import type {
+	BusinessKind,
+	RuleImpactAnswer,
+	TaxRuleEntry,
+	TaxRuleList,
+	TaxRuleSetContent,
+} from '@saha-textile/contracts';
 
 const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
+/** What each list calls an entry's name and its code; the lists not named here say Name and Code. */
+const NAMES: Partial<Record<TaxRuleList, string>> = {
+	reverseCharge: 'rs_service',
+	tds: 'rs_payment',
+	limits: 'rs_what',
+	dueDates: 'rs_what',
+};
+const CODES: Partial<Record<TaxRuleList, string>> = {
+	reverseCharge: 'rs_sac',
+	tds: 'rs_section',
+	hsnRates: 'rs_hsn_or_sac',
+};
+const HEADS: Readonly<Record<Exclude<RuleColumn, 'name' | 'code'>, string>> = {
+	rate: 'rs_rate',
+	roles: 'rs_expense_role',
+	limit: 'rs_limit',
+	return: 'rs_due_return',
+	due: 'rs_due_when',
+	value: 'rs_value',
+	band: 'rs_band',
+	documents: 'rs_documents',
+	line: 'rs_line',
+	printed: 'rs_printed',
+	who: 'rs_who',
+	kinds: 'at_applies_to',
+	force: 'payroll_rules_in_force',
+	tested: 'rs_tested_on',
+	states: 'rs_states',
+	source: 'rs_source',
+};
 
 /**
- * Settings › Accounts templates › a tax rule set (accounts templates plan AT5): its entries as the drawn table
- * (service, SAC, rate, expense role, the kinds it applies to, from, source with the CA review tag), the selected entry's
- * details as in the chart builder, Compare with vN, Save draft and Publish vN. Publishing checks that keys are unique,
+ * Settings › Accounts templates › a tax rule set (accounts templates plan AT5): its entries as the drawn table, whose
+ * columns follow what the set lists (SA-05, `rule-columns.ts`), the selected entry's details as in the chart builder, Compare with vN, Save draft and Publish vN. Publishing checks that keys are unique,
  * dates make sense, kinds stay within the set's own and every expense role has a ledger in each kind's chart.
  */
 @Component({
@@ -40,6 +90,8 @@ const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
 		TranslocoModule,
 		FormsModule,
 		RouterLink,
+		RuleImpactList,
+		RuleTdsTerms,
 		Select2,
 		Select2OptionDirective,
 	],
@@ -78,7 +130,6 @@ export class RuleSetBuilderPage {
 	}));
 
 	readonly content = signal<TaxRuleSetContent | null>(null);
-	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
 	/**
@@ -90,6 +141,18 @@ export class RuleSetBuilderPage {
 	readonly dirty = signal(false);
 	readonly busy = signal(false);
 	readonly problems = signal<string[]>([]);
+	/** SA-04: what the version just published would change, until the page opens another set or a new draft is saved. */
+	private readonly impact = signal<RuleImpactAnswer | null>(null);
+	readonly impactShown = computed(() => {
+		const impact = this.impact();
+		return impact?.setCode === this.code() ? impact : null;
+	});
+	/** SA-03: the day the version on the page was published; none while it is a draft, or changed since. */
+	readonly publishedOn = computed(() => {
+		const template = this.template.data();
+		const newest = template?.versions.at(-1);
+		return !newest || template?.draft || this.dirty() ? null : shortDate(newest.validFrom);
+	});
 
 	/** The newest version (Compare with it) and the one Publish makes. */
 	readonly latest = computed(() => this.template.data()?.versions.length ?? 0);
@@ -97,11 +160,19 @@ export class RuleSetBuilderPage {
 	readonly entry = computed(() => this.content()?.entries.find((_, at) => at === this.selected()));
 	/** What the set lists (AT5-D1): the reverse-charge list as drawn, TDS sections (AT5b) or limits (AT5c). */
 	readonly list = computed<TaxRuleList>(() => this.content()?.list ?? 'reverseCharge');
-	/** The first column's and the code column's names for the list. */
-	readonly nameKey = computed(
-		() => ({ reverseCharge: 'rs_service', tds: 'rs_payment', limits: 'rs_what', dueDates: 'rs_what' })[this.list()],
-	);
-	readonly codeKey = computed(() => (this.list() === 'tds' ? 'rs_section' : 'rs_sac'));
+	/** The entry's name and code boxes, as the list calls them. */
+	readonly nameKey = computed(() => NAMES[this.list()] ?? 'name');
+	readonly codeKey = computed(() => CODES[this.list()] ?? 'rs_code');
+	/** SA-05: the table's columns follow the list. */
+	readonly columns = computed(() => columnsOf(this.list()));
+	/** The name comes first in every table; the rest of a row follows it. */
+	readonly afterName = computed(() => this.columns().slice(1));
+	readonly columnHolds = COLUMN_HOLDS;
+	private readonly words: RuleWords = {
+		say: (key, params) => this.transloco.translate(key, params ?? {}),
+		count: (key, count) => translateCount(this.transloco, key, count),
+	};
+	readonly whoNotes = (entry: TaxRuleEntry) => whoNotes(entry, this.words);
 	readonly pers: readonly NonNullable<TaxRuleEntry['limitPer']>[] = ['payment', 'month', 'year'];
 	/** The keys of the newest version's entries, one for each entry: a key with two periods is there twice. */
 	private readonly published = computed(() => {
@@ -132,7 +203,6 @@ export class RuleSetBuilderPage {
 				this.content.set(start?.kind === 'taxRules' ? start : null);
 				// A save made elsewhere may have moved the rows: the form stays open only on the entry it was on.
 				if (this.place() !== open) this.selected.set(null);
-				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);
@@ -144,6 +214,51 @@ export class RuleSetBuilderPage {
 	private place(): string {
 		const entry = this.entry();
 		return entry ? `${entry.key} ${entry.from}` : '';
+	}
+
+	/** A column's heading; the TDS table calls its first column Name, its boxes Payment. */
+	headOf(column: RuleColumn): string {
+		if (column === 'name') return this.list() === 'tds' ? 'name' : this.nameKey();
+		return column === 'code' ? this.codeKey() : HEADS[column];
+	}
+
+	/** What a cell says, in words. */
+	cell(entry: TaxRuleEntry, column: RuleColumn): string {
+		const { words } = this;
+		switch (column) {
+			case 'code':
+				return entry.code;
+			case 'rate':
+				return `${entry.ratePercent}%`;
+			case 'roles':
+				return this.rolesText(entry) || '—';
+			case 'limit':
+				return this.limitText(entry);
+			case 'return': {
+				const { returnType, scheme } = entry.due as NonNullable<TaxRuleEntry['due']>;
+				return scheme ? `${returnType} · ${words.say(`rs_due_scheme_${scheme}`)}` : returnType;
+			}
+			case 'due':
+				return this.dueText(entry);
+			case 'value':
+				return valueWords(entry, words);
+			case 'band':
+				return bandWords(entry, words);
+			case 'documents':
+				return entry.field ? words.say(`rs_documents_${entry.field.documents}`) : '—';
+			case 'line':
+				return entry.field ? words.say(`docf_field_brand_${entry.field.line}`) : '—';
+			case 'printed':
+				return entry.field ? words.say(`rs_print_${entry.field.print}`) : '—';
+			case 'who':
+				return whoWords(entry, words);
+			case 'tested':
+				return entry.testedOn ? words.say(`rs_tested_${entry.testedOn}`) : '—';
+			case 'states':
+				return statesWords(entry, words);
+			default:
+				return this.appliesTo(entry);
+		}
 	}
 
 	/** "All" or the kinds an entry is for. */
@@ -189,7 +304,7 @@ export class RuleSetBuilderPage {
 				ratePercent: 0,
 				expenseRole: null,
 				kinds: null,
-				from: this.validFrom(),
+				from: todayInIndia(),
 				to: null,
 				source: '',
 				caReview: 'pending',
@@ -231,9 +346,7 @@ export class RuleSetBuilderPage {
 
 	/** "₹30,000 a payment", "₹25,00,000", or a dash when the limit isn't set. */
 	limitText(entry: TaxRuleEntry): string {
-		if (entry.limitINR === null) return '—';
-		const amount = rupees(entry.limitINR);
-		return entry.limitPer ? `${amount} ${this.transloco.translate(`rs_per_${entry.limitPer}`)}` : amount;
+		return limitWords(entry, this.words);
 	}
 
 	/** A limit typed in rupees; an empty box clears it. */
@@ -287,13 +400,15 @@ export class RuleSetBuilderPage {
 			await firstValueFrom(
 				this.gateway.saveDraft(template.code, {
 					content,
-					validFrom: this.validFrom(),
+					// A rule set's version is dated the day it is published (SA-03); the server sets it then.
+					validFrom: todayInIndia(),
 					source: this.source(),
 					notes: this.notes(),
 					expectedUpdatedAt: template.updatedAt,
 				}),
 			);
 			this.problems.set([]);
+			this.impact.set(null);
 			this.dirty.set(false);
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
@@ -309,8 +424,9 @@ export class RuleSetBuilderPage {
 		if (!template || this.dirty()) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.publish(template.code, template.updatedAt));
+			const { impact } = await firstValueFrom(this.gateway.publish(template.code, template.updatedAt));
 			this.problems.set([]);
+			this.impact.set(impact);
 			await this.refresh();
 			this.notifier.showSuccess(
 				this.transloco.translate('tb_published', { version: String(this.nextVersion()) }),

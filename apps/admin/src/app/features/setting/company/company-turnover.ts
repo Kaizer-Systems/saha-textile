@@ -8,6 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { RupeesPipe, ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -15,10 +16,23 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
-import type { TurnoverRow } from '@saha-textile/contracts';
+import type { EInvoiceByTurnover, TurnoverRow } from '@saha-textile/contracts';
 
 /** The refusals with words of their own on this page; any other failure keeps the page's general line. */
 const REFUSALS: readonly string[] = ['company_profile_changed', 'company_profile_needed', 'company_edit_needed'];
+
+/** The years by their runs: "2017-18 to 2022-23 and 2024-25". */
+function yearsSaid(years: readonly string[], span: (from: string, to: string) => string, lang: string): string {
+	const runs: [string, string][] = [];
+	for (const year of years) {
+		const last = runs.at(-1);
+		if (last && Number(year.slice(0, 4)) === Number(last[1].slice(0, 4)) + 1) last[1] = year;
+		else runs.push([year, year]);
+	}
+	return new Intl.ListFormat(lang === 'en' ? 'en-IN' : lang, { type: 'conjunction' }).format(
+		runs.map(([from, to]) => (from === to ? from : span(from, to))),
+	);
+}
 
 interface Typed {
 	business: string;
@@ -28,9 +42,10 @@ interface Typed {
 /**
  * Settings › Company › Turnover by year (SA-02, MC-01, NB-40): a row a year with the turnover of the whole PAN, business
  * and profession apart, and who confirmed it and when. A year with no figure yet has its two boxes and Confirm; a
- * confirmed one is corrected with the pencil and confirmed again. Last year's figure decides this year's TDS, and the
- * highest year before a document's day whether e-invoices are needed. A confirmation saves the company's own record, so
- * it waits while the page above holds something not saved yet (`locked`): the page reads itself again after it.
+ * confirmed one is corrected with the pencil and confirmed again. Last year's figure decides this year's TDS; whether
+ * e-invoices are needed goes by every year since GST began, so the card names the ones nobody confirmed while no other
+ * year settles it. A confirmation saves the company's own record, so it waits while the page above holds something not
+ * saved yet (`locked`): the page reads itself again after it.
  */
 @Component({
 	selector: 'app-company-turnover',
@@ -66,6 +81,24 @@ export class CompanyTurnover {
 			shown = true;
 			revealOpened(this.document, 'co_turnover', { block: 'start' });
 		});
+	}
+
+	/** What the years say about e-invoices, by the limit and the first year the API read from the law's data. */
+	eInvoice({ needed, limitINR, since, missingYears }: EInvoiceByTurnover): { key: string; params: object } {
+		const say = (key: string, params: object) => this.transloco.translate<string>(key, { ...params });
+		const answer = needed ? 'needed' : missingYears.length ? 'unknown' : 'not_needed';
+		return {
+			key: `co_turnover_einvoice_${answer}`,
+			params: {
+				since,
+				limit: limitSaid(limitINR, say),
+				years: yearsSaid(
+					missingYears,
+					(from, to) => say('co_turnover_span', { from, to }),
+					this.transloco.getActiveLang(),
+				),
+			},
+		};
 	}
 
 	/** Whether a year's row has its boxes: one nobody confirmed, or one being corrected, for who may save it. */

@@ -17,6 +17,7 @@ import {
 import {
 	EDocRefusedError,
 	EDocUnavailableError,
+	type EInvoiceDuty,
 	eInvoiceDuty,
 	eWayBillLimitOn,
 	istDay,
@@ -28,6 +29,7 @@ import {
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
 	type TransactionContext,
+	turnoverTotals,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -53,6 +55,16 @@ const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
 	ewbProvider: 'eWayBill',
 };
 const NEEDS_PUBLIC_KEY = new Set<AutomaticEDocPath>(['irpDirect', 'ewbDirect']);
+
+/** With no rule data or company to read, nothing says whether the law asks for e-invoices, nor which years it would need. */
+const NO_EINVOICE_LAW: EInvoiceDuty = {
+	applies: false,
+	reportWithinDays: null,
+	turnoverConfirmed: false,
+	limitINR: null,
+	since: null,
+	missingYears: [],
+};
 
 /** What the edit log shows of a path's keys: where they lead. The rest of them is only named (`keysNamed`). */
 const whereKeysLead = (view: EDocKeysView | null) =>
@@ -128,19 +140,14 @@ export class EDocsService {
 	 * Company › Turnover) against RS-LIMITS' dated e-invoice limits, and RS-GST's reporting days. With no rule data or
 	 * company to read, the law can't be read as applying.
 	 */
-	async eInvoiceDuty(day: string): Promise<ReturnType<typeof eInvoiceDuty>> {
-		if (!this.templates || !this.company)
-			return { applies: false, reportWithinDays: null, turnoverConfirmed: false };
+	async eInvoiceDuty(day: string): Promise<EInvoiceDuty> {
+		if (!this.templates || !this.company) return NO_EINVOICE_LAW;
 		const [limits, law, profile] = await Promise.all([
 			this.templates.ruleSetEntries('RS-LIMITS'),
 			gstLaw(this.templates),
 			this.company.getProfile(),
 		]);
-		const turnovers = (profile?.yearTurnovers ?? []).map((t) => ({
-			financialYear: t.financialYear,
-			turnoverINR: t.businessINR + t.professionINR,
-		}));
-		return eInvoiceDuty({ day, turnovers, limits, law });
+		return eInvoiceDuty({ day, turnovers: turnoverTotals(profile), limits, law });
 	}
 
 	/** One business per deployment: its GSTIN is the shop's (Settings › Shop details). */

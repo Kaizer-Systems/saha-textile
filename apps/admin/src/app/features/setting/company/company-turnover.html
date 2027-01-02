@@ -109,9 +109,16 @@
 		</small>
 		}
 		<small class="help-text d-block mt-2">
-			{{ 'co_turnover_reads' | transloco: { year: status.readIn, last: status.financialYear } }} {{
-			'co_turnover_einvoice' | transloco }}
+			{{ 'co_turnover_reads' | transloco: { year: status.readIn, last: status.financialYear } }}
 		</small>
+		@if (status.eInvoice; as asked) { @let said = eInvoice(asked);
+		<small
+			class="help-text d-block mt-2"
+			id="co_turnover_einvoice"
+		>
+			{{ said.key | transloco: said.params }}
+		</small>
+		}
 	</div>
 </div>
 }

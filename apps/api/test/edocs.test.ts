@@ -424,6 +424,9 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			applies: true,
 			reportWithinDays: null,
 			turnoverConfirmed: true,
+			limitINR: 50_000_000,
+			since: '2017-18',
+			missingYears: [],
 		});
 		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
 		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
@@ -431,6 +434,9 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			applies: false,
 			reportWithinDays: null,
 			turnoverConfirmed: false,
+			limitINR: null,
+			since: null,
+			missingYears: [],
 		});
 		const noProfile = new EDocsService(
 			{} as never,

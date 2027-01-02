@@ -54,6 +54,7 @@ import {
 	booksStartMoveProblem,
 	booksYearProblem,
 	companyDaysChanged,
+	eInvoiceDuty,
 	entryInForce,
 	financialYearOfDay,
 	istDay,
@@ -67,6 +68,7 @@ import {
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	turnoverTotals,
 	turnoverYears,
 	withFirstMonthChoice,
 	withTurnover,
@@ -92,6 +94,7 @@ import {
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
@@ -365,13 +368,20 @@ export class CompanyService implements OnModuleInit {
 
 	/**
 	 * MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far; SA-02: with
-	 * the rows Settings › Company shows, each with who confirmed it.
+	 * the rows Settings › Company shows, each with who confirmed it, and what the years say about e-invoices that day.
 	 */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
 		const startMonth = yearStartMonthOf(profile);
 		const financialYear = precedingFinancialYear(day, startMonth);
 		const years = profile?.yearTurnovers ?? [];
+		// The same reading the order page's e-invoices go by (`EDocsService.eInvoiceDuty`).
+		const { applies, limitINR, since, missingYears } = eInvoiceDuty({
+			day,
+			turnovers: turnoverTotals(profile),
+			limits: await this.templates.ruleSetEntries('RS-LIMITS'),
+			law: await gstLaw(this.templates),
+		});
 		const names = await adminNames(
 			this.admins,
 			years.map((record) => record.confirmedBy),
@@ -389,6 +399,7 @@ export class CompanyService implements OnModuleInit {
 					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
 				};
 			}),
+			eInvoice: limitINR === null || since === null ? null : { needed: applies, limitINR, since, missingYears },
 			updatedAt: profile?.updatedAt ?? null,
 		};
 	}

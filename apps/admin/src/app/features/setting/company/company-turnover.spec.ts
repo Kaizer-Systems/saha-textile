@@ -16,7 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CompanyTurnover } from './company-turnover';
 
-import type { TurnoverStatus } from '@saha-textile/contracts';
+import type { EInvoiceByTurnover, TurnoverStatus } from '@saha-textile/contracts';
 
 /** Settings › Company › Turnover by year: who confirmed each year, and a year confirmed or put right, in its real words. */
 
@@ -40,6 +40,12 @@ const STATUS: TurnoverStatus = {
 		{ financialYear: '2025-26', record: null, confirmedByName: null },
 		{ financialYear: '2024-25', record: MITA, confirmedByName: 'Mita' },
 	],
+	eInvoice: {
+		needed: false,
+		limitINR: 5_00_00_000,
+		since: '2017-18',
+		missingYears: ['2017-18', '2018-19', '2025-26'],
+	},
 	updatedAt: '2026-12-01T00:00:00.000Z',
 };
 
@@ -102,11 +108,32 @@ describe('Turnover by year', () => {
 		const { words, cells, page } = await open();
 		expect(cells('2024-25')).toEqual(['2024-25', '₹48,75,000', '₹0', 'Mita · 5 Apr 2025']);
 		expect(cells('2025-26')[3]).toBe('Not confirmed');
-		expect(words('#co_turnover small.help-text')).toMatch(
-			/^For TDS in 2026-27 the app reads 2025-26\. .*e-invoices/,
-		);
+		expect(words('#co_turnover small.help-text')).toBe('For TDS in 2026-27 the app reads 2025-26.');
 		expect(page.querySelector('#co_turnover_locked')).toBeNull();
 		expect(h.reveal).not.toHaveBeenCalled();
+	});
+
+	it('says whether e-invoices are needed, and names the years missing while it can’t be told', async () => {
+		const say = async (eInvoice: Partial<EInvoiceByTurnover> | null, lang: 'en' | 'bn' = 'en') => {
+			const asked = eInvoice && { ...(STATUS.eInvoice as EInvoiceByTurnover), ...eInvoice };
+			return (await open({ status: { ...STATUS, eInvoice: asked }, lang })).words('#co_turnover_einvoice');
+		};
+		expect(await say({})).toBe(
+			'E-invoices: the app can’t tell yet. They are needed once any year since 2017-18 is above ₹5 crore. No confirmed year is. Not confirmed: 2017-18 to 2018-19 and 2025-26. Until it can tell, the app makes none.',
+		);
+		expect(await say({ missingYears: ['2024-25'] }, 'bn')).toBe(
+			'ই-ইনভয়েস: অ্যাপ এখনও বলতে পারছে না। 2017-18 থেকে কোনো বছরের টার্নওভার ₹5 কোটি পেরোলে ই-ইনভয়েস লাগে। নিশ্চিত করা কোনো বছর তা পেরোয়নি। নিশ্চিত নয়: 2024-25। বলতে না পারা পর্যন্ত অ্যাপ ই-ইনভয়েস বানায় না।',
+		);
+		expect(await say({ needed: true, missingYears: [] })).toBe(
+			'E-invoices: needed. A confirmed year is above ₹5 crore, the limit for any year since 2017-18.',
+		);
+		expect(await say({ missingYears: [] })).toBe(
+			'E-invoices: not needed. No year since 2017-18 is above ₹5 crore.',
+		);
+		expect(await say(null)).toBeNull();
+		// Only said: nothing red, and nothing waits for it.
+		const { at } = await open();
+		expect(at('co_turnover_einvoice').className).toBe('help-text d-block mt-2');
 	});
 
 	it('confirms the year that has no figure, once both boxes hold one, and reads the card again', async () => {

@@ -56,11 +56,11 @@ describe.skipIf(!hasMongoEnv())('GST return drafts (integration, rs0)', () => {
 	});
 
 	it('refuses a second draft for the same return and month, and passes on any other failure to create', async () => {
-		await expect(repo.save(draft('gsr_d1b'), null)).rejects.toThrow('gst_draft_exists');
-		await expect(repo.save(draft('gsr_d1', { month: '2026-09' }), null)).rejects.toThrow('gst_draft_exists');
+		await expect(repo.save(draft('gsr_d1b'), null)).rejects.toThrow('gst_draft_changed');
+		await expect(repo.save(draft('gsr_d1', { month: '2026-09' }), null)).rejects.toThrow('gst_draft_changed');
 		const noId = repo.save({ ...draft('gsr_x', { month: '2026-08' }), id: undefined as never }, null);
 		await expect(noId).rejects.toThrow();
-		await expect(noId).rejects.not.toThrow('gst_draft_exists');
+		await expect(noId).rejects.not.toThrow('gst_draft_changed');
 	});
 
 	it('saves over the version read, one higher, and refuses a version someone saved over', async () => {

@@ -43,6 +43,8 @@ interface SetupOptions {
 	/** Ledgers the chart has already; those named in `inUse` have entries. */
 	chart?: unknown[];
 	inUse?: string[];
+	/** What the store throws when an account is added or changed. */
+	saveFails?: Error;
 	/** How often the database runs a step: again after somebody else saved what it writes, and nothing of a first try stays. */
 	runs?: number;
 }
@@ -61,8 +63,12 @@ function setup(options: SetupOptions = {}) {
 		{
 			list: async () => [...store.values()],
 			get: async (id: string) => store.get(id) ?? null,
-			insert: async (a: BankAccount) => void store.set(a.id, a),
+			insert: async (a: BankAccount) => {
+				if (options.saveFails) throw options.saveFails;
+				store.set(a.id, a);
+			},
 			save: async (a: BankAccount, v: number) => {
+				if (options.saveFails) throw options.saveFails;
 				if (store.get(a.id)?.version !== v) throw new Error('bank_account_changed');
 				const next = { ...a, version: v + 1 };
 				store.set(a.id, next);
@@ -134,9 +140,11 @@ function setup(options: SetupOptions = {}) {
 		null,
 		dayChecks(),
 	);
-	return { service, store, posted, ledgers };
+	return { service, store, posted, ledgers, options };
 }
 
+/** A refusal the page has words for. */
+const refusal = (code: string) => ({ status: 409, response: { message: code } });
 const manager = { userId: 'adm_owner', permissions: ['accounts.index', 'accounts.edit'] } as never;
 const clerk = { userId: 'adm_clerk', permissions: ['accounts.index'] } as never;
 
@@ -357,8 +365,24 @@ describe('changing a bank account (BA2)', () => {
 				manager,
 				NOW,
 			),
-		).rejects.toThrow('bank_account_changed');
+		).rejects.toMatchObject(refusal('bank_account_changed'));
 		expect(s.ledgers).toHaveLength(named);
+	});
+
+	it('says that its IFSC and number are in the books already, added or changed, and passes a fault of the store on', async () => {
+		const s = setup();
+		const { id } = await s.service.add(write(), manager, NOW);
+		const pressed = (saveFails: Error) => {
+			s.options.saveFails = saveFails;
+			return [
+				s.service.add(write(), manager, NOW),
+				s.service.edit(id, { ...(write() as object), version: 0 } as never, manager, NOW),
+			];
+		};
+		for (const save of pressed(new Error('bank_account_exists')))
+			await expect(save).rejects.toMatchObject(refusal('bank_account_exists'));
+		const fault = new Error('the disk is full');
+		for (const save of pressed(fault)) await expect(save).rejects.toBe(fault);
 	});
 });
 

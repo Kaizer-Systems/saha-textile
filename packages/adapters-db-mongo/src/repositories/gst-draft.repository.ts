@@ -47,7 +47,8 @@ export class MongoGstReturnDraftRepository implements GstReturnDraftRepository {
 		if (expectedVersion === null) {
 			const saved = { ...rest, version: 0 };
 			await GstReturnDraftModel.create([{ _id: id, ...saved }], { session }).catch((error: { code?: number }) => {
-				throw error.code === 11000 ? new Error('gst_draft_exists', { cause: error }) : error;
+				// Somebody else prepared this return since it was looked for.
+				throw error.code === 11000 ? new Error('gst_draft_changed', { cause: error }) : error;
 			});
 			return { ...draft, version: 0 };
 		}

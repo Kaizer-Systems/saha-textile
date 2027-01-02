@@ -3,7 +3,7 @@ import type { ArgumentsHost } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
-import { accountsRefusal } from '../src/ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../src/ledger/accounts-refusal';
 
 /** What the filter puts on the wire for an accounts refusal. */
 function render(exception: unknown) {
@@ -33,5 +33,14 @@ describe('accounts refusals reach the admin', () => {
 		]);
 		// Before: a bare code was replaced by the filter's safe sentence and the screen could only say "failed".
 		expect(render(new BadRequestException('invoice_problem:no_hsn:BAN-3')).issues).toEqual([]);
+	});
+
+	it('makes a store’s own error a refusal by its code, and leaves every other fault as it is', async () => {
+		const saving = (error: unknown) => Promise.reject(error).catch(refusedAs('bank_account_changed'));
+		const refused = await saving(new Error('bank_account_changed')).catch((thrown: unknown) => thrown);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(render(refused).issues).toEqual([expect.objectContaining({ code: 'bank_account_changed' })]);
+		for (const fault of [new Error('the disk is full'), 'bank_account_changed', undefined])
+			await expect(saving(fault)).rejects.toBe(fault);
 	});
 });

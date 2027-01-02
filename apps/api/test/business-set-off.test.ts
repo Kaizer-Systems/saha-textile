@@ -177,6 +177,17 @@ describe('the bills of a set-off', () => {
 			expect(store.save).not.toHaveBeenCalled();
 	});
 
+	it('refuses a bill somebody else saved at the same moment, and passes a fault of the store on', async () => {
+		const settled = (error: Error) => {
+			const { service, expenses } = bills({ expense: { id: 'eb_1', paidINR: 0, version: 2 } });
+			expenses.save.mockRejectedValue(error);
+			return service.settle('expenseBill', 'eb_1', SHARE, WHO, CONTEXT);
+		};
+		expect(await code(settled(new Error('expense_bill_changed')))).toBe('setoff_paper_changed');
+		const fault = new Error('the disk is full');
+		await expect(settled(fault)).rejects.toBe(fault);
+	});
+
 	it('dates a self-invoice’s tax by its payments that stand: the set-off undone, and a cancelled voucher, no more', async () => {
 		const invoice = {
 			id: 'si_1',

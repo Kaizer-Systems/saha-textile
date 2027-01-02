@@ -76,7 +76,7 @@ import {
 	TRANSACTION_MANAGER,
 	YEAR_CLOSE_REPOSITORY,
 } from '../infra/tokens';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -339,9 +339,7 @@ export class GovCorrectionsService {
 	}
 
 	private async save(correction: GovCorrection, expected: number, context: TransactionContext) {
-		return this.register.save(correction, expected, context).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		return this.register.save(correction, expected, context).catch(refusedAs('gov_correction_changed'));
 	}
 
 	/** Add a correction: numbered from its own series and recorded with its history rows, all or nothing. */

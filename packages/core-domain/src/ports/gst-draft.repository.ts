@@ -8,8 +8,8 @@ export interface GstReturnDraftRepository {
 	find(gstRegistrationId: string, returnType: GstDraftType, month: string): Promise<GstReturnDraft | null>;
 	listForRegistration(gstRegistrationId: string): Promise<GstReturnDraft[]>;
 	/**
-	 * A new draft (`expectedVersion` null; refused with `gst_draft_exists`), or a change over the version read (stored
-	 * one higher; refused with `gst_draft_changed` when someone saved first).
+	 * A new draft (`expectedVersion` null), or a change over the version read (stored one higher). Refused with
+	 * `gst_draft_changed` when someone saved first: another draft of the same return, or a change to this one.
 	 */
 	save(draft: GstReturnDraft, expectedVersion: number | null, context?: TransactionContext): Promise<GstReturnDraft>;
 }

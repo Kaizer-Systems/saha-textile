@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Inject, Injectable, Put } from '@nestjs/common';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { MoneyLanding, MoneyLandingWrite } from '@saha-textile/contracts';
 import { ledgerClass, type MoneyLandingRepository } from '@saha-textile/core-domain';
@@ -9,7 +9,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { MONEY_LANDING_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
-import { accountsRefusal } from './accounts-refusal';
+import { accountsRefusal, refusedAs } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -55,9 +55,7 @@ export class MoneyLandingService {
 				throw new BadRequestException(accountsRefusal(`money_landing_wrong_ledger:${field}`));
 		}
 		const next = MoneyLanding.parse({ ...write, updatedAt: now.toISOString(), updatedBy: by });
-		await this.store.save(next, expectedUpdatedAt).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		await this.store.save(next, expectedUpdatedAt).catch(refusedAs('money_landing_changed'));
 		return next;
 	}
 }

@@ -741,10 +741,12 @@
 										id="message"
 									>
 										@if (isBrowser && editor) {
-										<ngx-editor-menu [editor]="editor" />
-										<ngx-editor
+										<ngx-editor-menu
 											[editor]="editor"
 											[disabled]="readOnly()"
+										/>
+										<ngx-editor
+											[editor]="editor"
 											formControlName="message"
 										/>
 										}

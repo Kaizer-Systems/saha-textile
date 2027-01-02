@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, NEVER, type Observable, defer, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, type Observable, defer, EMPTY, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -722,6 +722,19 @@ describe('FormProduct: drafts', () => {
 		saved.page.opened.again();
 		await discarded;
 		expect([saved.page.opened.waiting(), saved.page.form.get('weight')?.value]).toEqual([false, 500]);
+	});
+
+	it('discarding: a product that is not read again leaves the boxes, and a count that fails leaves the menu’s', async () => {
+		const { page, service, menu } = render({
+			params: { id: 'p1' },
+			product: detail(),
+			drafts: { list: vi.fn(() => throwError(() => new Error('down'))) },
+		});
+		page.draft.set({ id: 'pdr_2', kind: 'edit', savedAt: 'x', createdAt: 'y' });
+		page.form.get('weight')?.setValue(650);
+		service.getCatalogProduct.mockReturnValueOnce(EMPTY as never);
+		await page.discardDraft();
+		expect([page.draft(), page.form.get('weight')?.value, menu.setBadge.mock.calls]).toEqual([null, 650, []]);
 	});
 
 	it('the conflict question: closed asks nothing more, and keeping mine saves without putting anything back', async () => {

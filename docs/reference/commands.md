@@ -96,7 +96,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:steps-read-inside`   | A transaction reads or saves without its session, or twice at once with it, with no reason in `scripts/reads-outside-steps.json`    |
 | `pnpm check:saves-whole`         | An operation saves in several places outside a transaction, with no reason in `scripts/saves-not-whole.json`                        |
 | `pnpm check:refusal-words`       | A refusal of the API or a request check is an English sentence, or a code with no words in the language files                       |
-| `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`                                    |
+| `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`, or greys a form's box itself      |
 | `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule or refusal holds, with no reason in `scripts/day-rules.json` |
 | `pnpm check:adds-once`           | A route that writes neither adds once (`@AddsOnce`) nor has its reason in `scripts/adds-once.json`, or no test saves it twice       |
 | `pnpm check:forms-carry-copy`    | An admin save writes over a record without the copy it was made from, with no reason in `scripts/forms-carry-copy.json`             |

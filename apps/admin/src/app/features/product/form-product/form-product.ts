@@ -731,8 +731,10 @@ export class FormProduct implements DraftMarks {
 	/**
 	 * Makes the price boxes (the new product's price and discount, the add-on price, each variant's MRP, selling
 	 * price and percent) and the live-state boxes (Show on shop, Status) read only without their permission, and
-	 * open again with it. Called whenever those boxes are made anew: the form, a product's variant rows, a new
-	 * simple product's own price. Nothing else switches these boxes off, so switching them on again is safe.
+	 * open again with it; Made to order is greyed unless the product is live and stays live. Called whenever those
+	 * boxes are made anew (the form, a product's variant rows, a new simple product's own price) or the status
+	 * changes. Nothing else switches these boxes off, so switching them on again is safe. A greyed box keeps its
+	 * value, and the save reads it (`getRawValue`).
 	 */
 	private followRights(): void {
 		const set = (control: AbstractControl | null | undefined, allowed: boolean) => {
@@ -746,6 +748,7 @@ export class FormProduct implements DraftMarks {
 			for (const name of ['mrp', 'price', 'discount']) set(row.get(name), price);
 		const publish = this.mayPublish();
 		for (const name of ['show_on_shop', 'status']) set(this.form.get(name), publish);
+		set(this.form.get('made_to_order'), this.madeToOrderAllowed);
 	}
 
 	private buildOptions() {
@@ -1014,6 +1017,7 @@ export class FormProduct implements DraftMarks {
 		// Made to order is live-only, and its switch locks once the status leaves live.
 		this.form.controls['status'].valueChanges.pipe(takeUntil(this.destroy$)).subscribe((status) => {
 			if (status !== 'live') this.form.get('made_to_order')?.setValue(false);
+			this.followRights();
 		});
 
 		this.form.controls['type'].valueChanges.subscribe((value) => {
@@ -1580,6 +1584,7 @@ export class FormProduct implements DraftMarks {
 			if (key === 'type' || key === 'variations' || LANGUAGE_FIELDS.includes(key)) continue;
 			if (wanted(`raw.${key}`)) this.form.get(key)?.setValue(value, { emitEvent: false });
 		}
+		this.followRights();
 		if (Array.isArray(raw['variations'])) {
 			for (const row of raw['variations'] as Record<string, unknown>[]) {
 				const id = String(row?.['id'] ?? '');

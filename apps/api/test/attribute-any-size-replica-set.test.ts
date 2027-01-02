@@ -12,6 +12,7 @@ import { AdminAttributeWrite } from '@saha-textile/contracts';
 import { ATTRIBUTE_PRODUCTS_AT_ONCE } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
 import { composeAttributeFollow } from '../src/worker/attribute-follow';
@@ -173,10 +174,16 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 		expect(await waiting()).toEqual([]);
 	});
 
-	it('takes two saves at the same moment, and every product ends as the one that was saved last', async () => {
-		await Promise.all([save('Ruby', '#9b111e'), save('Garnet', '#733635')]);
+	it('takes one of two saves at the same moment, and every product ends as that one', async () => {
+		const { updatedAt } = (await taxonomy().listAttributes())[0]!;
+		const forms = [colour('Ruby', '#9b111e'), colour('Garnet', '#733635')];
+		const saves = await raceAtOnce(2, (index) =>
+			taxonomy().saveAttribute({ ...forms[index]!, expectedUpdatedAt: updatedAt }, OWNER_ID),
+		);
+		expect(saves.filter(({ ok }) => ok)).toHaveLength(1);
 		const [now] = (await taxonomy().listAttributes())[0]!.terms;
-		expect((await waiting()).length).toBeLessThanOrEqual(2);
+		// Of the one that was refused nothing waits.
+		expect((await waiting()).map(({ order }) => order)).toEqual([1]);
 		expect((await pass()).failed).toEqual([]);
 		expect(await said()).toEqual({ [`${now!.label.en} ${now!.hex}`]: ALL });
 	});

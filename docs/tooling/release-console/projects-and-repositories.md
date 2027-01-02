@@ -3,7 +3,7 @@ title: Projects and repositories
 description: How the console models a project, its repositories, environments and vendor slots; the Add a project wizard, the GitHub Connect terminal, Project settings › Repositories, and the repository file `.release-console.json`.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console project repository workspace environment vendor slot cloud edge secrets manager add a project wizard connect github cli gh sign in branch repository file release-console.json menus parts console.db
 source_of_truth:
     - apps/release-console/src/app/pages/add-project.ts
@@ -126,13 +126,14 @@ Project settings › **Repositories** (also reached from a repository's **Reposi
 - **+ Add repository**: a vendor and `owner/name`. The repository starts with the first repository's environments, clouds and edges, keys included, and with the own menus of its `.release-console.json` when GitHub has one;
 - **Remove repository**: the project keeps at least one repository, and its keys stay.
 
-| When                                      | What happens                                               |
-| ----------------------------------------- | ---------------------------------------------------------- |
-| A slot stays                              | It keeps its keys                                          |
-| A cloud, edge or secrets manager is added | It starts without a key                                    |
-| A cloud is removed                        | The environments that ran on it move back to this computer |
-| A secrets manager is removed              | The environments that read it move back to no manager      |
-| A repository is saved                     | Key ids the project does not hold are dropped              |
+| When                                         | What happens                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A slot stays                                 | It keeps its keys                                                                         |
+| A cloud, edge or secrets manager is added    | It starts without a key                                                                   |
+| A cloud is removed                           | The environments that ran on it move back to this computer                                |
+| A secrets manager is removed                 | The environments that read it move back to no manager                                     |
+| A repository is saved                        | Key ids the project does not hold are dropped                                             |
+| Somebody else changed it since you opened it | The save is refused and nothing is kept. Open the repository again, then make your change |
 
 An environment can only run on a cloud, and read a secrets manager, that its repository has.
 

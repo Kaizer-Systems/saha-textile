@@ -3,7 +3,7 @@ title: Connections and keys
 description: How the console gets its vendor keys from Infisical without ever storing one, the Connections tab, linking and checking a key, the key file, every key name and the rights each key needs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console connections keys infisical key file console.env console:env link a key check unlink token github fine-grained digitalocean spaces cloudflare read change token expiry ops token search console key states verified expiring expired failed
 source_of_truth:
     - apps/release-console/src/app/pages/connections.ts
@@ -62,7 +62,7 @@ Project settings › **Connections** lists every key by category and repository:
 2. Run `pnpm console:env` on the Mac (or **Deploy tools** with `start` for the console on its server).
 3. Open Project settings › **Connections** › **Link a key** and pick the kind.
 4. For a key that ends, pick its last day under **Expires**. The key counts as good to the end of that day in India.
-5. Leave **Use it for** ticked for the slots that should use it, and link.
+5. Leave **Use it for** ticked for the slots that should use it, and link. The key joins the ones a slot has; a source-code slot holds one key, which the new one replaces. A key leaves a slot only by **Unlink**.
 
 The key is checked as soon as it is linked.
 
@@ -126,7 +126,7 @@ On the console's own server, **Link a key** marks the GitHub CLI sign-in on this
 | POST   | `/api/projects/:id/keys`              | Links a key by its Infisical names and checks it                  |
 | POST   | `/api/projects/:id/keys/:keyId/check` | Checks a key again                                                |
 | DELETE | `/api/projects/:id/keys/:keyId`       | Unlinks a key                                                     |
-| PUT    | `/api/projects/:id/slots`             | Sets which keys a repository's slot uses                          |
+| PUT    | `/api/projects/:id/slots`             | Gives a repository's slot keys, beside the ones it has            |
 
 On the console's own server, linking or unlinking a key and choosing a slot's keys take the device check and are audited.
 

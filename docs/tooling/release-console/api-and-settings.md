@@ -3,7 +3,7 @@ title: Console API and settings
 description: Reference for the Release Console's own API; how it is served, who may call a route, the session and confirm headers, the three answers of a vendor read, an index of every route group with the page that documents it, the content security policy and every setting the API reads.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console api routes session header x-console-session x-console-idle x-console-confirm cors content security policy csp settings environment variables CONSOLE_API_PORT CONSOLE_ORIGIN CONSOLE_DATA_DIR CONSOLE_KEYS_FILE CONSOLE_RUNNER_URL CONSOLE_COLLECT vendor answer not connected
 source_of_truth:
     - apps/release-console-api/src/main.ts
@@ -74,7 +74,7 @@ No answer ever contains a key value.
 | `/api/projects`, `/api/projects/:id/repositories*`, `/api/repository-*`, `/api/audit`                                                                    | Projects and repositories          | [Projects and repositories](./projects-and-repositories.md#routes)                |
 | `/api/key-source`, `/api/projects/:id/keys*`, `/api/projects/:id/slots`                                                                                  | Keys                               | [Connections and keys](./connections-and-keys.md#routes)                          |
 | `/api/attention`, `/api/projects/:id/attention`, `…/env-tags`                                                                                            | Attention, environment tags        | [Levels, menus and screen layout](./navigation-and-screens.md)                    |
-| `…/server-deploy/:env*`, `…/releases`, `/api/local/run/*`, `/api/local/jobs*`                                                                            | Deploys and local jobs             | [Releases, approvals and rollback](./releases.md#routes)                          |
+| `…/server-deploy/:env*`, `…/releases`, `…/freezes/:env`, `/api/local/run/*`, `/api/local/jobs*`                                                          | Deploys and local jobs             | [Releases, approvals and rollback](./releases.md#routes)                          |
 | `/api/local/secrets*`, `…/rotation/:env*`                                                                                                                | Secrets and rotation               | [Secrets and rotation](./secrets-and-rotation.md#routes)                          |
 | `…/cloud/:slot/catalog`, `…/droplet-jobs*`, `/api/projects/:p/ssh-emails`                                                                                | Servers                            | [Servers](./servers.md#routes)                                                    |
 | `…/layout/:env*`                                                                                                                                         | Layout and data moves              | [Layout and data moves](./layout-and-data-moves.md#routes)                        |

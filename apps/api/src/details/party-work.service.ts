@@ -125,7 +125,7 @@ export class PartyWorkService {
 				const order = take.has(id) ? await this.orders.findById(id) : null;
 				if (order) {
 					const next = { ...orderForBuyer(order, was, is, at), updatedAt: at };
-					await this.orders.update(next, order.revision ?? 0, context);
+					await this.orders.update(next, order.revision, context);
 					done.took.push(order.orderNumber);
 				}
 				continue;

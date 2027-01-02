@@ -390,11 +390,11 @@ async function withPages(rows: Row[]): Promise<CarryingPaper[]> {
 		const found = await (model as Source['model'])
 			.aggregate<{
 				names: string | string[];
-				id: string | null;
+				id: string;
 			}>([{ $match: { [by]: { $in: ids } } }, { $project: { _id: 0, names: `$${by}`, id } }])
 			.session(sessionFrom() ?? null)
 			.exec();
-		for (const row of found) for (const name of [row.names].flat()) shown.set(`${kind}:${name}`, row.id ?? '');
+		for (const row of found) for (const name of [row.names].flat()) shown.set(`${kind}:${name}`, row.id);
 	}
 	return rows.map(({ page, pageId, ...paper }) => {
 		const on = SHOWN_ON[page ?? ''];

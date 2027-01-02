@@ -647,10 +647,10 @@ export class CompanyService implements OnModuleInit {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		return this.step(async (context) => {
 			const before = await this.repository.getProfile(context);
+			if (!before) throw new ConflictException(accountsRefusal('detail_row_unknown'));
 			const now = new Date();
-			const left = detailsWithout(before?.names ?? [], rowId, istDay(now));
-			if (!before || 'problem' in left)
-				throw new ConflictException(accountsRefusal('problem' in left ? left.problem : 'detail_row_unknown'));
+			const left = detailsWithout(before.names ?? [], rowId, istDay(now));
+			if ('problem' in left) throw new ConflictException(accountsRefusal(left.problem));
 			await this.details?.meetIssuing(context);
 			const next = { ...before, names: left.rows, updatedAt: now.toISOString(), updatedBy: actorId };
 			const shown = companyNames(before);

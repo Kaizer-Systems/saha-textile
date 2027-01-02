@@ -490,7 +490,7 @@ export class BusinessesService {
 					now: new Date(),
 					sameCopy: async () => {
 						const stored = await this.businesses.findById(id, context);
-						if ((stored?.revision ?? 0) !== revision) throw new StaleRevisionError('business', id);
+						if (stored?.revision !== revision) throw new StaleRevisionError('business', id);
 					},
 				},
 				context,

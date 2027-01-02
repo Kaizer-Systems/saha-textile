@@ -56,6 +56,11 @@ describe('the company’s names over time', () => {
 		const refused = (code: string) => ({ response: { issues: [expect.objectContaining({ code })] } });
 		await expect(undo('setting.index')).rejects.toMatchObject(refused('company_edit_needed'));
 		await expect(undo('company.edit')).rejects.toMatchObject(refused('detail_row_unknown'));
+		const nobody = routes(undefined, null).controller;
+		const by = { userId: 'adm_1', permissions: ['company.edit'] } as never;
+		await expect(nobody.undoNames('b', { expectedUpdatedAt: null }, by)).rejects.toMatchObject(
+			refused('detail_row_unknown'),
+		);
 	});
 
 	it('are none for a company nobody has saved, or whose names never changed', async () => {

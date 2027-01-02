@@ -91,14 +91,13 @@ export class BooksDocumentsService {
 				},
 				ctx,
 			);
-			const advanceINR = await this.books.advanceHeldINR(write.orderId);
 			const voucher = await this.ledger.post(
 				{
 					date,
 					narration: `Debit note ${number} · extra charge on ${invoice.number}`,
 					lines: invoicePosting({
 						totals: { ...totals, shippingINR: 0 },
-						advanceINR,
+						advanceINR: await this.books.advanceHeldINR(write.orderId),
 						costINR: 0,
 					}).map((row) => ({ ledger: { role: row.role }, locationId: invoice.locationId, ...row })),
 					source: { type: 'debitNote', id, number },
@@ -133,8 +132,8 @@ export class BooksDocumentsService {
 				lines: [line],
 				...totals,
 				voucherId: voucher.id,
-				// Copied values, kept as issued on purpose: the money the order held for it now, and the payments it came from.
-				...(paid ? { paidAhead: paidAheadOf(await paid(), advanceINR, totals.totalINR) } : {}),
+				// Copied values, kept as issued on purpose: how far the order's payments cover the charge by now.
+				...(paid ? { paidAhead: paidAheadOf(await paid(), totals.totalINR) } : {}),
 				createdAt: now.toISOString(),
 				createdBy: actorId,
 			});

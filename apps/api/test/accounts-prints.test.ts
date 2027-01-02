@@ -34,7 +34,7 @@ const EXTRA_CHARGE = {
 	orderId: 'ord_1',
 	totalINR: 9560,
 	createdAt: '2026-11-23T04:00:00.000Z',
-	paidAhead: { amountINR: 0, payments: [] },
+	paidAhead: { amountINR: 0, payments: [], owedBeforeINR: 0 },
 };
 
 function setup() {

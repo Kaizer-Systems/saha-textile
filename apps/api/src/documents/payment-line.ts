@@ -88,23 +88,22 @@ export function paidNow(
 }
 
 /**
- * The money an order held when its extra delivery was charged, as far as it pays the charge, and the payments it came
- * from: the newest first, since the older ones went to what was billed before. Left out when the order held nothing.
+ * How far an order's money had paid its extra delivery charge when the note for it is made. What the order owes includes
+ * the charge, and money goes to the oldest bill first: owing less than the charge, it has paid the rest of it; owing
+ * more, something billed before is open too. The payments it came from are the newest ones, since the older ones went to
+ * what was billed before.
  */
-export function paidAheadOf(
-	paid: Pick<InvoicePaid, 'payments'>,
-	heldINR: number,
-	totalINR: number,
-): NonNullable<DebitNote['paidAhead']> {
-	const amountINR = Math.min(heldINR, totalINR);
+export function paidAheadOf({ payments, dueINR }: InvoicePaid, totalINR: number): NonNullable<DebitNote['paidAhead']> {
+	const open = paise(dueINR) - paise(totalINR);
+	const amountINR = Math.max(-open, 0) / 100;
 	const from: PaperPayment[] = [];
 	let left = paise(amountINR);
-	for (const payment of [...paid.payments].reverse()) {
+	for (const payment of [...payments].reverse()) {
 		if (left <= 0) break;
 		from.unshift(payment);
 		left -= paise(payment.amountINR);
 	}
-	return { amountINR, payments: from };
+	return { amountINR, payments: from, owedBeforeINR: Math.max(open, 0) / 100 };
 }
 
 const nameOf = (payment: PaperPayment): string => {
@@ -189,10 +188,10 @@ export function invoicePaymentLine(
 }
 
 /**
- * A supplementary invoice's Payment line: the money its order held when it was made comes first, then the payments
- * received after it, in the order they came, until they cover its total. Null until they do. Once they do, a later
- * charge, payment or refund never changes it; a receipt that bounced or was entered wrongly never paid anything, so it
- * doesn't count.
+ * A supplementary invoice's Payment line: the money that had paid it when it was made comes first, then the payments
+ * received after it, in the order they came, until they cover its total. What the order owed before it is paid first.
+ * Null until it is covered. Once it is, a later charge, payment or refund never changes the line; a receipt that
+ * bounced or was entered wrongly never paid anything, so it doesn't count.
  */
 export function supplementaryPaymentLine(
 	{
@@ -204,12 +203,16 @@ export function supplementaryPaymentLine(
 	payments: readonly OrderPayment[],
 ): string | null {
 	const covering = [...paidAhead.payments];
+	let before = paise(paidAhead.owedBeforeINR);
 	let left = paise(totalINR) - paise(paidAhead.amountINR);
 	for (const { payment, at } of oldestFirst(order, payments)) {
 		if (left <= 0) break;
 		if (at <= createdAt) continue;
+		const rest = paise(payment.amountINR) - before;
+		before = Math.max(-rest, 0);
+		if (rest <= 0) continue;
 		covering.push(paperPayment(payment));
-		left -= paise(payment.amountINR);
+		left -= rest;
 	}
 	return left > 0 || !covering.length ? null : paidWords(covering, totalINR);
 }

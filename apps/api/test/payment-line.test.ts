@@ -194,7 +194,8 @@ describe('how an order has been paid when its invoice is made', () => {
 describe('a supplementary invoice’s Payment line', () => {
 	const MADE = '2026-12-23T10:00:00.000Z';
 	const after = (minutes: number) => new Date(Date.parse(MADE) + minutes * 60_000).toISOString();
-	const note = (paidAhead: ReturnType<typeof paidAheadOf> = { amountINR: 0, payments: [] }) => ({
+	const unpaid = { amountINR: 0, payments: [], owedBeforeINR: 0 };
+	const note = (paidAhead: ReturnType<typeof paidAheadOf> = unpaid) => ({
 		paidAhead,
 		totalINR: 80,
 		createdAt: MADE,
@@ -223,15 +224,30 @@ describe('a supplementary invoice’s Payment line', () => {
 	it('counts the money the order held when it was made first', () => {
 		const old = paperPayment(before);
 		const recent = paperPayment(payment({ amountINR: 50, reference: 'RECENT' }));
-		const paid = { payments: [old, recent] };
-		expect(paidAheadOf(paid, 0, 80)).toEqual({ amountINR: 0, payments: [] });
-		expect(paidAheadOf(paid, 40, 80)).toEqual({ amountINR: 40, payments: [recent] });
-		expect(paidAheadOf(paid, 2_500, 80)).toEqual({ amountINR: 80, payments: [old, recent] });
-		expect(supplementaryPaymentLine(note(paidAheadOf(paid, 2_500, 80)), null, [before, extra])).toBe(
+		// What the order owes by then, its ₹80 charge included.
+		const ahead = (dueINR: number) => paidAheadOf({ payments: [old, recent], dueINR }, 80);
+		expect(ahead(80)).toEqual(unpaid);
+		expect(ahead(40)).toEqual({ amountINR: 40, payments: [recent], owedBeforeINR: 0 });
+		expect(ahead(0)).toEqual({ amountINR: 80, payments: [old, recent], owedBeforeINR: 0 });
+		expect(supplementaryPaymentLine(note(ahead(0)), null, [before, extra])).toBe(
 			'Paid · UPI (ref FIRST), UPI (ref RECENT)',
 		);
-		expect(supplementaryPaymentLine(note(paidAheadOf(paid, 40, 80)), null, [before])).toBeNull();
-		expect(supplementaryPaymentLine(note({ amountINR: 80, payments: [] }), null, [])).toBeNull();
+		expect(supplementaryPaymentLine(note(ahead(40)), null, [before])).toBeNull();
+		expect(supplementaryPaymentLine(note({ ...unpaid, amountINR: 80 }), null, [])).toBeNull();
+	});
+
+	it('leaves later money to what the order owed before it', () => {
+		const owing = paidAheadOf({ payments: [], dueINR: 200 }, 80);
+		expect(owing).toEqual({ amountINR: 0, payments: [], owedBeforeINR: 120 });
+		const later = (id: string, amountINR: number, minutes: number) =>
+			payment({ id, amountINR, reference: id, recordedAt: after(minutes) });
+		const [first, second, third] = [later('A', 100, 1), later('B', 50, 2), later('C', 50, 3)];
+		expect(supplementaryPaymentLine(note(owing), null, [first])).toBeNull();
+		expect(supplementaryPaymentLine(note(owing), null, [first, second])).toBeNull();
+		// ₹120 went to the older bill, the last ₹20 of it out of B: the rest of B and C paid this one.
+		expect(supplementaryPaymentLine(note(owing), null, [first, second, third])).toBe(
+			'Paid · UPI (ref B), UPI (ref C)',
+		);
 	});
 
 	it('is read from its order as it prints, and nothing is read for another note', async () => {

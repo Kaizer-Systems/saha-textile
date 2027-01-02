@@ -8,6 +8,8 @@ import {
 	LocationModel,
 	LocationStockModel,
 	MongoAdminOrderRepository,
+	MongoDebitNoteRepository,
+	MongoOrderPaymentRepository,
 	MongoRefundVoucherRepository,
 	MongoShipmentRepository,
 	MongoShippingRuleRepository,
@@ -35,6 +37,7 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { CompanyService } from '../src/company/company.service';
+import { invoicePaymentLine, notePaymentLine } from '../src/documents/payment-line';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { ReviewsService } from '../src/media/reviews.service';
@@ -173,12 +176,12 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		);
 		return made.id;
 	};
-	/** The order's stock-out note, every piece good but this item's one, which is torn; then its tax invoice. */
-	const invoicedWithout = async (id: string, torn: Item) => {
+	/** The order's stock-out note, every piece good but this item's one, if any, which is torn; then its tax invoice. */
+	const invoicedWithout = async (id: string, torn: Item | null) => {
 		const desk = service(app, StockOutNotesService);
 		let [note] = (await desk.list(id, owner)) as StockOutNote[];
 		for (const row of note?.rows ?? []) {
-			const bad = row.variantId === torn.variantId;
+			const bad = row.variantId === torn?.variantId;
 			const mark = StockOutRowWrite.parse({
 				check: bad ? 'cant_go' : 'good',
 				reason: bad ? 'damaged' : null,
@@ -331,6 +334,11 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 			['pieces_left_out', banarasi.priceINR],
 		]);
 		expect((await stored(id)).moneyLeft?.settledAt).toBeTruthy();
+		// The one payment was for more than this invoice: it is named without an amount, and stays named as it was.
+		const [{ reference }] = (await new MongoOrderPaymentRepository().listByOrder(id)) as [{ reference: string }];
+		expect((await invoices(id)).map((invoice) => invoicePaymentLine(invoice, 0))).toEqual([
+			`Paid · Bank transfer · ref ${reference}`,
+		]);
 		// The torn piece waits where it was for somebody's decision: giving the money back moves no stock.
 		expect([await place(tant), await place(banarasi)]).toEqual([
 			[STOCK - 1, 0, 0],
@@ -402,5 +410,68 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		expect((await vouchers(id)).map(({ reason, amountINR }) => [reason, amountINR])).toEqual([
 			['pieces_left_out', banarasi.priceINR],
 		]);
+	});
+
+	it('says on each paper how it was paid, and nothing that comes later changes what it says', async () => {
+		const stores = { orders: new MongoAdminOrderRepository(), payments: new MongoOrderPaymentRepository() };
+		const lines = async (id: string) => ({
+			invoices: (await invoices(id)).map((invoice) => invoicePaymentLine(invoice, 0)),
+			notes: await Promise.all(
+				(await new MongoDebitNoteRepository().listForOrder(id)).map((note) => notePaymentLine(note, stores)),
+			),
+		});
+		const pay = async (id: string, amountINR: number, reference: string) =>
+			admin().recordPayment(
+				id,
+				ManualPaymentWrite.parse({
+					method: 'upi',
+					amountINR,
+					reference,
+					receivedOn: today,
+					revision: (await stored(id)).revision,
+				}),
+				ACTOR,
+			);
+		/** Two sarees in two parcels, the second at an extra ₹80 delivery: a supplementary invoice bills it. */
+		const inTwoParcels = async (between: (id: string) => Promise<unknown>) => {
+			const id = await paidOrder([tant, kurta]);
+			const [{ reference }] = (await stores.payments.listByOrder(id)) as [{ reference: string }];
+			await invoicedWithout(id, null);
+			const lineOf = (order: Order, item: Item) => order.lines.find((line) => line.sku === item.sku)?.lineId;
+			const order = await stored(id);
+			await ship(id, { pieces: [{ lineId: lineOf(order, tant), quantity: 1 }], extraDeliveryINR: 80 });
+			await between(id);
+			await admin().addParcel(
+				id,
+				ParcelWrite.parse({
+					shipped: shipped('D300', { lineIds: [lineOf(order, kurta)] }),
+					revision: (await stored(id)).revision,
+				}),
+				ACTOR,
+			);
+			return { id, paid: `Paid · Bank transfer · ref ${reference}` };
+		};
+
+		// The charge is paid after its paper is made: no line until the money covers it, and the line stands from then on.
+		const later = await inTwoParcels(async () => undefined);
+		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: [null] });
+		await pay(later.id, 30, 'UPI1');
+		expect((await lines(later.id)).notes).toEqual([null]);
+		await pay(later.id, 50, 'UPI2');
+		const covered = ['Paid · UPI ₹30.00 (ref UPI1), UPI ₹50.00 (ref UPI2)'];
+		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: covered });
+		const [, ...both] = await stores.payments.listByOrder(later.id);
+		for (const payment of both) await stores.payments.save({ ...payment, state: 'refunded' });
+		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: covered });
+
+		// Paid before the second parcel left: the note keeps the money it found, and names where it came from.
+		const ahead = await inTwoParcels((id) => pay(id, 80, 'UPI3'));
+		const [note] = await new MongoDebitNoteRepository().listForOrder(ahead.id);
+		expect(note?.paidAhead).toEqual({
+			amountINR: 80,
+			payments: [{ method: 'upi', amountINR: 80, reference: 'UPI3' }],
+			owedBeforeINR: 0,
+		});
+		expect(await lines(ahead.id)).toEqual({ invoices: [ahead.paid], notes: ['Paid · UPI · ref UPI3'] });
 	});
 });

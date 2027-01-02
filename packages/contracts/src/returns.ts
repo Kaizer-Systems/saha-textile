@@ -785,12 +785,20 @@ export const DebitNote = z
 		totalINR: z.number().nonnegative(),
 		voucherId: Id.nullable().default(null),
 		/**
-		 * An extra charge: the money the order held when the note was made, as far as it paid the charge, and the payments it
-		 * came from, for the supplementary invoice's Payment line. Copied values, kept as issued on purpose, written with the
-		 * note in its own transaction. The money that came after it is read when the paper is printed. Absent on every other
-		 * note, and on a note made before they were kept, which prints without the line.
+		 * An extra charge: how far the order's money had paid it when the note was made, for the supplementary invoice's
+		 * Payment line. Copied values, kept as issued on purpose, written with the note in its own transaction. The money
+		 * that came after it is read when the paper is printed. Absent on every other note, and on a note made before they
+		 * were kept, which prints without the line.
 		 */
-		paidAhead: z.object({ amountINR: PriceINR, payments: z.array(PaperPayment) }).optional(),
+		paidAhead: z
+			.object({
+				/** The part of the charge already paid, and the payments it came from. */
+				amountINR: PriceINR,
+				payments: z.array(PaperPayment),
+				/** What the order still owed for what was billed before the note: later money goes there first. */
+				owedBeforeINR: PriceINR,
+			})
+			.optional(),
 		createdAt: IsoDateTime,
 		createdBy: Id.nullable().default(null),
 	})

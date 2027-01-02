@@ -4,9 +4,11 @@ import {
 	LocationStockModel,
 	MongoCreditNoteRepository,
 	MongoGeneralLedgerRepository,
+	MongoGiftCardRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
+	MongoTransactionManager,
 	OrderModel,
 	ProductVariantModel,
 	StockHoldModel,
@@ -15,11 +17,13 @@ import {
 	BusinessReceiptWrite,
 	type CreditNote,
 	CreditNoteRefundWrite,
+	type GiftCardLot,
 	GstReturnFilingWrite,
 	GstReturnPrepare,
 	PriceAdjustmentWrite,
 	Product,
 	ProductVariant,
+	PromotionalGiftCardWrite,
 	ReturnCheck,
 	ReturnStart,
 	Shipment,
@@ -28,13 +32,15 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminBusinessReceiptsController } from '../src/admin-orders/admin-orders.controller';
+import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { StockService } from '../src/purchasing/stock.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
-import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
-import { TwoAccounts } from './accuracy/two-accounts';
+import { bootOn, canRun, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
+import { oneWithItsLine } from './accuracy/line-with-step';
+import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
 
 /**
  * Date rules, QG, on the whole API and a real database, worked by hand first. A saree sold on 10 March 2026 for ₹5,250
@@ -179,6 +185,16 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 	};
 	const issue = (note: Pick<CreditNote, 'id' | 'version'>, commercial?: boolean) =>
 		routes().issue(note.id, { version: note.version, ...(commercial === undefined ? {} : { commercial }) }, owner);
+	/** What is there, what the item and its place say they hold, and what its open holds add up to. */
+	const stands = async () => {
+		const stock = (await ProductVariantModel.findById('v_1').lean())?.stock;
+		const place = await LocationStockModel.findById(`v_1:${shop.storeId}`).lean();
+		const open = await StockHoldModel.find({ variantId: 'v_1', status: 'open' }).lean();
+		return {
+			pieces: [stock?.quantity, place?.onHand],
+			held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + hold.quantity, 0)],
+		};
+	};
 
 	it('takes the sale and the goods back, leaves March’s GST paid, and the refund clears the buyer', async () => {
 		const businessId = await sold('cc_goods');
@@ -309,16 +325,6 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 					owner,
 				)
 			).request?.holdId as string;
-		/** What is there, what the item and its place say they hold, and what its open holds add up to. */
-		const stands = async () => {
-			const stock = (await ProductVariantModel.findById('v_1').lean())?.stock;
-			const place = await LocationStockModel.findById(`v_1:${shop.storeId}`).lean();
-			const open = await StockHoldModel.find({ variantId: 'v_1', status: 'open' }).lean();
-			return {
-				pieces: [stock?.quantity, place?.onHand],
-				held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + hold.quantity, 0)],
-			};
-		};
 		const holdOf = (note: CreditNote) => StockHoldModel.findById(note.lines[0]?.holdId).lean();
 		const undone = (note: CreditNote) => routes().debitNote(note.id, { reason: 'The buyer kept the piece' }, owner);
 
@@ -346,6 +352,192 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		expect(await holdOf(held)).toMatchObject({ status: 'released' });
 	});
 
+	/**
+	 * One damaged saree credited, undone and credited again from the same return, until it is right. ₹5,250 was paid for it
+	 * and ₹1,000 of promotional gift card money was spent on it. The first refund gives both back; the money stays with the
+	 * buyer, who owes it again while no note stands, and the promotional money goes off the card when a note is undone, but
+	 * for what was spent of it meanwhile: ₹400 before the first debit note, ₹250 at the very moment of the last one.
+	 */
+	it('a damaged piece credited again after a debit note, and again after the last day: each paper leaves all of it right', async () => {
+		const gifts = service(app, GiftCardsService);
+		const cards = new MongoGiftCardRepository();
+		const transactions = new MongoTransactionManager();
+		const returned = service(app, ReturnsService);
+		const ID = 'cc_again';
+		const businessId = await sold(ID);
+		const { card, code } = await gifts.issuePromotional(
+			PromotionalGiftCardWrite.parse({
+				amountINR: 1_000,
+				reason: 'For a parcel that came late',
+				expiresOn: '2027-12-31',
+			}),
+			ACTOR,
+		);
+		await gifts.add('cus_again', { code });
+		const left = async () => (await cards.lotsOfCard(card.id)).reduce((sum, lot) => sum + lot.leftINR, 0);
+		/** The lines of the card that say a part could not be taken back, oldest first. */
+		const partly = async () =>
+			(await cards.entriesOfCard(card.id))
+				.filter((entry) => entry.notTakenINR)
+				.sort((a, b) => a.at.localeCompare(b.at));
+		/** Promotional money spent on an order of the card's holder, as the checkout takes it. */
+		const spend = (orderId: string, amountINR: number) =>
+			transactions.withTransaction(
+				async (context) => {
+					const lot = (await cards.lotsOfCard(card.id, context)).find(
+						(one) => one.leftINR > 0,
+					) as GiftCardLot;
+					const order = {
+						...(await shop.orderNow(ID)),
+						id: orderId,
+						orderNumber: orderId,
+						userId: 'cus_again',
+					};
+					return gifts.take(order, [{ lot, paise: rs(amountINR) }], { soldTakes: 0 }, context, new Date());
+				},
+				{ apart: true },
+			);
+		const { discounts } = await spend(ID, 1_000);
+		await OrderModel.updateOne({ _id: ID }, { $set: { giftCardDiscounts: discounts } });
+		const paid = (reference: string, receivedOn: string) =>
+			service(app, AdminBusinessReceiptsController).receipt(
+				businessId,
+				BusinessReceiptWrite.parse({ method: 'bankTransfer', amountINR: 5_250, reference, receivedOn }),
+				owner,
+			);
+		const refunded = (note: CreditNote, reference: string) => {
+			shop.minute();
+			const how = { how: 'by_hand', method: 'bank_transfer', ledgerId: shop.bankId, reference };
+			return routes().refund(note.id, CreditNoteRefundWrite.parse(how), owner);
+		};
+		on(DELIVERED);
+		await paid('UTR 600', DELIVERED);
+
+		const empty = await stands();
+		const [pieces, held] = [empty.pieces[0] as number, empty.held[0] as number];
+		/** Everything a credit note or its undoing touches, and that every place that says it says the same. */
+		const all = async (returnId: string) => {
+			const order = await shop.orderNow(ID);
+			const entry = await returned.getReturn(returnId);
+			const standing = (order.promoBacks ?? []).filter((back) => !back.undoneAt);
+			const onCard = await left();
+			expect((await cards.entriesOfCard(card.id)).reduce((sum, { amountINR }) => sum + amountINR, 0)).toBe(
+				onCard,
+			);
+			expect((await cards.getCard(card.id))?.leftINR).toBe(onCard);
+			expect(order.giftCardDiscounts?.[0]?.refundedINR).toBe(
+				standing.reduce((sum, back) => sum + back.amountINR, 0),
+			);
+			return {
+				stock: await stands(),
+				return: [entry.status, entry.creditNoteId],
+				// One piece bought, and one sent back, whichever paper stands.
+				asked: (await returned.view(ID)).returnable.map((line) => [line.bought, line.returnedBefore]),
+				owes: [order.balance?.dueINR, await shop.businesses.receivableINR(businessId)],
+				given: standing.map((back) => back.amountINR),
+				left: onCard,
+			};
+		};
+		const there = { pieces: [pieces + 1, pieces + 1], held: [held + 1, held + 1, held + 1] };
+		const sold5250 = { owes: [5_250, 5_250], stock: empty, asked: [[1, 1]] };
+		const credited = { owes: [0, 0], stock: there, asked: [[1, 1]] };
+
+		const draft = await cameBack(ID, LAST_DAY, 'damaged');
+		const returnId = draft.returnId as string;
+		const again = () => {
+			shop.minute();
+			return returned.fromReturn(returnId, OWNER_ID);
+		};
+		const undo = (note: CreditNote) => routes().debitNote(note.id, { reason: 'Issued for the wrong piece' }, owner);
+		const beforeIt = await shop.trial(LAST_DAY);
+
+		// The first note, in time, and its refund: ₹5,250 by bank and ₹1,000 back on the card.
+		const first = await issue(draft, false);
+		await refunded(first, 'UTR 601');
+		expect(await all(returnId)).toMatchObject({ ...credited, given: [1_000], left: 1_000 });
+		const withNote = await shop.trial(LAST_DAY);
+
+		// ₹400 of it is spent; the debit note, stopped at its last line and then run twice by the driver, is made once.
+		await spend('ord_again_1', 400);
+		shop.minute();
+		const { line } = await oneWithItsLine('debitNote.issue', () => undo(first));
+		expect(line.metadata).toMatchObject({ promoTakenBackINR: 600, promoNotTakenBackINR: 400 });
+		const undone = { ...sold5250, return: ['checked', null], given: [400], left: 0 };
+		expect(await all(returnId)).toEqual(undone);
+		expect(await partly()).toMatchObject([
+			{ kind: 'refund_undone', amountINR: -600, notTakenINR: 400, customerId: 'cus_again', promotional: true },
+		]);
+		// The money refunded stands, and the buyer owes it.
+		expect(moved(beforeIt, await shop.trial(LAST_DAY))).toEqual({ debtors_control: 5_250, [BANK]: -5_250 });
+
+		// The same return credited again, still in time: nothing is left to refund in money, and the rest goes back on the card.
+		const second = await issue(await again(), false);
+		const creditedAgain = { ...credited, given: [400, 600], left: 600 };
+		expect(await all(returnId)).toEqual({ ...creditedAgain, return: ['credit_note', second.id] });
+		expect(moved(withNote, await shop.trial(LAST_DAY))).toEqual({});
+		// Cancelled: as the debit note left it.
+		shop.minute();
+		await routes().cancel(second.id, { reason: 'Issued too early' }, owner);
+		expect(await all(returnId)).toEqual(undone);
+
+		// A third, and its debit note pressed twice at the same moment: undone once.
+		const third = await issue(await again(), false);
+		expect(await all(returnId)).toEqual({ ...creditedAgain, return: ['credit_note', third.id] });
+		shop.minute();
+		const pressed = await Promise.allSettled([undo(third), undo(third)]);
+		expect(pressed.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(await all(returnId)).toEqual(undone);
+
+		// After the last day the same pieces get a commercial note: this paper's own day decides, not the first one's. The
+		// buyer had paid again meanwhile, so this note has money to refund, and the promotional money waits for that.
+		on(LATE);
+		await paid('UTR 602', LATE);
+		const late = await again();
+		expect(late).toMatchObject({ commercial: true, deadline: LAST_DAY });
+		const beforeLate = await shop.trial(LATE);
+		const fourth = await issue(late, true);
+		expect(await all(returnId)).toMatchObject({ stock: there, given: [400], left: 0 });
+		expect(moved(beforeLate, await shop.trial(LATE))).toEqual({
+			sales_returns: 5_000,
+			gst_borne_on_credit_notes: 250,
+			debtors_control: -5_250,
+			stock_in_hand: 3_000,
+			cost_of_goods_sold: -3_000,
+		});
+
+		await refunded(fourth, 'UTR 603');
+		expect(await all(returnId)).toMatchObject(creditedAgain);
+
+		// ₹250 is spent between the debit note's look at the card and its taking: it looks again, and takes what is left.
+		shop.minute();
+		const lotsOfCard = MongoGiftCardRepository.prototype.lotsOfCard;
+		let meanwhile = 0;
+		const looks = vi.spyOn(MongoGiftCardRepository.prototype, 'lotsOfCard').mockImplementation(async function (
+			this: MongoGiftCardRepository,
+			...asked
+		) {
+			const lots = await lotsOfCard.apply(this, asked);
+			meanwhile += 1;
+			if (meanwhile === 1) await spend('ord_again_2', 250);
+			return lots;
+		});
+		await undo(fourth).finally(() => looks.mockRestore());
+		expect(await all(returnId)).toEqual({ ...sold5250, return: ['checked', null], given: [400, 250], left: 0 });
+		expect(await partly()).toMatchObject([
+			{ amountINR: -600, notTakenINR: 400 },
+			{ amountINR: -350, notTakenINR: 250 },
+		]);
+
+		// Credited for good: of the ₹1,000, ₹650 was spent and ₹350 is on the card.
+		const fifth = await issue(await again(), true);
+		expect(await all(returnId)).toEqual({
+			...credited,
+			return: ['credit_note', fifth.id],
+			given: [400, 250, 350],
+			left: 350,
+		});
+	});
+
 	it('is in no GST return: December’s GSTR-1 and GSTR-3B are without all of them', async () => {
 		on(NEXT_MONTH);
 		const gst = service(app, GstReturnsService);
@@ -368,7 +560,16 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		};
 		for (const at of ['03', '04', '05', '06', '07', '08', '09', '10']) await filed(at);
 		// The note issued on the last day is in November's, as it always was.
-		expect(await filed('11')).toContain('CN/26-27/000001');
+		const november = JSON.parse(await filed('11')) as { cdnr: { nt: { ntty: string; nt_num: string }[] }[] };
+		const papers = november.cdnr.flatMap(({ nt }) => nt).map((note) => `${note.ntty} ${note.nt_num}`);
+		// So are the notes of the piece credited again, each with the debit note that undid it; the cancelled one is not.
+		expect(papers.sort()).toEqual([
+			'C CN/26-27/000001',
+			'C CN/26-27/000002',
+			'C CN/26-27/000004',
+			'D DN/26-27/000001',
+			'D DN/26-27/000002',
+		]);
 		const december = await filed('12');
 		expect(december).not.toMatch(/C[NCD]\/26-27/);
 		expect(december).not.toContain('520852');

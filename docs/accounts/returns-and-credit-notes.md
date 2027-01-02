@@ -147,7 +147,9 @@ CGST Act s.34(2) lets a credit note lower GST until a last day. A note issued af
 
 Either way the return goes back to Checked with no credit note on it, in the same transaction, so its pieces can be credited again. The next note is judged by its own day: after the last day to lower GST it is a commercial one, whatever the first one was.
 
-Either way the pieces come out of the place the note put them back at. A damaged piece still on its hold leaves with the hold; one let go since is a free piece and leaves as one. When they are not free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
+Promotional gift card money the note had given back goes off the card again in the same transaction, as far as it is still there. A debit note is never refused for what the buyer has spent: the edit log and the card's history say how much could not be taken back, and that part counts when the same pieces are credited again ([Promotional money on a cancel or a return](../business-flows/gift-cards.md#refunds)).
+
+The pieces come out of the place the note put them back at. A damaged piece still on its hold leaves with the hold; one let go since is a free piece and leaves as one. When they are not free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
 
 ## Reversing a refund
 

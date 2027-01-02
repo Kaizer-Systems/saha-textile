@@ -153,6 +153,10 @@ A refund spreads over the payment's draws, the latest expiry first, never more t
 | Money held for pieces a stock-out note left out, given back       | the share of those pieces (never supplied, so as on a cancel); they stay on the order's lines with their value                       |
 | A credit note's refund                                            | the share of its pieces (returned, never delivered, lost or damaged, or cancelled before they left); a price agreed lower gives none |
 | Reverse this refund                                               | its promotional lots taken back while unspent; refused with `gift_card_spent` once any of it is spent                                |
+| A debit note undoes the credit note, or the note is cancelled     | what is still on its promotional lots taken back; never refused, what was spent stays with the buyer                                 |
+| The same pieces credited again after a debit note                 | their share less what the buyer had spent of it: with the refund, or with the note itself when no money is left to refund            |
+
+When only a part could be taken back, its row in `promoBacks` becomes two: the part taken, marked undone, and the part that was spent, which stands. The card's `refund_undone` entry carries what was missing in `notTakenINR`, its history reads "…; ₹400.00 could not be taken back", and the edit log of the credit note names both amounts. An entry that took nothing is on the card's history only, not on its holder's statement.
 
 A part's share is the promotional money still out in proportion to what the pieces cost against what the order's lines still carry, as checkout spread it over the lines. Gift card and wallet refund vouchers are never paid by bank transfer or tried again at a gateway (`refund_voucher_to_balance`).
 

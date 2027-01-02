@@ -92,6 +92,7 @@ import {
 	noteMovedINR,
 	noteRefundableINR,
 	piecesGoneBefore,
+	samePieces,
 	cancelsPieces,
 	keepsPieces,
 	keptPieceLines,
@@ -116,7 +117,8 @@ import {
 	promoCarryingPaise,
 	promoLeftPaise,
 	promoMeasure,
-	promoShareOf,
+	promoBackTaken,
+	promoShareAgain,
 	refundInPaymentCurrency,
 	refundLedgerRefusal,
 	refundsToGiftCard,
@@ -1742,6 +1744,7 @@ export class ReturnsService {
 					: inForceNow;
 			// A-58, L-06: the order's worth and what it owes follow the note in this same transaction.
 			await this.moneyFollows(next, actorId, now, context);
+			await this.promoBackWithNote(next, actorId, now, context);
 			// S7: the salesman's commission on the pieces that came back is taken back, in this same transaction.
 			await this.commission?.takeBack(next, actorId, now, context);
 			if (note.returnId) {
@@ -1867,10 +1870,12 @@ export class ReturnsService {
 				context,
 			);
 			await this.moneyFollows(next, actorId, now, context);
+			const promo = await this.takePromoOff(note, `creditNoteCancel:${note.id}`, actorId, context, now);
 			// S7: the sale stands again, so the commission this note took back is given back.
 			await this.commission?.restore(next, actorId, now, context);
 			await this.returnToChecked(note, actorId, now, context);
-			await this.log(actorId, 'creditNote.cancel', 'creditNote', id, { reason: write.reason }, context);
+			const why = { reason: write.reason, ...promo };
+			await this.log(actorId, 'creditNote.cancel', 'creditNote', id, why, context);
 			return next;
 		});
 	}
@@ -1933,21 +1938,26 @@ export class ReturnsService {
 	 * cards (pieces returned, never delivered, lost or damaged, or cancelled before they left; a price agreed lower gives
 	 * none), in the refund's own transaction, with the order's record of it. Nothing is posted: the note credited what the
 	 * buyer paid, never the promotional money. Copied values: the draws' `refundedINR` and `promoBacks` on the order follow
-	 * the lots made in this same transaction; the round keys a refund made again after an undo apart from the first.
+	 * the lots made in this same transaction; the round keys a refund made again after an undo apart from the first. Of
+	 * pieces credited before, on a note a debit note undid, what the buyer had spent by then counts towards their share.
 	 */
 	private async promoBack(note: CreditNote, actorId: string | null, now: Date, context: TransactionContext) {
-		const order = await this.order(note.orderId);
+		const { order, backs } = await this.roundPromoBacks(note);
 		const leftPaise = promoLeftPaise(order.giftCardDiscounts);
-		if (!this.giftCards || leftPaise <= 0 || !notePromoBack(note)) return;
+		// Given back with the note itself (`promoBackWithNote`), it is not given once more with a refund of it.
+		if (!this.giftCards || leftPaise <= 0 || !notePromoBack(note) || backs.length) return;
 		const goods = note.lines.filter((line) => !line.delivery);
 		// A price note for cancelled pieces lowers their lines by what was paid for them; a goods note names its pieces.
-		const valuePaise = takesPiecesOffOrder(note)
+		const pieces = takesPiecesOffOrder(note)
 			? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
 			: promoMeasure(
 					order.lines,
 					goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
 				).valuePaise;
-		const sharePaise = promoShareOf({ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise });
+		const { sharePaise, valuePaise } = promoShareAgain(
+			{ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise: pieces },
+			(await this.promoOfUndone(note, order)).filter((back) => !back.undoneAt),
+		);
 		if (sharePaise <= 0) return;
 		const round = refundUndos(note);
 		const given = await this.giftCards.givePromoBack(
@@ -1975,37 +1985,87 @@ export class ReturnsService {
 		);
 	}
 
+	/** B10-PROMO: what the order's earlier notes for these same pieces, undone by a debit note since, had given back. */
+	private async promoOfUndone(note: CreditNote, order: Order): Promise<GiftCardPromoBack[]> {
+		const backs = (order.promoBacks ?? []).filter((back) => back.document?.type === 'creditNote');
+		if (!backs.length) return [];
+		const undone = (await this.notes.listForOrder(order.id)).filter(
+			(other) => other.debitNoteId && samePieces(other, note),
+		);
+		return backs.filter((back) => undone.some((other) => other.id === back.document?.id));
+	}
+
 	/**
-	 * B10-PROMO with B7-ED5: a refund undone takes back the promotional balance its round gave back (refused while any is
-	 * spent) and marks those parts undone on the order, in the undo's transaction, so the next refund gives them afresh.
+	 * B10-PROMO: pieces credited again after a debit note undid their first note. The money for them went back with that
+	 * note and stands, so this one may have nothing left to refund, and no refund would give the promotional share back:
+	 * it goes back with the note itself then, in the note's transaction.
+	 */
+	private async promoBackWithNote(
+		note: CreditNote,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		if (!(await this.promoOfUndone(note, await this.order(note.orderId))).length) return;
+		if (toPaise(await this.refundableINR(note)) <= 0) await this.promoBack(note, actorId, now, context);
+	}
+
+	/**
+	 * B10-PROMO with B7-ED5: the promotional balance a note gave back goes off its cards again, and those parts are marked
+	 * undone on the order in the same transaction, so the next refund gives them afresh. A refund undone is refused while
+	 * any of it is spent; a note undone takes what is still there (`spentStays`), and a part that was spent stays standing.
+	 * Answers what was taken off the cards and what was no longer there, in rupees.
 	 */
 	private async takeBackPromo(
 		note: CreditNote,
-		undoRound: number,
-		actorId: string | null,
+		input: { key: string; by: string | null; spentStays?: boolean },
 		context: TransactionContext,
 		now: Date,
-	): Promise<void> {
+	): Promise<{ takenINR: number; notTakenINR: number }> {
 		const { order, all, backs } = await this.roundPromoBacks(note);
-		if (!backs.length) return;
-		const draws = await (this.giftCards as Pick<GiftCardsService, 'takeBackPromo'>).takeBackPromo(
+		if (!backs.length) return { takenINR: 0, notTakenINR: 0 };
+		const { draws, taken } = await (this.giftCards as Pick<GiftCardsService, 'takeBackPromo'>).takeBackPromo(
 			order,
 			backs,
-			{ key: `creditNote:${note.id}:promo_undone~${undoRound}`, by: actorId },
+			input,
 			context,
 			now,
 		);
-		const undone = new Set(backs);
+		const off = new Map(backs.map((back, at) => [back, taken[at] as number]));
 		const at = now.toISOString();
 		const next: Order = {
 			...order,
 			giftCardDiscounts: draws,
-			promoBacks: all.map((back) => (undone.has(back) ? { ...back, undoneAt: at } : back)),
+			promoBacks: all.flatMap((back) => {
+				const paise = off.get(back);
+				return paise === undefined ? [back] : promoBackTaken(back, paise, at);
+			}),
 		};
 		await refuseStale(
 			() => this.orders.update(next, order.revision, context, metaOf(next)),
 			'Someone else changed this order first',
 		);
+		// A promotion that had ended put nothing on a card, so nothing was taken off one.
+		const onCards = [...off].filter(([back]) => back.lotId);
+		const takenPaise = onCards.reduce((sum, [, paise]) => sum + paise, 0);
+		const gavePaise = onCards.reduce((sum, [back]) => sum + toPaise(back.amountINR), 0);
+		return { takenINR: takenPaise / 100, notTakenINR: (gavePaise - takenPaise) / 100 };
+	}
+
+	/** The promotional balance of a note that is undone whole, and what the edit log says of it: nothing when it gave none. */
+	private async takePromoOff(
+		note: CreditNote,
+		key: string,
+		by: string | null,
+		context: TransactionContext,
+		now: Date,
+	): Promise<{ promoTakenBackINR?: number; promoNotTakenBackINR?: number }> {
+		const input = { key: `${key}:promo`, by, spentStays: true };
+		const { takenINR, notTakenINR } = await this.takeBackPromo(note, input, context, now);
+		return {
+			...(takenINR > 0 ? { promoTakenBackINR: takenINR } : {}),
+			...(notTakenINR > 0 ? { promoNotTakenBackINR: notTakenINR } : {}),
+		};
 	}
 
 	/**
@@ -2214,7 +2274,8 @@ export class ReturnsService {
 					for (const payment of changed) await this.payments.save(payment, context);
 				}
 				// B10-PROMO: the promotional balance it gave back comes back off its cards while whole, as the gift card share.
-				await this.takeBackPromo(note, round, actorId, context, now);
+				const key = `creditNote:${note.id}:promo_undone~${round}`;
+				await this.takeBackPromo(note, { key, by: actorId }, context, now);
 			} else {
 				const voucher = await this.ledger.post(
 					{
@@ -2370,6 +2431,10 @@ export class ReturnsService {
 			const undone = CreditNote.parse({ ...note, debitNoteId: debit.id });
 			await this.saveNote(undone, note.version, context);
 			await this.moneyFollows(undone, actorId, now, context);
+			// The promotional gift card money its refund gave back goes off the card again, as far as it is still there: a
+			// debit note is a tax paper and is never refused for what the buyer has spent. The money refunded stands, and
+			// the buyer owes it.
+			const promo = await this.takePromoOff(note, `debitNote:${debit.id}`, actorId, context, now);
 			// S7: a debit note undoes the credit note, so the commission that note took back is given back.
 			await this.commission?.restore(note, actorId, now, context);
 			await this.returnToChecked(note, actorId, now, context);
@@ -2378,7 +2443,7 @@ export class ReturnsService {
 				'debitNote.issue',
 				'creditNote',
 				note.id,
-				{ number, debitNoteId: debit.id, reason: write.reason },
+				{ number, debitNoteId: debit.id, reason: write.reason, ...promo },
 				context,
 			);
 			return debit;

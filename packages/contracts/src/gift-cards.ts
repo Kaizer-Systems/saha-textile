@@ -573,6 +573,8 @@ export const GiftCardEntry = z.object({
 	/** Who, in words, for "Added gift card from Rohan", "Sold to Ananya Das", "Added to Priya Sharma's account". */
 	party: z.string().nullable().default(null),
 	note: z.string().max(300).default(''),
+	/** Promotional money a debit note could not take back, because it was no longer on the card. */
+	notTakenINR: z.number().positive().optional(),
 	/** One entry per document and kind, so a retry never moves money twice. */
 	key: z.string().min(1).max(200),
 	at: IsoDateTime,
@@ -812,8 +814,9 @@ export type GiftCardRefundLot = z.infer<typeof GiftCardRefundLot>;
  * some of its pieces are cancelled, or pieces come back on a credit note that is refunded. It goes back to the same card
  * as a new promotional lot usable until the date of the lot it was drawn from, never a fresh one; when that date has
  * passed on the day, nothing usable can come back and it is kept as ended. Never money, so nothing is posted. Kept on the
- * order as issued on purpose: the day, the card and the date it went back with; only an undo of its credit note's refund
- * marks it later.
+ * order as issued on purpose: the day, the card and the date it went back with; only an undo of its credit note's refund,
+ * or of the note itself, marks it later. A debit note takes back what is still on the card: a part that was spent stays as
+ * a row of its own.
  */
 export const GiftCardPromoBack = z.object({
 	/** The promotional lot it was drawn from at checkout, and its card. */
@@ -841,7 +844,7 @@ export const GiftCardPromoBack = z.object({
 	on: IsoDate,
 	at: IsoDateTime,
 	by: Id.nullable(),
-	/** B7-ED5: its credit note's refund was undone: taken back off the card (or, ended, simply undone). */
+	/** B7-ED5: its credit note or that note's refund was undone: taken back off the card (or, ended, simply undone). */
 	undoneAt: IsoDateTime.nullable().default(null),
 });
 export type GiftCardPromoBack = z.infer<typeof GiftCardPromoBack>;

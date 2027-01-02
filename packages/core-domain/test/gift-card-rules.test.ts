@@ -1,4 +1,4 @@
-import type { GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
+import type { GiftCardDraw, GiftCardLot, GiftCardPromoBack } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -30,9 +30,11 @@ import {
 	paymentDraws,
 	leftOutPieces,
 	promoBackShares,
+	promoBackTaken,
 	promoCarryingPaise,
 	promoLeftPaise,
 	promoMeasure,
+	promoShareAgain,
 	promoShareOf,
 	promotionEnded,
 	refundableINR,
@@ -424,6 +426,38 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(promoCarryingPaise({ lines, promoBacks: [back({ valueINR: 9_000 })] as never })).toBe(0);
 		// Pieces left out stay on the lines too.
 		expect(promoCarryingPaise({ lines, promoBacks: [back({ reason: 'pieces_left_out' })] as never })).toBe(162_500);
+	});
+
+	it('gives pieces credited again their share less what the buyer had spent of it', () => {
+		// Two pieces at ₹1,625 each, ₹1,750 of promotional money: ₹875 a piece.
+		const piece = { leftPaise: 175_000, carryingPaise: 325_000, valuePaise: 162_500 };
+		expect(promoShareAgain(piece, [])).toEqual({ sharePaise: 87_500, valuePaise: 162_500 });
+		// ₹375 of it, worth ₹696.43 of the piece, stayed with the buyer: ₹500 goes back, for the rest of the piece.
+		const kept = { amountINR: 375, valueINR: 696.43 };
+		const after = { ...piece, leftPaise: 137_500, carryingPaise: 325_000 - 69_643 };
+		expect(promoShareAgain(after, [kept])).toEqual({ sharePaise: 50_000, valuePaise: 92_857 });
+		// All of it spent: nothing goes back a second time.
+		const all = { amountINR: 875, valueINR: 1_625 };
+		expect(promoShareAgain({ leftPaise: 87_500, carryingPaise: 162_500, valuePaise: 162_500 }, [all])).toEqual({
+			sharePaise: 0,
+			valuePaise: 0,
+		});
+		// Fewer pieces than before never take money off the card.
+		expect(promoShareAgain({ leftPaise: 87_500, carryingPaise: 162_500, valuePaise: 10_000 }, [all])).toEqual({
+			sharePaise: 0,
+			valuePaise: 0,
+		});
+	});
+
+	it('splits a give-back into what went off its card again and what had been spent', () => {
+		const at = '2026-12-23T00:00:00.000Z';
+		const back = { amountINR: 875, valueINR: 1_625, lotId: 'gcl_1', undoneAt: null } as GiftCardPromoBack;
+		expect(promoBackTaken(back, 87_500, at)).toEqual([{ ...back, undoneAt: at }]);
+		expect(promoBackTaken(back, 0, at)).toEqual([back]);
+		expect(promoBackTaken(back, 50_000, at)).toEqual([
+			{ ...back, amountINR: 500, valueINR: 928.57, undoneAt: at },
+			{ ...back, amountINR: 375, valueINR: 696.43 },
+		]);
 	});
 
 	it('lists the pieces stock-out notes left out, line by line', () => {

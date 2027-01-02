@@ -32,6 +32,7 @@ import {
 	restockCost,
 	returnTaken,
 	returnWindow,
+	samePieces,
 } from '../src/invoicing/credit-note-rules';
 import { missingRoles } from '../src/ledger/roles';
 import { PAPER_KINDS } from '../src/orders/numbering';
@@ -527,6 +528,21 @@ describe('what still stands and what may come back', () => {
 		expect(creditNoteStands({ status: 'issued', debitNoteId: null })).toBe(true);
 		expect(creditNoteStands({ status: 'cancelled' })).toBe(false);
 		expect(creditNoteStands({ status: 'issued', debitNoteId: 'dn_1' })).toBe(false);
+	});
+
+	it('two notes are for the same pieces by their return, their parcel, or a line they share', () => {
+		const note = (patch: Record<string, unknown> = {}) =>
+			({ returnId: null, shipmentId: null, lines: [{ lineId: 'l1' }], ...patch }) as never;
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		// Two returns of one line never hold the same pieces.
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_1' }))).toBe(true);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		expect(samePieces(note(), note({ lines: [{ lineId: 'l2' }] }))).toBe(false);
+		// The delivery line of a note is no piece.
+		const delivery = { lines: [{ lineId: '', delivery: true }] };
+		expect(samePieces(note(delivery), note(delivery))).toBe(false);
 	});
 
 	it('a piece sold as not returnable comes back for a fault, never for a change of mind', () => {

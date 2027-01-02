@@ -248,7 +248,7 @@ export class GiftCardsService {
 				until: null,
 				party: null,
 				...input,
-				amountINR: OUT.has(input.kind) ? -amount : amount,
+				amountINR: OUT.has(input.kind) ? 0 - amount : amount,
 			},
 			context,
 		);
@@ -1224,29 +1224,39 @@ export class GiftCardsService {
 	 * B7-ED5 for B10-PROMO (the approved rule "Gift card: only while the new lot is unspent"): a credit note's refund
 	 * undone takes its promotional lots back off the cards while whole, in the undo's own transaction: each lot emptied
 	 * (refused, `credit_note_refund_undo_refused:gift_card_spent`, when any of it went meanwhile), its card refreshed, a promotional `refund_undone` entry
-	 * once per key. Returns the order's draws with what came back lowered again by every part (an ended one too, so the
-	 * next refund works it out afresh); the caller marks the parts undone on the order in this same transaction.
+	 * once per key. A credit note undone by a debit note takes back what is still on the lot (`spentStays`) and is never
+	 * refused: its entry says how much was no longer there, and one that took nothing stays off the holder's statement.
+	 * Returns what came off each part in paise (all of an ended one, so the next refund works it out afresh) and the
+	 * order's draws lowered by it; the caller marks the parts undone on the order in this same transaction.
 	 */
 	async takeBackPromo(
 		order: Pick<Order, 'id' | 'orderNumber' | 'giftCardDiscounts'>,
 		backs: readonly GiftCardPromoBack[],
-		input: { key: string; by: string | null },
+		input: { key: string; by: string | null; spentStays?: boolean },
 		context: TransactionContext,
 		now: Date,
-	): Promise<GiftCardDraw[]> {
+	): Promise<{ draws: GiftCardDraw[]; taken: number[] }> {
 		const today = istDay(now);
 		const at = now.toISOString();
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
+		const taken: number[] = [];
 		for (const back of backs) {
-			const draw = draws.find((d) => d.lotId === back.drawLotId);
-			if (draw) draw.refundedINR = rupees(Math.max(0, paise(draw.refundedINR) - paise(back.amountINR)));
-			if (!back.lotId) continue;
+			const asked = paise(back.amountINR);
 			const key = `${input.key}:${back.lotId}`;
-			if (await this.cards.findEntryByKey(key, context)) continue;
-			if (!(await this.cards.takeFromLot(back.lotId, paise(back.amountINR), context)))
+			const earlier = back.lotId ? await this.cards.findEntryByKey(key, context) : null;
+			const off = earlier
+				? paise(-earlier.amountINR)
+				: back.lotId && input.spentStays
+					? await this.leftOnLot(back.cardId, back.lotId, context)
+					: asked;
+			taken.push(off);
+			const draw = draws.find((d) => d.lotId === back.drawLotId);
+			if (draw) draw.refundedINR = rupees(Math.max(0, paise(draw.refundedINR) - off));
+			if (!back.lotId || earlier) continue;
+			if (off > 0 && !(await this.cards.takeFromLot(back.lotId, off, context)))
 				throw new ConflictException(accountsRefusal('credit_note_refund_undo_refused:gift_card_spent'));
 			const card = await this.refresh(back.cardId, today, context);
-			const holder = card.heldBy?.customerId ?? null;
+			const holder = off > 0 ? (card.heldBy?.customerId ?? null) : null;
 			await this.entry(
 				{
 					cardId: card.id,
@@ -1255,7 +1265,8 @@ export class GiftCardsService {
 					customerId: holder,
 					kind: 'refund_undone',
 					promotional: true,
-					amountINR: back.amountINR,
+					amountINR: rupees(off),
+					...(asked > off ? { notTakenINR: rupees(asked - off) } : {}),
 					cardBalanceINR: card.leftINR,
 					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
 					orderId: order.id,
@@ -1268,7 +1279,13 @@ export class GiftCardsService {
 				context,
 			);
 		}
-		return draws;
+		return { draws, taken };
+	}
+
+	/** What a card's lot still holds, in paise. */
+	private async leftOnLot(cardId: string, lotId: string, context: TransactionContext): Promise<number> {
+		const lot = (await this.cards.lotsOfCard(cardId, context)).find((row) => row.id === lotId);
+		return paise(lot?.leftINR ?? 0);
 	}
 
 	/* ------------------------------------------------------------------ the shopper's views */

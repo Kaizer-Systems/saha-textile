@@ -5,6 +5,7 @@ import type {
 	GiftCardDraw,
 	GiftCardLot,
 	GiftCardLotWhy,
+	GiftCardPromoBack,
 	GiftCardRefundLot,
 	GiftCardStatus,
 	OrderGiftCard,
@@ -338,6 +339,40 @@ export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): 
 		.filter((back) => STAYING.has(back.reason) && !back.undoneAt)
 		.reduce((sum, back) => sum + paise(back.valueINR), 0);
 	return Math.max(0, promoMeasure(order.lines, []).carryingPaise - credited);
+}
+
+/**
+ * The promotional share of pieces credited again after a debit note undid their first credit note. What the buyer had
+ * spent by then stayed with them (`kept`), so it counts towards the pieces' share and only the rest goes back now. The
+ * share is worked out as if none of it had gone back before.
+ */
+export function promoShareAgain(
+	input: { leftPaise: number; carryingPaise: number; valuePaise: number },
+	kept: readonly Pick<GiftCardPromoBack, 'amountINR' | 'valueINR'>[],
+): { sharePaise: number; valuePaise: number } {
+	const had = kept.reduce((sum, back) => sum + paise(back.amountINR), 0);
+	const value = kept.reduce((sum, back) => sum + paise(back.valueINR), 0);
+	const all = promoShareOf({
+		...input,
+		leftPaise: input.leftPaise + had,
+		carryingPaise: input.carryingPaise + value,
+	});
+	return { sharePaise: Math.max(0, all - had), valuePaise: Math.max(0, input.valuePaise - value) };
+}
+
+/**
+ * A give-back once `takenPaise` of it went off its card again: that part undone on `at`, the rest still standing with the
+ * holder who had spent it, each with its part of what the pieces cost.
+ */
+export function promoBackTaken(back: GiftCardPromoBack, takenPaise: number, at: string): GiftCardPromoBack[] {
+	const all = paise(back.amountINR);
+	if (takenPaise >= all) return [{ ...back, undoneAt: at }];
+	if (takenPaise <= 0) return [back];
+	const value = Math.round((paise(back.valueINR) * takenPaise) / all);
+	return [
+		{ ...back, amountINR: rupees(takenPaise), valueINR: rupees(value), undoneAt: at },
+		{ ...back, amountINR: rupees(all - takenPaise), valueINR: rupees(paise(back.valueINR) - value) },
+	];
 }
 
 /** B10-PROMO: the pieces stock-out notes left out of an order's lines (never supplied), for `promoMeasure`. */

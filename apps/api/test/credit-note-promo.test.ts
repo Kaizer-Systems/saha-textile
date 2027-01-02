@@ -113,6 +113,8 @@ const back = (patch: Partial<GiftCardPromoBack> = {}): GiftCardPromoBack => ({
 
 interface Options {
 	note?: CreditNote;
+	/** Another credit note of the order, made before it. */
+	earlier?: CreditNote;
 	order?: Order;
 	payments?: Record<string, unknown>[];
 	/** No gift card service wired. */
@@ -123,6 +125,7 @@ interface Options {
 
 function setup(o: Options = {}) {
 	const notes = new Map([['cn_4', o.note ?? noteOf()]]);
+	if (o.earlier) notes.set(o.earlier.id, o.earlier);
 	let order = o.order ?? orderOf();
 	const updates: { next: Order; revision: number }[] = [];
 	const posted: Record<string, unknown>[] = [];
@@ -145,12 +148,13 @@ function setup(o: Options = {}) {
 			}),
 		),
 		promoLotsWhole: vi.fn(async () => o.whole ?? true),
-		takeBackPromo: vi.fn(async (from: Order, backs: GiftCardPromoBack[]) =>
-			(from.giftCardDiscounts ?? []).map((d) => ({
+		takeBackPromo: vi.fn(async (from: Order, backs: GiftCardPromoBack[]) => ({
+			draws: (from.giftCardDiscounts ?? []).map((d) => ({
 				...d,
 				refundedINR: d.refundedINR - backs.reduce((sum, b) => sum + b.amountINR, 0),
 			})),
-		),
+			taken: backs.map((b) => b.amountINR * 100),
+		})),
 	};
 	const service = new ReturnsService(
 		{
@@ -294,6 +298,34 @@ describe('B10-PROMO: a credit note’s refund gives the promotional share of its
 		await again.service.refund('cn_4', byHand, 'adm_1', NOW);
 		expect(again.gift.givePromoBack.mock.calls[0]?.[2]).toMatchObject({ key: 'creditNote:cn_4:promo~1', round: 1 });
 		expect(again.order().promoBacks).toHaveLength(2);
+	});
+
+	it('of pieces credited again after a debit note, gives back what the buyer had not spent already', async () => {
+		const undone = noteOf({ id: 'cn_3', number: 'CN/26-27/000003', debitNoteId: 'dn_1' });
+		const document = { type: 'creditNote' as const, id: 'cn_3', number: 'CN/26-27/000003' };
+		// The first note gave ₹875: the debit note took ₹500 of it off the card again, ₹375 had been spent.
+		const promoBacks = [
+			back({ document, amountINR: 500, valueINR: 928.57, undoneAt: NOW.toISOString() }),
+			back({ document, amountINR: 375, valueINR: 696.43 }),
+		];
+		const [draw] = orderOf().giftCardDiscounts ?? [];
+		const order = orderOf({
+			promoBacks,
+			giftCardDiscounts: [{ ...(draw as NonNullable<typeof draw>), refundedINR: 375 }],
+		});
+		const made = setup({ earlier: undone, order });
+		await made.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(made.gift.givePromoBack.mock.calls[0]?.[1]).toBe(50_000);
+		expect(made.gift.givePromoBack.mock.calls[0]?.[2]).toMatchObject({ valuePaise: 92_857 });
+		expect(made.order().giftCardDiscounts?.[0]?.refundedINR).toBe(875);
+		// Other pieces' note, undone too, takes nothing off this one's share.
+		const other = setup({ earlier: { ...undone, returnId: 'ret_1' }, note: noteOf({ returnId: 'ret_2' }), order });
+		await other.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(other.gift.givePromoBack.mock.calls[0]?.[2]).toMatchObject({ valuePaise: 162_500 });
+		// What went back with the note itself does not go back once more with a refund of it.
+		const given = setup({ order: orderOf({ promoBacks: [back()] }) });
+		await given.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(given.gift.givePromoBack).not.toHaveBeenCalled();
 	});
 
 	it('gives it back on every way a refund is paid: one per payment, all to the gift cards, and paid elsewhere', async () => {

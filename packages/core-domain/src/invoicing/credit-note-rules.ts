@@ -173,6 +173,20 @@ export function creditNoteStands(note: { status: string; debitNoteId?: string | 
 	return note.status !== 'cancelled' && !note.debitNoteId;
 }
 
+/**
+ * Whether two credit notes are for the same pieces: both of one return, both of one parcel, or, where one of them was made
+ * without either, for a line they share. Two returns never hold the same pieces.
+ */
+export function samePieces(one: NotePieces, other: NotePieces): boolean {
+	if (one.returnId && other.returnId) return one.returnId === other.returnId;
+	if (one.shipmentId && other.shipmentId) return one.shipmentId === other.shipmentId;
+	const lines = new Set(one.lines.filter((line) => !line.delivery).map((line) => line.lineId));
+	return other.lines.some((line) => !line.delivery && lines.has(line.lineId));
+}
+type NotePieces = Pick<CreditNote, 'returnId' | 'shipmentId'> & {
+	lines: readonly Pick<CreditNoteLine, 'lineId' | 'delivery'>[];
+};
+
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
 	deliveredOn: string | null,

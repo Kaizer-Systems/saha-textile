@@ -294,7 +294,10 @@ describe('ImageUpload one picture only', () => {
 describe('YouTubeVideoField', () => {
 	const render = (value: string | null = null) => {
 		const gateway = { validate: vi.fn(() => of<unknown>({ title: 'Video', videoId: 'abc' })) };
-		const fixture = bare(YouTubeVideoField, [{ provide: YouTubeGateway, useValue: gateway }]);
+		const fixture = bare(YouTubeVideoField, [
+			{ provide: YouTubeGateway, useValue: gateway },
+			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+		]);
 		const control = new FormControl<string | null>(value);
 		fixture.componentRef.setInput('control', control);
 		return { fixture, field: fixture.componentInstance, gateway, control };
@@ -337,7 +340,7 @@ describe('YouTubeVideoField', () => {
 		expect(control.errors).toEqual({ youtubeNotValidated: true });
 		gateway.validate.mockReturnValueOnce(throwError(() => new Error('down')));
 		await field.validate();
-		expect(field.error()).toBe('The video could not be checked.');
+		expect(field.error()).toBe('product_video_check_failed');
 		expect(field.checking()).toBe(false);
 	});
 });

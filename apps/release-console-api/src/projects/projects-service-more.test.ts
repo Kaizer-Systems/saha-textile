@@ -124,7 +124,7 @@ describe('projects: keys', () => {
 		const signedOut = await projects.checkKeyNow('acme', 'gh-cli');
 		expect(signedOut.note).toBe('The GitHub CLI is not signed in where the console runs.');
 		await expect(projects.checkKeyNow('acme', 'nope')).rejects.toThrow('No key nope.');
-		await expect(projects.removeKey('acme', 'nope')).rejects.toThrow('No key nope.');
+		expect(() => projects.removeKey('acme', 'nope')).toThrow('No key nope.');
 	});
 
 	it('unlinks a key from every slot that holds it, in this project only', async () => {
@@ -143,7 +143,7 @@ describe('projects: keys', () => {
 		projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'cloud', slotId: 'do', keyIds: ['k1'] });
 		// A key checked again knows which repositories read with it.
 		expect((await projects.checkKeyNow('acme', 'k1')).id).toBe('k1');
-		await projects.removeKey('acme', 'k1');
+		projects.removeKey('acme', 'k1');
 		const shop = projects.repository('acme', 'shop').repo;
 		expect([shop.sourceCode.keyId, shop.edge[0]?.keyIds, shop.secrets[0]?.keyIds, shop.cloud[0]?.keyIds]).toEqual([
 			null,

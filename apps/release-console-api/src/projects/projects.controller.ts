@@ -73,7 +73,7 @@ export class ProjectsController {
 	/**
 	 * Owner msg 66: on the console's server a project setting decides where a later confirmed change lands (which key,
 	 * repository, environment or domain), so it takes the device check first and is audited once made. On the Mac
-	 * nothing changes. Answers what records the change once it is made.
+	 * nothing changes. Answers what records the change in the same step.
 	 */
 	private check(req: Req, body: unknown, what: string): (project: string) => void {
 		if (this.settings.mode !== 'server') return () => undefined;
@@ -91,18 +91,22 @@ export class ProjectsController {
 	add(@Req() req: Req, @Body() body: unknown): Project {
 		const input = parseBody(newProjectSchema, body);
 		const done = this.check(req, body, `add the project ${input.name}`);
-		const project = this.projects.add(input);
-		done(project.id);
-		return project;
+		return this.store.step(() => {
+			const project = this.projects.add(input);
+			done(project.id);
+			return project;
+		});
 	}
 
 	@Delete('projects/:id')
 	@HttpCode(200)
-	async remove(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<{ ok: true }> {
+	remove(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): { ok: true } {
 		const done = this.check(req, body, `remove the project ${id}`);
-		await this.projects.remove(id);
+		this.store.step(() => {
+			this.projects.remove(id);
+			done(id);
+		});
 		this.attention.forget(id);
-		done(id);
 		return { ok: true };
 	}
 
@@ -110,9 +114,8 @@ export class ProjectsController {
 	async storeKey(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<KeyRef> {
 		const input = parseBody(linkKeySchema, body);
 		const done = this.check(req, body, `link the key ${input.label} (${input.id})`);
-		const ref = await this.projects.linkKey(id, input);
+		const ref = await this.projects.linkKey(id, input, () => done(id));
 		this.attention.forget(id);
-		done(id);
 		return ref;
 	}
 
@@ -126,16 +129,18 @@ export class ProjectsController {
 
 	@Delete('projects/:id/keys/:keyId')
 	@HttpCode(200)
-	async removeKey(
+	removeKey(
 		@Req() req: Req,
 		@Param('id') id: string,
 		@Param('keyId') keyId: string,
 		@Body() body: unknown,
-	): Promise<{ ok: true }> {
+	): { ok: true } {
 		const done = this.check(req, body, `unlink the key ${keyId}`);
-		await this.projects.removeKey(id, keyId);
+		this.store.step(() => {
+			this.projects.removeKey(id, keyId);
+			done(id);
+		});
 		this.attention.forget(id);
-		done(id);
 		return { ok: true };
 	}
 
@@ -144,9 +149,11 @@ export class ProjectsController {
 		const input = parseBody(slotKeysSchema, body);
 		const keys = input.keyIds.join(', ') || 'no key';
 		const done = this.check(req, body, `set ${input.repositoryId}’s ${input.slot} to ${keys}`);
-		const project = this.projects.setSlotKeys(id, input);
+		const project = this.store.step(() => {
+			done(id);
+			return this.projects.setSlotKeys(id, input);
+		});
 		this.attention.forget(id);
-		done(id);
 		return project;
 	}
 
@@ -154,9 +161,11 @@ export class ProjectsController {
 	addRepository(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Project {
 		const input = parseBody(repositorySchema, body);
 		const done = this.check(req, body, `add the repository ${input.name}`);
-		const project = this.projects.addRepository(id, input);
+		const project = this.store.step(() => {
+			done(id);
+			return this.projects.addRepository(id, input);
+		});
 		this.attention.forget(id);
-		done(id);
 		return project;
 	}
 
@@ -169,9 +178,11 @@ export class ProjectsController {
 	): Project {
 		const input = parseBody(repositorySchema, body);
 		const done = this.check(req, body, `change the repository ${repoId} (its keys, environments and domains)`);
-		const project = this.projects.updateRepository(id, repoId, input);
+		const project = this.store.step(() => {
+			done(id);
+			return this.projects.updateRepository(id, repoId, input);
+		});
 		this.attention.forget(id);
-		done(id);
 		return project;
 	}
 
@@ -184,9 +195,11 @@ export class ProjectsController {
 		@Body() body: unknown,
 	): Project {
 		const done = this.check(req, body, `remove the repository ${repoId}`);
-		const project = this.projects.removeRepository(id, repoId);
+		const project = this.store.step(() => {
+			done(id);
+			return this.projects.removeRepository(id, repoId);
+		});
 		this.attention.forget(id);
-		done(id);
 		return project;
 	}
 

@@ -38,9 +38,12 @@ function routes(mode: 'server' | 'mac') {
 	const session = lock.setup(PIN);
 	const projects = {
 		add: vi.fn(() => ({ id: 'acme' })),
-		remove: vi.fn(async () => undefined),
-		linkKey: vi.fn(async () => ({ id: 'do' })),
-		removeKey: vi.fn(async () => undefined),
+		remove: vi.fn(),
+		linkKey: vi.fn(async (_project: string, _key: unknown, also: () => void) => {
+			also();
+			return { id: 'do' };
+		}),
+		removeKey: vi.fn(),
 		setSlotKeys: vi.fn(() => ({ id: 'acme' })),
 		addRepository: vi.fn(() => ({ id: 'acme' })),
 		updateRepository: vi.fn(() => ({ id: 'acme' })),
@@ -97,7 +100,11 @@ describe('project settings on the console’s server', () => {
 		const { c, projects, req } = routes('server');
 		for (const call of calls(c, req, PIN)) await call();
 		for (const fn of Object.values(projects)) expect(fn).toHaveBeenCalledTimes(1);
-		expect(projects.linkKey).toHaveBeenCalledWith('acme', expect.not.objectContaining({ pin: PIN }));
+		expect(projects.linkKey).toHaveBeenCalledWith(
+			'acme',
+			expect.not.objectContaining({ pin: PIN }),
+			expect.any(Function),
+		);
 		expect(
 			store
 				.auditEntries('acme', 20)

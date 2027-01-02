@@ -62,12 +62,14 @@ export class ReasonPopup {
 	}
 
 	canConfirm(): boolean {
+		const ask = this.ask();
+		if (!ask) return false;
 		const typed = this.reason().trim().length;
-		const { least = MIN_REASON, optional = false } = this.ask() ?? {};
+		const { least = MIN_REASON, optional = false } = ask;
 		return (
 			(typed >= least || (typed === 0 && optional)) &&
 			!this.busy() &&
-			this.ask()?.day?.value() !== '' &&
+			ask.day?.value() !== '' &&
 			!this.dayBox()?.invalid()
 		);
 	}

@@ -71,11 +71,13 @@ test('staff choose Active for a customer who never finished signing up: a new li
 	});
 	const stands = () =>
 		withDatabase(async (db) => {
-			const customer = await db.collection<{ _id: string }>('customers').findOne({ _id: id });
+			const customer = await db
+				.collection<{ _id: string; status: string; activatedAt: Date | null }>('customers')
+				.findOne({ _id: id });
 			const open = { userId: id, consumedAt: null, usableUntil: { $gt: new Date() } };
 			return [
-				customer?.['status'],
-				customer?.['activatedAt'],
+				customer?.status,
+				customer?.activatedAt,
 				await db.collection('passwordResetTokens').countDocuments(open),
 			];
 		});

@@ -70,14 +70,14 @@ What is saved is answered as saved, also while Redis is away. Where the saved re
 
 Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back. A row of this kind is kept for 30 days.
 
-| Written down with                                     | The job              | Handed over a second time                                                            |
-| ----------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
-| a product, for its first photo                        | `reprocess`, primary | The photo is marked by the run that makes its sizes, so they are not asked for again |
-| a product or an attribute, for a cut left             | `drop-cut`           | The cut has gone                                                                     |
-| a file made private, for its public address           | `purge`              | The CDN forgets it once more; the next visitor is refused by Spaces                  |
-| a new web file name on a photo without versions       | `reprocess`, slug    | The run that gave its files the name made its versions, so it isn't asked for again  |
-| a review's edit or rejection, for the photos that go  | `delete-objects`     | The files have gone                                                                  |
-| a Go Live, a waiting one that goes live, and Put back | `page-warm`          | The queue keeps one job per page and moment; asking for a page changes nothing       |
+| Written down with                                                                                                                                                 | The job              | Handed over a second time                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
+| a product, for its first photo                                                                                                                                    | `reprocess`, primary | The photo is marked by the run that makes its sizes, so they are not asked for again |
+| a product or an attribute, for a cut left                                                                                                                         | `drop-cut`           | The cut has gone                                                                     |
+| a file made private, for its public address                                                                                                                       | `purge`              | The CDN forgets it once more; the next visitor is refused by Spaces                  |
+| a new web file name on a photo without versions                                                                                                                   | `reprocess`, slug    | The run that gave its files the name made its versions, so it isn't asked for again  |
+| a review's edit or rejection, Delete for good, the nightly purge of the Trash, a cancelled upload and an email picture deleted in Clean up, for the files that go | `delete-objects`     | The files have gone                                                                  |
+| a Go Live, a waiting one that goes live, and Put back                                                                                                             | `page-warm`          | The queue keeps one job per page and moment; asking for a page changes nothing       |
 
 The rows of `purge` and `delete-objects` carry the file names and addresses as they were in the step (`WaitingFiles`), on purpose: the record that named them has gone by then or names others. Nobody renames a stored file, and the job asks the records once more, just before it deletes one, whether any of them names it.
 

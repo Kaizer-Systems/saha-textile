@@ -244,6 +244,13 @@ const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'pla
 const stillToSend = (order: Order, parcels: Pick<ParcelProgress, 'canAddParcel'>): boolean =>
 	STILL_HERE.includes(order.status) || parcels.canAddParcel;
 
+/** What the pieces a stock-out note left out come to among the order's goods: they never travel, so need no e-way bill. */
+const goodsLeftOut = (lines: Order['lines']): number =>
+	lines.reduce(
+		(sum, line) => sum + line.lineTotalINR - (shrinkLine(line, line.quantity - leftOutOf(line))?.lineTotalINR ?? 0),
+		0,
+	);
+
 /** The status machine's view of an order. */
 export function machineOrder(
 	order: Order,
@@ -270,7 +277,7 @@ export function machineOrder(
 		placeable: isPlaceable(order.paymentStatus),
 		hasEInvoice: facts.irnMissing === undefined ? !!order.eInvoice : !facts.irnMissing,
 		hasEWayBill: !!order.eWayBill,
-		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
+		goodsINR: round2((order.balance?.goodsINR ?? order.subtotalINR) - goodsLeftOut(order.lines)),
 		packListIncomplete: packListIncomplete(order),
 		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
 		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
@@ -982,7 +989,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// Each request with our link built again for the page's copy box; the stored request holds none.
 			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
-			parcels,
+			parcels: { ...parcels, ...(await this.parcelPlaces(order, shipments)) },
 			payouts: await this.payoutsOf(payments),
 			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
 			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
@@ -1037,6 +1044,27 @@ export class AdminOrdersService implements OnModuleInit {
 				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 9: where each parcel left from, for an order whose parcels left from more than one place. Only the places'
+	 * names, which whoever may open the order may read, also for a place they don't work at.
+	 */
+	private async parcelPlaces(
+		order: Order,
+		shipments: readonly Shipment[],
+	): Promise<Pick<ParcelProgress, 'fromByShipment'>> {
+		const from = shipments.map((shipment) => {
+			const inside = new Set(piecesOf(order.lines, shipment).map((piece) => piece.lineId));
+			const lines = order.lines.filter((line) => line.lineId && inside.has(line.lineId));
+			return { id: shipment.id, places: new Set(lines.flatMap((line) => lineFrom(order, line) ?? [])) };
+		});
+		if (!this.locations || new Set(from.flatMap((parcel) => [...parcel.places])).size < 2) return {};
+		const names = new Map((await this.locations.list()).map((place) => [place.id, place.name]));
+		const named = from.map(
+			({ id, places }) => [id, [...places].flatMap((place) => names.get(place) ?? [])] as const,
+		);
+		return { fromByShipment: Object.fromEntries(named.filter(([, places]) => places.length)) };
 	}
 
 	/**
@@ -2382,8 +2410,11 @@ export class AdminOrdersService implements OnModuleInit {
 		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
 		// quantity (1 of 2 sarees now, the other later).
 		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
-		const going = (line: Order['lines'][number]): number =>
-			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		// A line no parcel counts goes with the whole order (a set's own line), but never one its note left out whole.
+		const going = (line: Order['lines'][number]): number => {
+			if (line.lineId && left.has(line.lineId)) return taking.get(line.lineId) ?? 0;
+			return whole && leftOutOf(line) < line.quantity ? line.quantity : 0;
+		};
 		// OS-10: a parcel takes pieces only from locations the person works at (each line goes from one location).
 		refuseOutside(
 			actor,

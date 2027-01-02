@@ -452,6 +452,32 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(shipped).not.toHaveProperty('pieces');
 		});
 
+		it('has no row for a line its stock-out note left out whole, and counts the others without what was left out', async () => {
+			const { popup, orders } = setup();
+			const order = parcelDetail({ parcels: { leftByLine: { a: 1, c: 1 }, itemsByShipment: {} } });
+			const leftOut = [{ quantity: 1, reason: 'damaged' }];
+			order.order.lines = [
+				line('a', 2, { leftOut }),
+				line('b', 1, { leftOut }),
+				line('c', 1),
+			] as unknown as AdminOrderDetail['order']['lines'];
+			popup.start(order);
+			await settled();
+			pick(popup, 'shipped');
+			expect(popup.pieceRows().map((row) => [row.lineId, row.onOrder, row.earlier, row.left])).toEqual([
+				['a', 1, 0, 1],
+				['c', 1, 0, 1],
+			]);
+			expect([popup.split(), popup.parcelItems()]).toEqual([false, 2]);
+			// One of them waits for a second parcel: only the other good one is named in this one.
+			popup.setCount('c', 0);
+			typed(popup);
+			await popup.save();
+			expect(orders.changeStatus.mock.lastCall?.[1].shipped).toMatchObject({
+				pieces: [{ lineId: 'a', quantity: 1 }],
+			});
+		});
+
 		it('splits by lowering a number, with the extra charge prefilled ₹0 (A2)', async () => {
 			const { popup, orders } = setup();
 			popup.start(parcelDetail());

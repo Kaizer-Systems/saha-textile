@@ -114,7 +114,7 @@ The **E-invoice and e-way bill** card appears on an order that needs either docu
 | Document       | Needed for                                                                                                                            | Button                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | **E-invoice**  | A business's order, once the shop's GSTIN is e-invoice enabled (**Settings › E-invoice and e-way bill**, **E-invoice enabled from**). | **Generate e-invoice**  |
-| **E-way bill** | Goods at or above the value the GST rules set for the journey.                                                                        | **Generate e-way bill** |
+| **E-way bill** | Goods at or above the value the GST rules set for the journey. Pieces left out do not count.                                          | **Generate e-way bill** |
 
 With a connection, the button makes the document and fills in its number. By hand, it opens a pop-up:
 

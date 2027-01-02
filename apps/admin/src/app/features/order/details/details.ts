@@ -445,6 +445,8 @@ export class Details {
 	});
 	/** Picture 17: the Shipments card shows its Delivery challan column once a parcel has one. */
 	readonly challanColumn = computed(() => !!this.detail()?.shipments.some((shipment) => shipment.challans.length));
+	/** Picture 9: the Shipments card says where each parcel left from, once they left from more than one place. */
+	readonly fromColumn = computed(() => !!this.detail()?.parcels?.fromByShipment);
 	/** The Summary's total with the extra delivery added: in rupees, or beside a foreign total in rupees. */
 	readonly summaryTotal = computed(() => {
 		const order = this.order();
@@ -1070,6 +1072,11 @@ export class Details {
 				params: { count: left },
 			});
 		return chips;
+	}
+
+	/** Picture 9: the place a parcel left from, by its name; null while they all left from one, or its own isn't known. */
+	parcelFrom(shipment: Shipment): string | null {
+		return this.detail()?.parcels?.fromByShipment?.[shipment.id]?.join(', ') ?? null;
 	}
 
 	/** OD11 A8: a parcel's pieces, "2 items: 1 × Red Banarasi Katan Silk Saree, 1 × …". */

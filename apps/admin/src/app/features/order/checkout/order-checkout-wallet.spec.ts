@@ -160,6 +160,8 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		expect(page.amount()).toBe('3800');
 		// Cash on delivery collects what is left after the wallet, as the summary's "To pay" says, not the total.
 		expect(page.leftToPayINR()).toBe(3_800);
+		// The payment request asks for the same, and the button names it (picture 28).
+		expect(page.placeWords()).toBe('ord_place_request_amount(₹3,800)');
 		expect(page.walletOwnerName()).toBe('Kavita Iyer');
 		draft.setBuyer({
 			kind: 'business',

@@ -66,6 +66,16 @@ describe('a tax invoice on credit, sold at a counter (picture 22, f4)', () => {
 		expect(plain.values).not.toHaveProperty('salesman');
 		expect(plain.values).not.toHaveProperty('payment');
 	});
+
+	it('prints the order date an invoice was issued with, none on an older one, and numbers the lines in their column', () => {
+		const made = taxInvoiceData({ ...invoice, orderDate: '2026-11-22' }, seller, 'original', null);
+		expect(made.values['orderDate']).toBe('22 Nov 2026');
+		expect(made.rows?.map(({ cells }) => [cells['index'], cells['item']])).toEqual(
+			invoice.lines.map((line, at) => [String(at + 1), line.title]),
+		);
+		// Issued before the day was kept: it prints again without one, as it did.
+		expect(taxInvoiceData(invoice, seller, 'original', null).values).not.toHaveProperty('orderDate');
+	});
 });
 
 describe('a purchase order printed before its prices are agreed', () => {

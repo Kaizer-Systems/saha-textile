@@ -1,5 +1,5 @@
-import type { FaqEntry, ProductQuestion, RatingAggregate, Review } from '@saha-textile/contracts';
-import { dedupeById } from '@saha-textile/core-domain';
+import type { FaqEntry, Order, ProductQuestion, RatingAggregate, Review } from '@saha-textile/contracts';
+import { dedupeById, orderBrought } from '@saha-textile/core-domain';
 import type {
 	FaqFilter,
 	FaqRepository,
@@ -346,24 +346,20 @@ export class MongoReviewRepository implements ReviewRepository {
 	 * which is what makes "verified purchase" mean something.
 	 */
 	async hasVerifiedPurchase(input: { userId: string; productId: string }): Promise<boolean> {
-		const count = await OrderModel.countDocuments({
-			userId: input.userId,
-			'lines.productId': input.productId,
-			status: 'delivered',
-		}).exec();
-		return count > 0;
+		return (await this.findReviewableOrderId(input)) !== null;
 	}
 
 	async findReviewableOrderId(input: { userId: string; productId: string }): Promise<string | null> {
-		const order = await OrderModel.findOne({
+		const orders = await OrderModel.find({
 			userId: input.userId,
 			'lines.productId': input.productId,
 			status: 'delivered',
 		})
 			.sort({ createdAt: -1 })
-			.select('_id')
-			.lean<{ _id: string }>()
+			.select({ lines: 1 })
+			.lean<{ _id: string; lines: Order['lines'] }[]>()
 			.exec();
+		const order = orders.find(({ lines }) => orderBrought(lines, input.productId));
 		return order ? String(order._id) : null;
 	}
 

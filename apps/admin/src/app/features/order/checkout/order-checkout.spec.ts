@@ -134,7 +134,7 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		quote.set(priced());
 		const { page, fixture, gateway, router, draft } = render();
 		fixture.detectChanges();
-		expect(page.placeWords()).toBe('ord_place_paymentLink');
+		expect(page.placeWords()).toBe('ord_place_request_amount');
 		expect(page.canPlace()).toBe(true);
 		await page.place();
 		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: page.key }));

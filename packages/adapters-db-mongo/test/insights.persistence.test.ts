@@ -236,7 +236,7 @@ async function seed(): Promise<void> {
 			productId: `${P}p1`,
 			sku: 'V1',
 			status: 'live',
-			stock: { tracked: true, quantity: 5 },
+			stock: { tracked: true, quantity: 5, held: 1, reserved: 2 },
 			optionSelections: [{ attributeCode: `${P}colour`, termCode: `${P}red` }],
 			priceINR: 2500,
 		}),
@@ -1424,6 +1424,8 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			const v1 = items.find((item) => item.variantId === `${P}v1`);
 			expect(v1).toMatchObject({
 				inStock: 5,
+				// 1 held and 2 kept for orders: 2 can still be sold.
+				freeToSell: 2,
 				onOrder: 6,
 				supplier: { id: `${P}s1`, name: 'Varanasi Weavers' },
 				valueAtCost: 9000,
@@ -1436,6 +1438,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(v2).toMatchObject({
 				title: { en: 'V2' },
 				inStock: 0,
+				freeToSell: 0,
 				supplier: null,
 				leadDays: null,
 				categoryPath: [],

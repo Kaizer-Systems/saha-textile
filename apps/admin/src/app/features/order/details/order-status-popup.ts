@@ -231,15 +231,18 @@ export class OrderStatusPopup {
 			// A piece of a set, or a line with pieces under it, is cancelled with its set, never alone (review A11).
 			if (cancelling && (!!line.parentLineId || lines.some((child) => child.parentLineId === line.lineId)))
 				return [];
-			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : line.quantity);
+			// Pieces left out on a stock-out note go in no parcel, and their money was settled there.
+			const onOrder = line.quantity - (line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
+			if (!onOrder) return [];
+			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : onOrder);
 			return [
 				{
 					lineId: line.lineId,
 					title: line.title['en'] ?? line.sku,
 					sku: line.sku,
 					imageUrl: line.imageUrl ?? null,
-					onOrder: line.quantity,
-					earlier: line.quantity - here,
+					onOrder,
+					earlier: onOrder - here,
 					left: here,
 					// What the buyer paid for each: the line's share after its coupon (review A2).
 					unitINR: (line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity,

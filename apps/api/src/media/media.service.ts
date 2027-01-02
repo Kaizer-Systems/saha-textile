@@ -332,9 +332,13 @@ export class MediaService implements OnModuleInit {
 			if (!renamed || asset.processing.state !== 'ready' || !this.follows) return [];
 			return this.follows.keep([{ type: 'reprocess', assetId, reason: 'slug' }], context);
 		};
-		if (renames && update.slug && this.renamer)
+		if (renames && update.slug && this.renamer) {
 			await this.renamer.rename(actorId, assetId, update.slug, async (context) => void (await save(context)));
-		else await this.follows?.send(await this.step(save));
+		} else {
+			// Saved first, on a line of its own: inside `follows?.send(…)` it wouldn't run without `follows`.
+			const rows = await this.step(save);
+			await this.follows?.send(rows);
+		}
 		return this.get(assetId);
 	}
 

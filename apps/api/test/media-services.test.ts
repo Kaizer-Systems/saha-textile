@@ -386,6 +386,27 @@ describe('MediaService', () => {
 		expect(making.audit.append).not.toHaveBeenCalled();
 	});
 
+	it('saves the words and their line also where nothing that follows a save is wired', async () => {
+		const { assets, roles, storage, queue, audit, browse, folders, storageCheck } = mediaDeps();
+		const bare = new MediaService(
+			assets as never,
+			roles as never,
+			storage as never,
+			queue as never,
+			audit as never,
+			LanguageStore.fixed(['en', 'bn']),
+			browse as never,
+			folders as never,
+			storageCheck as never,
+		);
+		await bare.updateText('a1', 'med_1', { ...renamed, alt: { en: 'A' } });
+		expect(assets.change).toHaveBeenCalledExactlyOnceWith('med_1', { slug: 'new', text: { alt: { en: 'A' } } }, [
+			'ready',
+		]);
+		expect(audit.append).toHaveBeenCalledTimes(1);
+		expect(queue.enqueue).not.toHaveBeenCalled();
+	});
+
 	it('a new web file name on a photo with versions runs like a Replace; a busy one is refused before anything is saved (step 3d)', async () => {
 		const deps = mediaDeps();
 		const withRenamer = (renamer: unknown) =>

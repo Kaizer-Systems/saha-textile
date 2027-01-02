@@ -321,7 +321,7 @@ export interface PayRateChange extends RateChange {
 							</div>
 						}
 					}
-				} @else if (view.isError()) {
+				} @else if (notFound()) {
 					<p class="text-content mb-0 text-center">{{ 'pay_not_found' | transloco }}</p>
 				}
 			</div>
@@ -401,16 +401,19 @@ export class PayPage {
 		queryKey: ['pay-page', this.token()],
 		queryFn: () => firstValueFrom(this.gateway.payPage(this.token() as string)),
 		enabled: !!this.token(),
-		retry: false,
 	}));
 	readonly ready = computed(() => !!this.view.data());
+	/**
+	 * The API's own answer that no such link exists, and nothing else: a lost connection, a time-out or a fault on our
+	 * side says nothing about the link, and is tried again as every read of the shop is (`QUERY_CLIENT`).
+	 */
+	readonly notFound = computed(() => refusalCode(this.view.error()) === 'not_found');
 
 	/* Delivery charges brief Q7: the customer's wallet, with the checkout's step (wallet brief W1–W5, W23), ticked. */
 	readonly walletQuery = injectQuery(() => ({
 		queryKey: ['pay-page-wallet', this.token()],
 		queryFn: () => firstValueFrom(this.gateway.payPageWallet(this.token() as string)),
 		enabled: !!this.token(),
-		retry: false,
 	}));
 	readonly useWallet = signal(true);
 	readonly wallet = computed<CheckoutWallet | null>(() => this.walletQuery.data()?.wallet ?? null);

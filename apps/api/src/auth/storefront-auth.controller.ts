@@ -565,6 +565,8 @@ export class StorefrontAuthController {
 					phoneVerified: consumed.phone.verified,
 					displayName,
 					status: 'active',
+					// With a password, Google or Facebook, on its own page or from checkout: everyone who registers ends here.
+					activatedAt: new Date().toISOString(),
 					// Ignored by `save` — identity links are written below, through the repository
 					// that owns them.
 					identities: [],

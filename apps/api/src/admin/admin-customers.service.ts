@@ -26,6 +26,7 @@ import {
 	type AdminOrderRepository,
 	type CustomerRepository,
 	DuplicateIdentifierError,
+	finishedSigningUp,
 	type OrderRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -50,7 +51,7 @@ export interface TypedAddresses {
 export class AdminCustomersService {
 	constructor(
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
-		@Inject(ActivationLinks) private readonly links: Pick<ActivationLinks, 'make' | 'send'>,
+		@Inject(ActivationLinks) private readonly links: Pick<ActivationLinks, 'end' | 'make' | 'send'>,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Copy check 9: a renamed customer's orders are found by the new name too. */
@@ -201,64 +202,93 @@ export class AdminCustomersService {
 	 * one hands the account to whoever holds the new address, so it is its own audited step that ends sessions and
 	 * warns the old details (`CustomerLifecycleService.changeSignInAddress`), and this method's type refuses them.
 	 *
-	 * One step: the customer, their offers, their orders' search words and the line that says what changed. The form's save
-	 * calls it inside its own, where the copy the form was made from is compared.
+	 * One step: the customer, their links, their offers, their orders' search words and the line that says what changed. The
+	 * form's save calls it inside its own, where the copy the form was made from is compared.
+	 *
+	 * Active is for a customer who finished signing up themselves (`finishedSigningUp`), whatever the account stands at now;
+	 * for anybody else it is refused, and staff send a new link instead (`resendActivation`).
 	 */
 	async update(
 		customerId: string,
 		body: Omit<UpdateCustomerRequest, 'email' | 'phone' | 'expectedUpdatedAt'>,
 		staff: string,
 	): Promise<Customer> {
-		const current = await this.get(customerId);
-
-		const patch: { displayName?: string; status?: UpdateCustomerRequest['status'] } = {};
-		if (body.displayName !== undefined) patch.displayName = body.displayName.trim();
-		if (body.status !== undefined) {
-			// Only the customer's own activation link turns a waiting account on, so nobody skips the terms box.
-			if (body.status === 'active' && current.status === 'pending') {
-				throw domainRefusal(
-					'customer_activation_needed',
-					'The customer turns their account on with their link',
-				);
-			}
-			patch.status = body.status;
-		}
+		const { status } = body;
+		const displayName = body.displayName?.trim();
 
 		return this.log.step(customerLine('customer.update', customerId, staff), async (context) => {
-			const before = await this.customers.findById(customerId);
+			const before = await this.get(customerId);
+			// Nobody skips the terms box: staff can't turn on an account its customer never finished.
+			if (status === 'active' && !finishedSigningUp(before))
+				throw domainRefusal('customer_activation_needed', 'The customer never finished signing up');
+			// An account that is active from before the moment was kept takes it along, or nobody could turn it on again.
+			const activatedAt =
+				before.status === 'active' && !before.activatedAt
+					? (before.createdAt ?? new Date().toISOString())
+					: undefined;
+			const patch = { displayName, status, activatedAt };
 			const updated = await this.customers.update(customerId, patch);
 			if (!updated)
 				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
-			// Offers follow the account: a closed or blocked account stops both, with its own history row.
-			if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
-				await this.consents.accountClosed(customerId);
+			if (status === 'disabled' || status === 'locked') {
+				await this.links.end(customerId);
+				// Offers follow the account: a closed or blocked account stops both, with its own history row.
+				await this.consents?.accountClosed(customerId);
+			}
 			// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
 			// search words; a name sent here joins those words in the same step.
-			if (patch.displayName !== undefined && this.orderSearch)
-				await this.orderSearch.addBuyerSearchName({ customerId }, patch.displayName, context);
+			if (displayName !== undefined && this.orderSearch)
+				await this.orderSearch.addBuyerSearchName({ customerId }, displayName, context);
 			return { result: updated, entityId: customerId, diffs: customerChanges(before, updated) };
 		});
 	}
 
-	/** New activation links, sent once for one press: the older links end in the same step. */
-	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
+	/**
+	 * New activation links for a customer who never finished signing up, sent once for one press: the older links end in the
+	 * same step. An account staff disabled or locked waits for its customer again, or the new link would open nothing.
+	 */
+	async resendActivation(
+		customerId: string,
+		body: ResendCustomerActivationRequest,
+		staff: string,
+	): Promise<Customer> {
 		const { customer, messages } = await addingOnce(
 			this.transactions,
 			'customerActivation',
 			async (context) => {
-				const customer = await this.get(customerId);
-				if (customer.status === 'active') {
+				// Held, so an account disabled at the same moment meets this step and no link of it stays open.
+				const held = await this.customers.hold(customerId, context);
+				if (!held)
+					throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
+				if (held.status === 'active')
 					throw new BadRequestException(
 						codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
 					);
-				}
-				this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
+				if (finishedSigningUp(held))
+					throw new BadRequestException(
+						codedRefusal(
+							'customer_signed_up_before',
+							'The customer finished signing up before',
+							'customer',
+						),
+					);
+				this.assertActivationDestinations(body.activationChannels, held.email, held.phone);
+				const customer = await this.waitingAgain(held, staff);
 				return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
 			},
 			({ messages }) => messages,
 		);
 		await this.links.send(messages);
 		return customer;
+	}
+
+	/** In the caller's step: an account staff disabled or locked is set to wait for its customer, with its line in the log. */
+	private async waitingAgain(held: Customer, staff: string): Promise<Customer> {
+		if (held.status === 'pending') return held;
+		return this.log.step(customerLine('customer.update', held.id, staff), async () => {
+			const waiting = (await this.customers.update(held.id, { status: 'pending' })) as Customer;
+			return { result: waiting, entityId: held.id, diffs: customerChanges(held, waiting) };
+		});
 	}
 
 	async addAddress(customerId: string, body: CreateCustomerAddressRequest): Promise<Customer> {

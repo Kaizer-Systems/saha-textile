@@ -17,7 +17,7 @@ const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; 
 		findAuthStateByEmail: vi.fn(async () => 'by-email' as unknown),
 		findAuthStateById: vi.fn(async () => null as unknown),
 		setPasswordHash: vi.fn(async () => {}),
-		setStatus: vi.fn(async () => {}),
+		activatePending: vi.fn(async () => true),
 		markEmailVerified: vi.fn(async () => true),
 	};
 	const adminAuth = {
@@ -422,7 +422,7 @@ describe('activation', () => {
 			h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'a@example.test' });
 			expect(await h.service.activateCustomer('t', ok)).toBeNull();
 		}
-		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.activatePending).not.toHaveBeenCalled();
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
@@ -430,7 +430,7 @@ describe('activation', () => {
 		token();
 		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'pending', email: 'A@Example.test' });
 		expect(await h.service.activateCustomer('t', ok)).toEqual({ userId: 'cus_1' });
-		expect(h.customerAuth.setStatus).toHaveBeenCalledWith('cus_1', 'active');
+		expect(h.customerAuth.activatePending).toHaveBeenCalledWith('cus_1', expect.any(String));
 		expect(h.customerAuth.markEmailVerified).toHaveBeenCalledWith('cus_1', 'a@example.test');
 	});
 
@@ -438,7 +438,7 @@ describe('activation', () => {
 		token();
 		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'active', email: null });
 		await h.service.activateCustomer('t', ok);
-		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.activatePending).not.toHaveBeenCalled();
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 });

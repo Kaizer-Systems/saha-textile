@@ -791,7 +791,7 @@ export class AuthService {
 			if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
 
 			if (state.status === 'pending') {
-				await this.customerAuth.setStatus(result.userId, 'active');
+				await this.customerAuth.activatePending(result.userId, new Date().toISOString());
 			}
 			if (state.email) {
 				await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));

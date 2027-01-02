@@ -18,6 +18,8 @@ import {
 	MongoPendingContactChangeRepository,
 	MongoTransactionManager,
 	MongoWaitingMessageRepository,
+	PasswordResetTokenModel,
+	WaitingMessageModel,
 } from '@saha-textile/adapters-db-mongo';
 import { type Customer, SavedAddressWrite, type UpdateCustomerRequest } from '@saha-textile/contracts';
 import type { NotificationMessage } from '@saha-textile/core-domain';
@@ -29,6 +31,7 @@ import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { ActivationLinks } from '../src/auth/activation-links';
 import { ContactChangeNotices } from '../src/auth/contact-change-notices';
 import { SettingsLog } from '../src/infra/settings-log';
 import { WaitingMessages } from '../src/infra/waiting-messages';
@@ -56,6 +59,14 @@ const HOME = SavedAddressWrite.parse({
 });
 const geo = { country: async () => INDIA, pin: async () => null, mobileLengths: async () => [10] };
 
+/** The server's keys, the same for every copy: what a link carries, and what the database keeps of it. */
+const KEYS = {
+	hash: (value: string) => `h:${value}`,
+	messageSecrets: (id: string) => [`of ${id}`],
+	findByHash: <T>(value: string, lookup: (hash: string) => Promise<T | null>) => lookup(`h:${value}`),
+	accountLink: (_audience: string, page: string, token: string) => `https://shop.example${page}?token=${token}`,
+};
+
 /** One API copy: the customer page's routes over services and repositories of its own, on the shared database. */
 function copy(sent: NotificationMessage[] = []) {
 	const transactions = new MongoTransactionManager();
@@ -68,8 +79,16 @@ function copy(sent: NotificationMessage[] = []) {
 			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
 		},
 	};
-	const none = {} as never;
-	const directory = new AdminCustomersService(customers, none, none, transactions, null, null, null, log);
+	const waiting = new WaitingMessages(new MongoWaitingMessageRepository());
+	const links = new ActivationLinks(
+		KEYS as never,
+		waiting,
+		notifications,
+		new MongoPasswordResetTokenRepository(),
+		customers,
+		new MongoEmailVerificationTokenRepository(),
+	);
+	const directory = new AdminCustomersService(customers, links, {} as never, transactions, null, null, null, log);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
 		customers,
@@ -81,13 +100,7 @@ function copy(sent: NotificationMessage[] = []) {
 		new MongoPendingContactChangeRepository(),
 		audit,
 		null,
-		new ContactChangeNotices(
-			new WaitingMessages(new MongoWaitingMessageRepository()),
-			notifications,
-			customers,
-			new MongoPendingContactChangeRepository(),
-			audit,
-		),
+		new ContactChangeNotices(waiting, notifications, customers, new MongoPendingContactChangeRepository(), audit),
 	);
 	const offered = { refuseAddress: async () => undefined };
 	const book = new AddressBookService(geo as never, customers, offered, transactions, log);
@@ -97,6 +110,19 @@ function copy(sent: NotificationMessage[] = []) {
 	return {
 		open: (id: string) => route.get(id),
 		save: (id: string, form: UpdateCustomerRequest) => route.update(id, form, staff, { id: 'req-1' } as never),
+		sendLink: (id: string) => route.resend(id, { activationChannels: ['email'] }, staff, {} as never),
+		/** The customer opens the link of this message and accepts the terms: what turns the account on. */
+		openLink: async ({ variables }: NotificationMessage) => {
+			const now = new Date().toISOString();
+			return transactions.withTransaction(async () => {
+				const resets = new MongoPasswordResetTokenRepository();
+				const link = await resets.claimActivation(KEYS.hash(String(variables?.['token'])), now);
+				if (!link) return 'the link doesn’t open';
+				await resets.endActivations(link.userId, now, 'used', link.id);
+				if (await new MongoCustomerAuthRepository().activatePending(link.userId, now)) return 'on';
+				throw new Error('the account does not wait');
+			});
+		},
 		addAddress: (id: string, address: SavedAddressWrite) => addresses.add(id, address, staff),
 		saveAddress: (from: Customer, line1: string, isDefault = false) =>
 			addresses.replace(
@@ -151,7 +177,8 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 	beforeAll(async () => {
 		await connectMongo();
 		await getMongoose().connection.db?.dropDatabase();
-		await Promise.all([CustomerModel.syncIndexes(), AuditLogModel.syncIndexes()]);
+		for (const model of [CustomerModel, AuditLogModel, PasswordResetTokenModel, WaitingMessageModel])
+			await model.syncIndexes();
 	});
 
 	afterAll(async () => {
@@ -218,6 +245,129 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 
 		expect(await stored(waiting.id)).toEqual(before);
 		expect([await lines(waiting.id), sent]).toEqual([[], []]);
+	});
+
+	describe('a customer who never finished signing up', () => {
+		const waits = () => customer({ status: 'pending' });
+		/** How the account stands, whether its customer finished, and how many of their links still open. */
+		const standing = async (id: string) => {
+			const row = await CustomerModel.findById(id).lean().exec();
+			const now = new Date();
+			const open = { userId: id, consumedAt: null, usableUntil: { $gt: now } };
+			return [row?.status, !!row?.activatedAt, await PasswordResetTokenModel.countDocuments(open)];
+		};
+		const NEEDED = { response: { issues: [{ code: 'customer_activation_needed' }] } };
+
+		it('can’t be made active round about, until they open a link that staff send again', async () => {
+			const { id } = await waits();
+			const sent: NotificationMessage[] = [];
+			await copy(sent).sendLink(id);
+			expect(await standing(id)).toEqual(['pending', false, 1]);
+
+			for (const status of ['disabled', 'locked'] as const) {
+				await copy().save(id, form(await copy().open(id), { status }));
+				expect(await standing(id)).toEqual([status, false, 0]);
+				await expect(
+					copy().save(id, form(await copy().open(id), { status: 'active', displayName: 'Changed' })),
+				).rejects.toMatchObject(NEEDED);
+				expect(await stored(id)).toMatchObject(['Ananya Das', expect.any(String), expect.any(String), status]);
+			}
+			expect(await copy().openLink(sent[0] as NotificationMessage)).toBe('the link doesn’t open');
+
+			expect(await copy(sent).sendLink(id)).toMatchObject({ id, status: 'pending' });
+			expect(await standing(id)).toEqual(['pending', false, 1]);
+			expect(await lines(id)).toEqual(Array(3).fill('customer.update'));
+			expect(await copy().openLink(sent[1] as NotificationMessage)).toBe('on');
+			expect(await standing(id)).toEqual(['active', true, 0]);
+
+			// From now on staff turn it off and on, and a link is refused.
+			await copy().save(id, form(await copy().open(id), { status: 'disabled' }));
+			await expect(copy(sent).sendLink(id)).rejects.toMatchObject({
+				response: { issues: [{ code: 'customer_signed_up_before' }] },
+			});
+			expect((await copy().save(id, form(await copy().open(id), { status: 'active' }))).status).toBe('active');
+			expect(sent).toHaveLength(2);
+		});
+
+		it('keeps one link open when a new one is sent twice at the same moment', async () => {
+			for (let round = 0; round < 4; round += 1) {
+				const { id } = await customer({ status: 'disabled' });
+				const sends = await raceAtOnce(2, () => copy().sendLink(id));
+				expect(sends.map(({ ok }) => ok)).toEqual([true, true]);
+				expect(await standing(id)).toEqual(['pending', false, 1]);
+				expect(await lines(id)).toEqual(['customer.update']);
+			}
+		});
+
+		it('has no link open once staff disabled the account, whatever was sent at that moment', async () => {
+			for (let round = 0; round < 6; round += 1) {
+				const opened = await waits();
+				const [link, save] = await raceAtOnce(2, (index) =>
+					index ? copy().save(opened.id, form(opened, { status: 'disabled' })) : copy().sendLink(opened.id),
+				);
+				expect(link?.ok).toBe(true);
+				// Sent after the save, the link puts the account back to waiting; sent before it, it ended with it.
+				const [status, finished, open] = await standing(opened.id);
+				expect([finished, save?.ok]).toEqual([false, true]);
+				expect([
+					['disabled', 0],
+					['pending', 1],
+				]).toContainEqual([status, open]);
+			}
+		});
+
+		it('is active and finished, or disabled and not, when they open the link as staff disable the account', async () => {
+			for (let round = 0; round < 6; round += 1) {
+				const opened = await waits();
+				const sent: NotificationMessage[] = [];
+				await copy(sent).sendLink(opened.id);
+				const [link, save] = await raceAtOnce(2, (index) =>
+					index
+						? copy().save(opened.id, form(opened, { status: 'disabled' }))
+						: copy().openLink(sent[0] as NotificationMessage),
+				);
+				const on = link?.ok && link.value === 'on';
+				expect(await standing(opened.id)).toEqual(on ? ['active', true, 0] : ['disabled', false, 0]);
+				if (on) expect(save?.error).toMatchObject(OLDER);
+				else expect(save?.ok).toBe(true);
+			}
+		});
+
+		it('leaves nothing of a save or a new link that stops in between', async () => {
+			const opened = await waits();
+			const sent: NotificationMessage[] = [];
+			await copy(sent).sendLink(opened.id);
+			const stops = async (what: () => Promise<unknown>, at: () => { mockRestore(): void }) => {
+				const before = [await standing(opened.id), await lines(opened.id), sent.length];
+				const stopped = at();
+				await expect(what()).rejects.toThrow('the server stopped');
+				stopped.mockRestore();
+				expect([await standing(opened.id), await lines(opened.id), sent.length]).toEqual(before);
+			};
+			const gone = new Error('the server stopped');
+			const disable = async () =>
+				copy(sent).save(opened.id, form(await copy().open(opened.id), { status: 'disabled' }));
+			for (const at of [
+				() => vi.spyOn(MongoPasswordResetTokenRepository.prototype, 'expireAllForUser').mockRejectedValue(gone),
+				() =>
+					vi
+						.spyOn(MongoEmailVerificationTokenRepository.prototype, 'expireAllForUser')
+						.mockRejectedValue(gone),
+				() => vi.spyOn(MongoAuditLogRepository.prototype, 'append').mockRejectedValue(gone),
+			])
+				await stops(disable, at);
+			await disable();
+
+			for (const at of [
+				() => vi.spyOn(MongoAuditLogRepository.prototype, 'append').mockRejectedValue(gone),
+				() => vi.spyOn(MongoPasswordResetTokenRepository.prototype, 'create').mockRejectedValue(gone),
+				() => vi.spyOn(MongoWaitingMessageRepository.prototype, 'add').mockRejectedValue(gone),
+			])
+				await stops(() => copy(sent).sendLink(opened.id), at);
+			expect(await standing(opened.id)).toEqual(['disabled', false, 0]);
+			await copy(sent).sendLink(opened.id);
+			expect([await standing(opened.id), sent.length]).toEqual([['pending', false, 1], 2]);
+		});
 	});
 
 	describe('a saved address', () => {

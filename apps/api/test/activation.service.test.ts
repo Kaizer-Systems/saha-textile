@@ -49,10 +49,10 @@ function harness(rows: PasswordResetToken[] = [link('e'), link('s', { channel: '
 		findByHash: vi.fn(async (_hash: string): Promise<EmailVerificationToken | null> => null),
 	};
 	const customerAuth = {
-		activatePending: vi.fn(async (id: string) => {
+		activatePending: vi.fn(async (id: string, activatedAt: string) => {
 			const customer = consent.customers.rows.get(id);
 			if (customer?.status !== 'pending') return false;
-			consent.customers.add({ ...customer, status: 'active' });
+			consent.customers.add({ ...customer, status: 'active', activatedAt });
 			return true;
 		}),
 		markEmailVerified: vi.fn(async () => true),
@@ -125,7 +125,9 @@ describe('activating an account staff created (consent brief, 23 Dec 2026)', () 
 			meta,
 		);
 		expect(result).toEqual({ userId: 'cus_1' });
-		expect(h.consent.customers.rows.get('cus_1')?.status).toBe('active');
+		// The moment the link was used is the moment the customer finished.
+		const activatedAt = h.store.get('h:e')?.consumedAt;
+		expect(h.consent.customers.rows.get('cus_1')).toMatchObject({ status: 'active', activatedAt });
 		expect(h.customerAuth.markEmailVerified).toHaveBeenCalledWith('cus_1', 'riya@example.com');
 		expect(h.customerAuth.markPhoneVerified).not.toHaveBeenCalled();
 		expect(h.store.get('h:s')?.consumedAt).not.toBeNull();

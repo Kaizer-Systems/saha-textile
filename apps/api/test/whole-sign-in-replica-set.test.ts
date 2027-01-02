@@ -275,11 +275,13 @@ describe.skipIf(!canRun())('a change of who can sign in is one step', { timeout:
 			const me = await shopper({ status: 'pending', emailVerified: false });
 			const token = await link(me.id, { sentTo: me.email });
 			const activate = () => service(app, AuthService).activateCustomer(token, NEW_PASSWORD);
-			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'setStatus'], activate);
+			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'activatePending'], activate);
 			await nothingOfItStays([MongoCustomerAuthRepository.prototype, 'markEmailVerified'], activate);
 
 			expect(await activate()).toEqual({ userId: me.id });
-			expect(await CustomerModel.findById(me.id).lean()).toMatchObject({ status: 'active', emailVerified: true });
+			expect(await CustomerModel.findById(me.id).lean()).toMatchObject({
+				...{ status: 'active', emailVerified: true, activatedAt: expect.any(Date) },
+			});
 			expect(await passwordIs(await customers.findAuthStateById(me.id), NEW_PASSWORD)).toBe(true);
 			expect(await activate()).toBeNull();
 		});

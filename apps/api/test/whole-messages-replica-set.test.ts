@@ -463,7 +463,7 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 			const [first] = sent;
 			sent = [];
 			await tells('customer_activation', email, () =>
-				at(AdminCustomersService).resendActivation(added.id, { activationChannels: ['email'] }),
+				at(AdminCustomersService).resendActivation(added.id, { activationChannels: ['email'] }, OWNER_ID),
 			);
 			// The link that reaches the customer is the one that works: the older one ended with it.
 			const links = new MongoPasswordResetTokenRepository();

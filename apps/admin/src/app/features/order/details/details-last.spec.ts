@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { DisputeHoldReleaseWrite, PaymentDisputeDiscardWrite } from '@saha-textile/contracts';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,7 @@ import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testin
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { MIN_REASON } from '@features/purchasing/shared/reason-popup';
 
 import { Details } from './details';
 
@@ -27,7 +29,7 @@ const h = vi.hoisted(() => ({
 	day: '',
 	dayAsked: null as unknown,
 	/** The last reason window's words. */
-	asked: null as { body?: string; params?: Record<string, unknown> } | null,
+	asked: null as { body?: string; params?: Record<string, unknown>; least?: number } | null,
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
@@ -1131,6 +1133,8 @@ describe('the order page: actions', () => {
 		await page.onDisputeAction({ kind: 'letGo', dispute: draft as never });
 		expect(gateway.letDisputeHoldGo).toHaveBeenCalledWith('d1', { reason: 'The buyer is closing the case' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_let_go_done');
+		// The button opens at the length the API takes, and not before.
+		expect(h.asked?.least).toBe(DisputeHoldReleaseWrite.shape.reason.minLength);
 		// Pressed again by someone else meanwhile: said in the page's language, inside the reason pop-up.
 		gateway.letDisputeHoldGo.mockReturnValueOnce(
 			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
@@ -1162,6 +1166,7 @@ describe('the order page: actions', () => {
 		expect(gateway.discardDispute).toHaveBeenCalledWith('d1', { version: 2, reason: 'PayPal closed the case' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_discarded');
 		expect(h.asked?.body).toBe('dsp_discard_text');
+		expect(h.asked?.least ?? MIN_REASON).toBe(PaymentDisputeDiscardWrite.shape.reason.minLength);
 		const otherCases = [
 			{ caseId: '8AB-REV', amount: 60 },
 			{ caseId: 'PP-D-2', amount: 40 },

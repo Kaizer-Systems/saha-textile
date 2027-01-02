@@ -51,7 +51,7 @@ import { orderLocations } from '@shared/util/location-reach';
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
-import { OrderDisputes, type DisputeAction } from './order-disputes';
+import { LET_GO_LEAST, OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
 import { HISTORY_WORDS, emailWent, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
@@ -1325,6 +1325,7 @@ export class Details {
 			body: 'dsp_let_go_text',
 			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
 			label: 'dsp_let_go_why',
+			least: LET_GO_LEAST,
 			confirm: 'dsp_let_go_button',
 			act: (reason) =>
 				inOrderWords(this.transloco, () =>

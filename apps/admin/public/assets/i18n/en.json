@@ -11493,7 +11493,7 @@
 	"dsp_let_go_help": "This dispute holds the order. Let it go on only when you are sure the pieces should still be sent.",
 	"dsp_let_go_title": "Let the order go on: {{what}} {{caseId}}",
 	"dsp_let_go_text": "{{what}} {{caseId}} no longer holds this order: its pieces can be checked, invoiced, packed and sent. The dispute itself stays as it is. If it is lost later, the order waits again until it is paid.",
-	"dsp_let_go_why": "Why the order may go on",
+	"dsp_let_go_why": "Why the order may go on (10 letters or more)",
 	"dsp_let_go_done": "The order can go on.",
 	"dsp_discard_button": "Discard the draft",
 	"dsp_discard_title": "Discard the draft: {{what}} {{caseId}}",

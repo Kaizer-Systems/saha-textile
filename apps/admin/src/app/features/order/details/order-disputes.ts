@@ -23,6 +23,9 @@ export interface DisputeFact {
 	value: string;
 }
 
+/** The shortest reason the API takes for letting an order go on; the spec holds it to the contract's. */
+export const LET_GO_LEAST = 10;
+
 /**
  * Wallet brief W13–W17 (approved 30 Nov): one block per PayPal dispute or chargeback inside the order's Payments card,
  * in the payment-request block's own markup: a draft to confirm or discard, an open case, how it ended, and what the

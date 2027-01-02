@@ -189,6 +189,15 @@ describe('ReasonPopup', () => {
 		expect(act).toHaveBeenCalledExactlyOnceWith('');
 	});
 
+	it('opens its button at the length the caller names, where the API asks for a longer reason', () => {
+		const { page } = render(ReasonPopup);
+		page.start({ title: 't', label: 'l', confirm: 'c', least: 10, act: vi.fn() });
+		page.reason.set(' Nine char ');
+		expect(page.canConfirm()).toBe(false);
+		page.reason.set(' Nine chars ');
+		expect(page.canConfirm()).toBe(true);
+	});
+
 	it('asks the day too where the caller wants one, and waits until it is picked', () => {
 		const { page } = render(ReasonPopup);
 		const value = signal('2026-12-25');

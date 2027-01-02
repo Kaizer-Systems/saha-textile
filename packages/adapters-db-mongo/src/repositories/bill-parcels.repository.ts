@@ -307,7 +307,8 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 			await BillParcelRowModel.deleteMany(picked, { session }).exec();
 			return;
 		}
-		const parcels = await BillParcelRowModel.distinct('shipmentId', picked)
+		// `distinct` counts a row without a parcel as one more value, and two rows without one aren't the same parcel.
+		const parcels = await BillParcelRowModel.distinct('shipmentId', { ...picked, shipmentId: { $ne: null } })
 			.session(session ?? null)
 			.exec();
 		const listed = await BillParcelRowModel.distinct('shipmentId', {

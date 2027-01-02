@@ -31,7 +31,10 @@ function inPopup(name: 'keyDown' | 'openKey', isOpen: boolean) {
 }
 
 describe.each(['keyDown', 'openKey'] as const)('Esc in a theme dropdown (%s)', (name) => {
-	beforeEach(() => own[name].mockClear());
+	// In braces: what a hook hands back is run as its clean-up.
+	beforeEach(() => {
+		own[name].mockClear();
+	});
 
 	it('shuts an open list and stays there; the next one reaches the pop-up', () => {
 		applyOwnEscape();

@@ -133,8 +133,9 @@ posted; the last month of the asset's life takes what is left.
 
 **Dispose of** on the asset's page (`POST /admin/accounts/assets/:id/dispose`, `accounts.post`) takes the day, the price
 without GST (0 when it is scrapped or given away) and, with a price, the bank or cash box the money went into: no
-[cash box of a location the person doesn't work at](./cash.md), also refused in the preview. A sale with GST also takes the tax invoice's number, the buyer's name and GSTIN, the State it goes to, the HSN code and a GST
-rate in force that day. The page shows what it comes to before anything is posted
+[cash box of a location the person doesn't work at](./cash.md), which the preview refuses too. A sale with GST also takes
+the tax invoice's number, the buyer's name and GSTIN, the State it goes to, the HSN code and a GST rate in force that day.
+The page shows what it comes to before anything is posted
 (`POST /admin/accounts/assets/:id/dispose/preview`).
 
 It posts one journal, in the transaction that marks the asset:

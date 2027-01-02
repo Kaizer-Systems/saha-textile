@@ -28,6 +28,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
+import { saidRefusal } from '@shared/util/said-refusals';
 import { CustomValidators } from '@shared/validators/password-match';
 
 /** Owner lock 2026-06-29 / UX lock 2026-07-23. Mirrors the login screen rather than redefining. */
@@ -315,8 +316,9 @@ export class Account {
 
 	private reportSecurityError(error: HttpErrorResponse): void {
 		const key = refusalKey(error);
-		if (key) {
-			this.securityError.set(this.transloco.translate(key));
+		const words = key ? this.transloco.translate(key) : saidRefusal(error, this.transloco);
+		if (words) {
+			this.securityError.set(words);
 			return;
 		}
 		const issue = error.error?.error?.issues?.[0]?.message;

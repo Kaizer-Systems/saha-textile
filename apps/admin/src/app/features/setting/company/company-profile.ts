@@ -24,6 +24,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import { CompanyTurnover } from './company-turnover';
 
@@ -175,7 +176,8 @@ export class CompanyProfileSettings {
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
 		const code = apiProblem(error, '');
-		if (!COMPANY_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		if (!COMPANY_REFUSALS.includes(code))
+			return saidRefusal(error, this.transloco) ?? this.transloco.translate('company_save_failed');
 		const { first, from, count } = apiIssueParams(error);
 		const day = (on: unknown) => (on ? shortDate(String(on)) : '');
 		return this.transloco.translate(`co_problem_${code}`, { first: day(first), from: day(from), count });

@@ -17,6 +17,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ADDRESS_SENTENCES } from '@shared/util/said-refusals.testing';
 
 import { OrderCheckout } from './checkout/order-checkout';
 import { CounterDesk } from './create-order/counter-desk';
@@ -112,6 +113,8 @@ describe.each(['en', 'bn'] as const)('a refused step of an order, in %s', (lang)
 			its['ord_problem_cannot_ship']?.replace('{{skus}}', 'ST-101'),
 		);
 		expect(unpriced({ status: 0 })).toBe(its['ord_quote_failed']);
+		for (const [code, en, bn] of ADDRESS_SENTENCES)
+			expect(unpriced(refusedOrder(code, {}, code)), code).toBe(lang === 'en' ? en : bn);
 	});
 
 	it('the Credit card says why no reminder went, and the invoices card why the invoice did not', async () => {

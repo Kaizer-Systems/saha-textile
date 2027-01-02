@@ -88,6 +88,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 		['profile', 'company_edit_needed', 'co_problem_company_edit_needed'],
 		['profile', 'company_profile_needed', 'co_problem_company_profile_needed'],
 		['profile', 'kind_locked_books_exist', 'co_problem_kind_locked_books_exist'],
+		['profile', 'books_year_fixed_by_law', 'refused_books_year_fixed_by_law'],
 		['features', 'company_edit_needed', 'co_problem_company_edit_needed'],
 		['registrations', 'company_edit_needed', 'co_problem_company_edit_needed'],
 		['registrations', 'gst_registration_not_found', 'co_problem_gst_registration_not_found'],

@@ -13,6 +13,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { Alert } from '@shared/ui/alert/alert';
 import { Button } from '@shared/ui/button/button';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 /** Owner lock: minimum 12 characters whenever a password is set or changed. */
 const PASSWORD_MIN_LENGTH = 12;
@@ -133,9 +134,10 @@ export class AcceptInvite {
 	private refusalMessage(error: unknown): string {
 		if (error instanceof HttpErrorResponse) {
 			// The role, an extra or a location on the invitation can no longer be given, the address has an account by
-			// now, or the PIN is too easy to guess: said in the reader's words.
+			// now, or the PIN or the password is too easy to guess: said in the reader's words.
 			const key = refusalKey(error);
-			if (key) return this.transloco.translate(key);
+			const words = key ? this.transloco.translate(key) : saidRefusal(error, this.transloco);
+			if (words) return words;
 			const issue = error.error?.error?.issues?.[0]?.message;
 			if (typeof issue === 'string') return issue;
 			if (error.status === 400 && typeof error.error?.error?.message === 'string') {

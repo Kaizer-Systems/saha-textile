@@ -79,9 +79,8 @@ describe.each(['en', 'bn'] as const)('why a step on the order set-up pages was r
 	it('says it with its figures and names', () => {
 		expect(SAID.map(([error]) => page(lang, error))).toEqual(SAID.map(([, en, bn]) => (lang === 'en' ? en : bn)));
 		const code = { code: 'WHOLESALE' };
-		expect(page(lang, refusedStep('zone_code_taken', code))).toBe(
-			said(lang, 'setup_problem_zone_code_taken', code),
-		);
+		for (const about of ['zone_code_taken', 'zone_code_fixed'])
+			expect(page(lang, refusedStep(about, code))).toBe(said(lang, `setup_problem_${about}`, code));
 	});
 
 	it('says every other code of these services, those another screen worded first in its words', () => {

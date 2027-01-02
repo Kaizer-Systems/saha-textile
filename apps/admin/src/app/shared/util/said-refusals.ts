@@ -55,6 +55,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'event_not_published',
 	'event_not_waiting',
 	'exception_not_found',
+	'exception_target_fixed',
 	'extra_permission_not_held',
 	'free_item_is_bundle',
 	'gateway_not_built',

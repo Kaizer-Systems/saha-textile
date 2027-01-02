@@ -305,6 +305,9 @@ describe('uploading the partner’s list (DB1)', () => {
 		made.imports.bringIn.mockReturnValueOnce(refusal('bill_parcels_bill_not_posted'));
 		await made.press('bp_match');
 		expect(made.popup.error()).toBe('Only a posted bill can be matched to parcels.');
+		// Somebody else may have answered a row meanwhile: the next press is for the import as it stands now.
+		expect(made.runs.lookAt).toHaveBeenLastCalledWith('imp_1');
+		made.runs.take(placing({ choices: 7 }));
 		const answer = new Subject<FileImportView>();
 		made.imports.bringIn.mockReturnValueOnce(answer);
 		const [first, second] = [made.popup.match(), made.popup.match()];
@@ -316,6 +319,7 @@ describe('uploading the partner’s list (DB1)', () => {
 		answer.complete();
 		await Promise.all([first, second]);
 		expect(made.imports.bringIn).toHaveBeenCalledTimes(2);
+		expect(made.imports.bringIn).toHaveBeenLastCalledWith('imp_1', 7);
 		made.imports.chooseAgain.mockReturnValueOnce(refusal('import_not_now'));
 		await made.popup.chooseAgain();
 		expect(made.popup.error()).toContain('why: ');
@@ -324,6 +328,12 @@ describe('uploading the partner’s list (DB1)', () => {
 		await none.popup.match();
 		await none.popup.giveUp();
 		expect([none.imports.bringIn.mock.calls.length, none.runs.giveUp.mock.calls.length]).toEqual([0, 0]);
+		// A file that is refused before it stands leaves nothing to look at again.
+		none.runs.bring.mockRejectedValueOnce({ status: 503 });
+		none.popup.chosen.set(list);
+		await none.popup.send();
+		expect([none.popup.error(), none.popup.chosen()]).toEqual(['why: {"status":503}', list]);
+		expect(none.runs.lookAt).not.toHaveBeenCalled();
 	});
 
 	it('gives it up only after asking, and stays open when that is refused', async () => {

@@ -19,12 +19,16 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 
 import type { FileImportMark, FileImportRow, FileImportRowsShown, FileImportView } from '@saha-textile/contracts';
 
-/** An amount as it is being typed: below nil it is `back`. */
+/**
+ * An amount as it is being typed: below nil it is `back`. `saw` is when the answer that stood there was given, null where
+ * there was none: what is typed is never saved over another one that somebody else gave meanwhile.
+ */
 interface Typed {
 	readonly amount: string;
 	readonly back: boolean;
+	readonly saw: string | null;
 }
-const NOTHING_TYPED: Typed = { amount: '', back: false };
+const NOTHING_TYPED: Typed = { amount: '', back: false, saw: null };
 
 /** `all` without `key`. */
 function without<Value>(all: ReadonlyMap<number, Value>, key: number): ReadonlyMap<number, Value> {
@@ -57,14 +61,14 @@ export class ImportRows {
 
 	private readonly asked = (page: number, show: FileImportRowsShown) =>
 		firstValueFrom(this.gateway.rows(this.file().id, page, show));
-	readonly list = injectQuery(() => {
-		const [page, show] = [this.page(), this.show()];
-		return {
-			queryKey: [...FILE_IMPORT_KEYS.rows(this.file().id), show, page],
-			queryFn: () => this.asked(page, show),
-			placeholderData: keepPreviousData,
-		};
+	private readonly part = (page: number, show: FileImportRowsShown) => ({
+		queryKey: [...FILE_IMPORT_KEYS.rows(this.file().id), show, page],
+		queryFn: () => this.asked(page, show),
 	});
+	readonly list = injectQuery(() => ({
+		...this.part(this.page(), this.show()),
+		placeholderData: keepPreviousData,
+	}));
 
 	/** The buttons above the list, each with how many rows it shows; one without a row isn't there. */
 	readonly chips = computed(() => {
@@ -115,6 +119,11 @@ export class ImportRows {
 		return this.mayAnswer() && (this.typed().has(row) || (needs && !answer));
 	}
 
+	/** Whether the amount that stands is shown: without a box, or beside one whose amount was refused. */
+	stands(row: FileImportRow): boolean {
+		return !this.asks(row) || (row.answer !== null && this.problems().has(row.row));
+	}
+
 	typedOf({ row }: FileImportRow): Typed {
 		return this.typed().get(row) ?? NOTHING_TYPED;
 	}
@@ -125,7 +134,8 @@ export class ImportRows {
 	}
 
 	type(row: FileImportRow, changes: Partial<Typed>): void {
-		this.typed.update((all) => new Map(all).set(row.row, { ...this.typedOf(row), ...changes }));
+		const begun = this.typed().get(row.row) ?? { ...NOTHING_TYPED, saw: row.answer?.at ?? null };
+		this.typed.update((all) => new Map(all).set(row.row, { ...begun, ...changes }));
 	}
 
 	/** Leaving the box and its choice saves; going from one of them to the other doesn't. */
@@ -149,14 +159,38 @@ export class ImportRows {
 		this.problems.update((all) => without(all, row.row));
 		try {
 			const { id } = this.file();
-			this.runs.take(await firstValueFrom(this.gateway.answer(id, row.row, { amountINR })));
+			const given = { says: { amountINR }, expectedUpdatedAt: typed.saw };
+			this.runs.take(await firstValueFrom(this.gateway.answer(id, row.row, given)));
 			await this.queries.invalidateQueries({ queryKey: FILE_IMPORT_KEYS.rows(id) });
 			this.typed.update((all) => without(all, row.row));
 		} catch (error) {
 			const why = refusalSentence(error, 'file_import_problem_', this.transloco);
+			// What stands there now is shown beside what was typed, and a second press is meant for that.
+			const now = await this.asItStands(row.row).catch(() => undefined);
+			if (now) {
+				const saw = now.answer?.at ?? null;
+				this.typed.update((all) => new Map(all).set(row.row, { ...typed, saw }));
+			}
 			this.problems.update((all) => new Map(all).set(row.row, why));
 		} finally {
 			this.saving.update((all) => new Set([...all].filter((one) => one !== row.row)));
+		}
+	}
+
+	/**
+	 * A row as it stands now. Somebody else's answer may have taken it out of the list that is shown: then all rows are
+	 * shown, at the page where it is.
+	 */
+	private async asItStands(row: number): Promise<FileImportRow | undefined> {
+		await this.runs.lookAt(this.file().id);
+		const shown = await this.queries.fetchQuery({ ...this.part(this.page(), this.show()), staleTime: 0 });
+		const here = shown.rows.find((one) => one.row === row);
+		if (here) return here;
+		for (let page = 1; ; page += 1) {
+			const { rows } = await this.asked(page, 'all');
+			const there = rows.find((one) => one.row === row);
+			if (there) this.look('all', page);
+			if (there || rows.length < this.pageSize) return there;
 		}
 	}
 

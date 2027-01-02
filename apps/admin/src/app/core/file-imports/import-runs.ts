@@ -169,12 +169,16 @@ export class ImportRuns {
 		this.looking = false;
 	}
 
-	/** How it stands now; one that isn't there any more isn't followed any more. */
+	/** How it stands now, with its rows where somebody has answered one; one that isn't there any more isn't followed any more. */
 	async lookAt(id: string): Promise<void> {
 		try {
 			const file = await firstValueFrom(this.gateway.view(id));
+			const before = this.runs().get(id)?.file;
 			// Given up while the answer was on its way.
-			if (this.runs().has(id)) this.take(file);
+			if (!before) return;
+			this.take(file);
+			if (file.choices !== before.choices)
+				await this.queries.invalidateQueries({ queryKey: FILE_IMPORT_KEYS.rows(id) });
 		} catch (error) {
 			if (!outOfReach(error)) this.forget(id);
 		}

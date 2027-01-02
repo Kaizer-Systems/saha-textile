@@ -14,7 +14,13 @@ import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
 import { ImportRows } from './import-rows';
 
-import type { FileImportRow, FileImportRows, FileImportRowsShown, FileImportView } from '@saha-textile/contracts';
+import type {
+	FileImportAnswer,
+	FileImportRow,
+	FileImportRows,
+	FileImportRowsShown,
+	FileImportView,
+} from '@saha-textile/contracts';
 
 const mark = (code: string, said: string) => ({ code, said, made: null, stops: false });
 const by = (amountINR: number, who: string | null = 'adm_2') => ({
@@ -49,6 +55,11 @@ const ROWS: readonly FileImportRow[] = [
 const placing = (over: Partial<FileImportView> = {}) =>
 	madeImport({ state: 'placing', run: 5, rows: 200, open: 1, listed: 3, ...over });
 
+/** What the API says to an answer that was made from an older copy of its row. */
+const CHANGED = throwError(() => ({
+	error: { error: { message: 'x', issues: [{ code: 'import_changed', message: 'x y' }] } },
+}));
+
 function setup(file = placing(), answerRows?: (page: number, show: FileImportRowsShown) => Observable<FileImportRows>) {
 	const gateway = {
 		rows: vi.fn(
@@ -56,11 +67,11 @@ function setup(file = placing(), answerRows?: (page: number, show: FileImportRow
 				answerRows?.(page, show) ??
 				of({ rows: [...ROWS], total: 3, listed: 3, needed: 2, names: { adm_2: 'Head Office' } }),
 		),
-		answer: vi.fn((_id: string, _row: number, _says: object): Observable<FileImportView> =>
+		answer: vi.fn((_id: string, _row: number, _given: FileImportAnswer): Observable<FileImportView> =>
 			of(placing({ open: 0 })),
 		),
 	};
-	const runs = { take: vi.fn() };
+	const runs = { take: vi.fn(), lookAt: vi.fn(async (_id: string) => undefined) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -208,7 +219,10 @@ describe('the rows of a file that somebody should look at', () => {
 		made.gateway.answer.mockReturnValueOnce(answer);
 		made.side(7).dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
 		await made.draw();
-		expect(made.gateway.answer).toHaveBeenCalledExactlyOnceWith('imp_1', 7, { amountINR: -1_250.5 });
+		expect(made.gateway.answer).toHaveBeenCalledExactlyOnceWith('imp_1', 7, {
+			says: { amountINR: -1_250.5 },
+			expectedUpdatedAt: null,
+		});
 		expect([made.box(7).disabled, made.side(7).disabled]).toEqual([true, true]);
 		// Pressed again while it is on its way: one save.
 		await made.rows.save(ROWS[0] as FileImportRow);
@@ -241,7 +255,7 @@ describe('the rows of a file that somebody should look at', () => {
 		await made.rows.save(ROWS[2] as FileImportRow);
 		// A row without an amount opens empty; one nobody typed in isn't saved.
 		made.rows.edit(ROWS[0] as FileImportRow);
-		expect(made.rows.typedOf(ROWS[0] as FileImportRow)).toEqual({ amount: '', back: false });
+		expect(made.rows.typedOf(ROWS[0] as FileImportRow)).toEqual({ amount: '', back: false, saw: null });
 		await made.rows.save(ROWS[0] as FileImportRow);
 		await made.rows.save(ROWS[0] as FileImportRow);
 		expect([made.gateway.answer.mock.calls.length, made.rows.typed().size]).toEqual([0, 0]);
@@ -268,6 +282,85 @@ describe('the rows of a file that somebody should look at', () => {
 		made.box(7).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 		await vi.waitFor(() => expect(made.rows.saving().size).toBe(0));
 		expect(made.rows.problems().size).toBe(0);
+	});
+
+	it('never saves over an answer somebody gave meanwhile, shows it beside what was typed, and takes a second press', async () => {
+		let rows = [...ROWS];
+		const made = setup(placing(), () =>
+			of({ rows, total: 3, listed: 3, needed: 2, names: { adm_2: 'Head Office', adm_3: 'Mita Das' } }),
+		);
+		made.fixture.detectChanges();
+		await vi.waitFor(() => expect(made.rows.list.isSuccess()).toBe(true));
+		await made.draw();
+		made.rows.edit(ROWS[1] as FileImportRow);
+		await made.draw();
+		// The box alone, as long as nothing was refused.
+		expect(made.row(9).querySelector('small.text-muted')).toBeNull();
+		made.type(9, '70');
+		made.type(7, '96');
+		// Mita answers both rows before this person leaves the boxes; the page is read again in between.
+		const mitas = { ...by(12.5, 'adm_3'), at: '2027-01-02T04:05:00.000Z' };
+		rows = ROWS.map((row) => (row.needs ? { ...row, answer: mitas } : row));
+		await made.rows.list.refetch();
+		await made.draw();
+		made.gateway.answer.mockImplementation((_id, row, { expectedUpdatedAt }) =>
+			expectedUpdatedAt === mitas.at ? of(placing({ open: 0, choices: row })) : CHANGED,
+		);
+		for (const [row, saw] of [
+			[7, null],
+			[9, ROWS[1]?.answer?.at],
+		] as const) {
+			made.box(row).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+			await vi.waitFor(() => expect(made.rows.problems().has(row)).toBe(true));
+			await made.draw();
+			expect(made.gateway.answer).toHaveBeenLastCalledWith('imp_1', row, {
+				says: { amountINR: row === 7 ? 96 : -70 },
+				expectedUpdatedAt: saw,
+			});
+			expect(made.box(row).value).toBe(row === 7 ? '96' : '70');
+			const cell = made.text(made.row(row).querySelectorAll('td')[4] ?? null);
+			expect(cell).toMatch(/₹12\.50 Mita Das typed it, .* Somebody changed this import first\. Look at it again/);
+			// The pencil belongs to a row without a box.
+			expect(made.row(row).querySelector('a')).toBeNull();
+			made.box(row).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+			await vi.waitFor(() => expect(made.rows.typed().has(row)).toBe(false));
+			expect(made.rows.problems().has(row)).toBe(false);
+		}
+		expect(made.runs.lookAt).toHaveBeenCalledTimes(2);
+		expect(made.gateway.answer).toHaveBeenCalledTimes(4);
+	});
+
+	it('shows all rows, where the row is, when somebody’s answer has taken it out of the list that is shown', async () => {
+		const many = (from: number, count: number) =>
+			Array.from({ length: count }, (_, at) => madeRow({ row: from + at, number: from + at + 1, needs: true }));
+		const whole = [...many(101, 50), { ...(ROWS[0] as FileImportRow), row: 400, answer: by(5, 'adm_3') }];
+		let gone = false;
+		const made = setup(placing(), (page, show) => {
+			const rows = show === 'open' ? [] : gone ? [] : whole.slice((page - 1) * 50, page * 50);
+			return of({ rows, total: 51, listed: 51, needed: 51, names: {} });
+		});
+		const row = { ...(ROWS[0] as FileImportRow), row: 400 };
+		made.rows.look('open');
+		made.fixture.detectChanges();
+		await vi.waitFor(() => expect(made.rows.list.isSuccess()).toBe(true));
+		made.gateway.answer.mockImplementation(() => CHANGED);
+		made.rows.type(row, { amount: '96' });
+		await made.rows.save(row);
+		expect([made.rows.show(), made.rows.page()]).toEqual(['all', 2]);
+		await vi.waitFor(async () => {
+			await made.draw();
+			expect(made.row(400)).not.toBeNull();
+		});
+		expect(made.box(400).value).toBe('96');
+		expect(made.text(made.row(400).querySelector('.text-danger'))).toContain('Somebody changed this import first.');
+		// An import that isn't there any more, and a server that is away: what was typed stays as it was.
+		const typed = made.rows.typed().get(400);
+		gone = true;
+		await made.rows.save(row);
+		made.runs.lookAt.mockRejectedValueOnce(new Error('down'));
+		await made.rows.save(row);
+		expect(made.rows.typed().get(400)).toEqual(typed);
+		expect(made.rows.problems().has(400)).toBe(true);
 	});
 
 	it('only shows them once the file is being brought in', async () => {

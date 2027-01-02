@@ -146,6 +146,9 @@ export class BillParcelsUploadPopup {
 		} catch (error) {
 			const key = deliveryProblemKey(refusalCode(error));
 			this.error.set(key ? this.transloco.translate(key) : this.runs.why(error));
+			// Somebody else may have changed it: how it stands now is what the next press is for.
+			const standing = this.file();
+			if (standing) await this.runs.lookAt(standing.id);
 		} finally {
 			this.busy.set(false);
 		}

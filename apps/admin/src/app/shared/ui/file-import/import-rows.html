@@ -93,9 +93,9 @@
 							<option value="back">{{ kind().sides[1] | transloco }}</option>
 						</select>
 					</div>
-					} @else {
+					} @if (stands(row)) {
 					<span class="text-nowrap">{{ money(row) }}</span>
-					@if (mayAnswer()) {
+					@if (mayAnswer() && !asks(row)) {
 					<a
 						href="javascript:void(0)"
 						class="ms-2"

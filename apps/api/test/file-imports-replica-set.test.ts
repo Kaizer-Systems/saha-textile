@@ -262,7 +262,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 					throw new Error('the server went away');
 				}, options),
 		});
-		const [now] = (await one.service.listed(id, 1, MAY)).rows;
+		const [now] = (await one.service.listed(id, { page: 1, show: 'all' }, MAY)).rows;
 		const given = { says: { amount: '77' }, expectedUpdatedAt: now?.answer?.at ?? null };
 		await expect(ending.service.answer(id, now?.row ?? 0, given, MAY)).rejects.toThrow('went away');
 		expect(await rightNow()).toEqual(before);

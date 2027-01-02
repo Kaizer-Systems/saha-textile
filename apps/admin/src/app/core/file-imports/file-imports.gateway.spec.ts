@@ -37,10 +37,10 @@ describe('the gateway of files that are brought in', () => {
 			[gateway.fileFinished('imp/1'), 'POST', `${one}/file-finished`, {}, true],
 			[gateway.pickColumns('imp/1', { amount: 2 }), 'POST', `${one}/columns`, { columns: { amount: 2 } }, false],
 			[
-				gateway.answer('imp/1', 7, { amountINR: 96 }),
+				gateway.answer('imp/1', 7, { says: { amountINR: 96 }, expectedUpdatedAt: null }),
 				'POST',
 				`${one}/rows/7/answer`,
-				{ says: { amountINR: 96 } },
+				{ says: { amountINR: 96 }, expectedUpdatedAt: null },
 				false,
 			],
 			[gateway.bringIn('imp/1', 4), 'POST', `${one}/bring-in`, { choices: 4 }, false],

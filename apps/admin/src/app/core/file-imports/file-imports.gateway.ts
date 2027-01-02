@@ -55,8 +55,8 @@ export class FileImportsGateway {
 	pickColumns(id: string, columns: FileImportColumns['columns']): Observable<FileImportView> {
 		return this.http.post<FileImportView>(this.one(id, '/columns'), { columns }, quiet());
 	}
-	answer(id: string, row: number, says: FileImportAnswer['says']): Observable<FileImportView> {
-		return this.http.post<FileImportView>(this.one(id, `/rows/${row}/answer`), { says }, quiet());
+	answer(id: string, row: number, given: FileImportAnswer): Observable<FileImportView> {
+		return this.http.post<FileImportView>(this.one(id, `/rows/${row}/answer`), given, quiet());
 	}
 	/** Also "Try again" after a refused last step. */
 	bringIn(id: string, choices: number): Observable<FileImportView> {

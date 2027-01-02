@@ -132,7 +132,12 @@ function world(kept: Kept, link: { listId: string | null; version: number } | nu
 		for (const one of await hands.imports.atLastStep(now().toISOString())) await desk.lastStep(one);
 		return rounds(id);
 	};
-	return { database, desk, work, asked, faults, rounds, brought, counted };
+	/** A person types an amount for a row they just looked at. */
+	const typed = async (id: string, row: number, amountINR: number) => {
+		const expectedUpdatedAt = database.rowsOf(id).find((one) => one.row === row)?.answer?.at ?? null;
+		return desk.answer(id, row, { says: { amountINR }, expectedUpdatedAt }, 'adm_2');
+	};
+	return { database, desk, work, asked, faults, rounds, brought, counted, typed };
 }
 
 describe('a delivery partner’s list, brought in as a file', () => {
@@ -142,7 +147,7 @@ describe('a delivery partner’s list, brought in as a file', () => {
 			const ends = [];
 			for (const most of [1, 2, 7, 1000]) {
 				const kept = new Kept();
-				const { database, desk, faults, brought, counted } = world(kept, null, most);
+				const { database, faults, brought, counted, typed: type } = world(kept, null, most);
 				const file = await brought(list.bytes);
 				const place = `start ${start}, batches of ${most}`;
 				expect(file, place).toMatchObject({ state: 'placing', rows: list.rows.length, open: 0 });
@@ -155,7 +160,7 @@ describe('a delivery partner’s list, brought in as a file', () => {
 				const typed = new Map<number, number>();
 				for (const [at, { paise }] of list.rows.entries())
 					if (paise === null && at % 2) typed.set(at + 1, at % 4 === 1 ? 1_050 + at : -1_050 - at);
-				for (const [row, paise] of typed) await desk.answer(file.id, row, { amountINR: paise / 100 }, 'adm_2');
+				for (const [row, paise] of typed) await type(file.id, row, paise / 100);
 				const end = await counted(file.id);
 				expect(end, place).toMatchObject({ state: 'brought_in', trouble: null });
 				expect(kept.rows, place).toEqual(due(file.id, list.rows, typed, []));
@@ -210,7 +215,7 @@ describe('a delivery partner’s list, brought in as a file', () => {
 describe('a partner’s list with a row whose cells can’t be told apart', () => {
 	it('waits for its amount, and never takes the part before the comma for it', async () => {
 		const kept = new Kept();
-		const { database, desk, faults, brought, counted } = world(kept, null, 7);
+		const { database, desk, faults, brought, counted, typed } = world(kept, null, 7);
 		const text = 'Order,AWB,Zone,Charge\n1,DL10002,N,1,250.00\n2,DL10001,"N",5.00\n3,DL99,N,7.00\n';
 		const file = await brought(new TextEncoder().encode(text));
 		expect(file).toMatchObject({ state: 'placing', rows: 3, open: 1, sums: { amount: '1200' } });
@@ -221,7 +226,7 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 			marks: [{ code: 'cells_differ', said: '1,DL10002,N,1,250.00', made: null, stops: true }],
 		});
 		await expect(desk.bringIn(file.id, file.choices, 'adm_1')).rejects.toMatchObject({ code: 'import_rows_open' });
-		await desk.answer(file.id, 1, { amountINR: 1_250 }, 'adm_2');
+		await typed(file.id, 1, 1_250);
 		expect(await counted(file.id)).toMatchObject({ state: 'brought_in' });
 		// It stands as a charge nobody can match yet: on the card it takes a reason or a parcel picked by hand.
 		expect(kept.rows.map(({ trackingNumber, amountPaise }) => [trackingNumber, amountPaise])).toEqual([
@@ -234,13 +239,13 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 
 	it('says what comes in after each answer, also one that is changed and typed again as the file has it', async () => {
 		const kept = new Kept();
-		const { desk, faults, brought, counted } = world(kept, null, 2);
+		const { faults, brought, counted, typed } = world(kept, null, 2);
 		// 250.00, 75.255 that is taken as 75.26, "1,00" that can't be read, and a row whose cells can't be told apart.
 		const text = 'Order,AWB,Zone,Charge\n1,DL1,N,250.00\n2,DL2,N,75.255\n3,DL3,N,"1,00"\n4,DL4,N,1,49.00\n';
 		const file = await brought(new TextEncoder().encode(text));
 		expect(file).toMatchObject({ rows: 4, open: 1, sums: { amount: '32526' }, answered: {} });
 		const comesIn = async (row: number, amountINR: number) => {
-			const { sums, answered } = await desk.answer(file.id, row, { amountINR }, 'adm_2');
+			const { sums, answered } = await typed(file.id, row, amountINR);
 			expect(sums.amount).toBe('32526');
 			return Number(sums.amount) + Number(answered.amount);
 		};
@@ -258,7 +263,7 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 
 	it('never takes the GST for the charge where a cell was left out', async () => {
 		const kept = new Kept();
-		const { database, desk, faults, brought, counted } = world(kept, null, 7);
+		const { database, faults, brought, counted, typed } = world(kept, null, 7);
 		const rows = [
 			'1,DL10002,Nila,250.00,45.00',
 			'2,DL10001,Anu,90.00,16.20',
@@ -277,7 +282,7 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 			[null, ['cells_differ']],
 			[8_000, ['cells_fewer']],
 		]);
-		await desk.answer(file.id, 3, { amountINR: 70 }, 'adm_2');
+		await typed(file.id, 3, 70);
 		expect(await counted(file.id)).toMatchObject({ state: 'brought_in' });
 		expect(kept.rows.map(({ amountPaise }) => amountPaise)).toEqual([25_000, 9_000, 7_000, 8_000]);
 		expect(faults).toEqual([]);

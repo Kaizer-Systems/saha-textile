@@ -411,6 +411,19 @@ describe('the files that are being brought in', () => {
 		expect(made.run()).toBeUndefined();
 	});
 
+	it('reads the rows again where somebody else has answered one meanwhile, and only then', async () => {
+		const made = bench();
+		const placing = { state: 'placing', run: 5, rows: 1_200, open: 2, head: madeHead } as const;
+		made.runs.take(madeImport({ ...placing, choices: 3 }));
+		made.standing.view = () => of(madeImport({ ...placing, choices: 3 }));
+		await made.runs.lookAt('imp_1');
+		expect(made.queries.invalidateQueries).not.toHaveBeenCalled();
+		made.standing.view = () => of(madeImport({ ...placing, open: 1, choices: 4 }));
+		await made.runs.lookAt('imp_1');
+		expect(made.queries.invalidateQueries.mock.calls).toEqual([[{ queryKey: FILE_IMPORT_KEYS.rows('imp_1') }]]);
+		expect(made.run()?.file).toMatchObject({ open: 1, choices: 4 });
+	});
+
 	it('lets a later import take the place of the one before it, never the other way round', () => {
 		const made = bench();
 		const stopped = madeImport({ state: 'stopped', run: 4 });

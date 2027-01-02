@@ -259,13 +259,13 @@ export class PayrollReturnsService {
 		// As the run was worked out, whatever the rules of the month say since.
 		const { pay } = await this.rules.usedBy(run);
 		const days = daysInMonth(month);
-		const facts = factsOnPayslip(row, employee ?? null, month);
+		const location = await this.locations.get(row.locationId);
+		const facts = factsOnPayslip(row, employee ?? null, month, location?.name ?? '');
 		const heads =
 			row.headsPaise ??
 			(employee ? payslipHeads(salaryOfMonth(employee, month), days, row.paidDays, row.grossPaise) : {});
 		// The same names as its PDF; looking at it on the screen keeps no copy of them.
 		const { legalName, tradeName } = await this.formats.shownOf(payslipRef(run, row));
-		const location = await this.locations.get(row.locationId);
 		const schedule = row.advancePaise ? await this.advances.schedule(employeeId) : null;
 		const recoveries = schedule?.rows.filter((r) => r.recoveredPaise > 0) ?? [];
 		const n = recoveries.findIndex((r) => r.month === month) + 1;
@@ -321,7 +321,7 @@ export class PayrollReturnsService {
 			employeeId,
 			name: row.name,
 			code: employee?.code ?? '',
-			location: location?.name ?? '',
+			location: facts.workplace,
 			uan: employee?.uan ?? '',
 			daysInMonth: days,
 			paidDays: row.paidDays,

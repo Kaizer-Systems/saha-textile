@@ -296,11 +296,13 @@ describe('payslips (S6)', () => {
 				ratesPaise: {},
 				designation: '',
 				department: '',
+				workplace: 'The old shop',
 				paidTo: { account: 'XXXX4821', ifsc: 'SBIN0000001' },
 			},
 		});
 		const slip = await build({ runs: [run('2026-10', 'paid', [meera])] }).service.payslip('2026-10', 'emp_meera');
 		expect(slip.paidTo).toEqual({ bank: 'State Bank of India', last4: '4821' });
+		expect(slip.location).toBe('The old shop');
 		expect(slip.earnings.map(({ paise }) => paise)).toEqual([1_600_000, 1_600_000]);
 	});
 

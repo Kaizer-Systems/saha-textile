@@ -450,6 +450,8 @@ describe('payslips as a PDF (PS4)', () => {
 			ratesPaise: { basic: 12_000_00, hra: 3_000_00 },
 			designation: 'Trainee',
 			department: 'Cotton',
+			workplace: 'Barasat, as it was called',
+			leftOn: null,
 			paidTo: { account: 'XXXX4821', ifsc: 'SBIN0000001' },
 		};
 		const { service, formats } = returns(PEOPLE, [runOf('2026-11', [{ ...MEERA_NOV, onPayslip }])]);
@@ -458,6 +460,9 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(page?.values).toMatchObject({
 			designation: 'Trainee',
 			department: 'Cotton',
+			location: 'Barasat, as it was called',
+			// Her record says she left since; that month she had not.
+			leftOn: '',
 			paidTo: 'XXXX4821',
 			// Numbers that belong to her and not to a month: today's.
 			pan: 'ABXXXXXX4F',

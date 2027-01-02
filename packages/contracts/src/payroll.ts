@@ -942,14 +942,19 @@ export type PayslipCommissionSales = z.infer<typeof PayslipCommissionSales>;
 
 /**
  * What a payslip says of the person beside its figures, as paid ("When a detail changes", 31 Dec 2026): the month's
- * salary by head, the designation and the department from the run's approval, and the account from the day it was paid,
- * its last four digits only. Copies of the employee's record, kept as issued on purpose: a raise, a new post or another
- * account later never changes an old payslip. PAN, UAN and the ESI number are always the ones on the employee's record.
+ * salary by head, the designation, the department, the workplace's name and the leaving date from the run's approval, and
+ * the account from the day it was paid, its last four digits only. Copies of the employee's and the location's record,
+ * kept as issued on purpose: a raise, a new post, another account, a shop renamed or a person leaving later never changes
+ * an old payslip. PAN, UAN, the ESI number and the birth and joining dates are always the ones on the employee's record.
  */
 export const PayslipFacts = z.object({
 	ratesPaise: z.record(z.string(), z.number().int()),
 	designation: z.string(),
 	department: z.string(),
+	/** What the workplace was called on the month's last day; missing on a run from before it was kept: today's prints. */
+	workplace: z.string().optional(),
+	/** The leaving date, when it is in that month or before it; else null. Missing like the workplace's name. */
+	leftOn: IsoDate.nullable().optional(),
 	/** Null for somebody with no account; missing until the run is paid. */
 	paidTo: z.object({ account: z.string(), ifsc: z.string() }).nullable().optional(),
 });

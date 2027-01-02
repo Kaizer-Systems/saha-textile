@@ -92,7 +92,7 @@ A paper keeps its words, its figures and its signature. Its layout, its logo and
 
 **Former name.** A private limited or one person company that changed its name prints "formerly …" under the new one for two years, on the papers the rule set `RS-DOC-FIELDS` names (`former_name`, [Tax rule sets](../accounts/tax-rule-sets.md#rs-doc-fields-and-rs-gstr1-docs)). A corrected typing mistake is not a change of name.
 
-**Payslips.** A payroll run keeps the salary, the designation and the department when it is approved, and the last four digits of the account when it is paid. A payslip printed again says these, whatever the employee's record says today. A run from before they were kept takes the salary of its month and the rest from the employee.
+**Payslips.** A payroll run keeps the salary, the designation, the department, the workplace's name on the month's last day and the leaving date (when it is not after the month) when it is approved, and the last four digits of the account when it is paid. A payslip printed again says these, whatever the employee's or the location's record says today. A corrected PAN, UAN, ESI number, birth or joining date does show. A run from before they were kept takes the salary of its month, and the rest from the two records.
 
 ## Each detail is typed in one place
 

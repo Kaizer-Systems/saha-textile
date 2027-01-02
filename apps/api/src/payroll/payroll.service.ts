@@ -152,7 +152,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { changedFields } from '../infra/settings-log';
-import { factsOf, factsWhenPaid, salaryOfMonth } from '../documents/payslip-facts';
+import { factsOf, factsWhenPaid, salaryOfMonth, workplaceOf } from '../documents/payslip-facts';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { roleLedgerId } from '../ledger/ledgers-named';
@@ -1761,14 +1761,18 @@ export class PayrollService {
 	 * Kept as issued on purpose ("When a detail changes", 31 Dec 2026): an old payslip printed again says what was paid.
 	 */
 	private async keepingFacts(
-		rows: readonly PayrollRow[],
-		factsFor: (row: PayrollRow, e: Employee) => PayslipFacts,
+		{ month, rows }: Pick<PayrollRun, 'month' | 'rows'>,
+		factsFor: (row: PayrollRow, e: Employee, workplace: string) => PayslipFacts,
+		now: Date,
 		context: TransactionContext,
 	): Promise<PayrollRow[]> {
+		const places = await this.locations.list(context);
 		const kept: PayrollRow[] = [];
 		for (const row of rows) {
 			const e = await this.employees.get(row.employeeId, context);
-			kept.push(e ? { ...row, onPayslip: factsFor(row, e) } : row);
+			const place = places.find(({ id }) => id === row.locationId);
+			const workplace = place ? workplaceOf(place, month, now) : '';
+			kept.push(e ? { ...row, onPayslip: factsFor(row, e, workplace) } : row);
 		}
 		return kept;
 	}
@@ -1991,7 +1995,12 @@ export class PayrollService {
 					return this.save(
 						{
 							...run,
-							rows: await this.keepingFacts(run.rows, (_row, e) => factsOf(e, month), context),
+							rows: await this.keepingFacts(
+								run,
+								(_row, e, workplace) => factsOf(e, month, workplace),
+								now,
+								context,
+							),
 							status: 'approved',
 							approvedBy: by,
 							approvedAt: now.toISOString(),
@@ -2231,7 +2240,13 @@ export class PayrollService {
 			const payVoucherId = voucher?.id ?? null;
 			// PS-D2: each payslip takes its number now, in the year of the day paid; a reprint carries the same one.
 			const rows: PayrollRow[] = [];
-			for (const row of await this.keepingFacts(run.rows, (r, e) => factsWhenPaid(r, e, month), context))
+			const withFacts = await this.keepingFacts(
+				run,
+				(row, e, workplace) => factsWhenPaid(row, e, month, workplace),
+				now,
+				context,
+			);
+			for (const row of withFacts)
 				rows.push({
 					...row,
 					...answerOf(answers, row.employeeId),

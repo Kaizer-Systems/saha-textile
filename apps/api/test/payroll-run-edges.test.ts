@@ -584,7 +584,12 @@ describe('what the run keeps for its payslips', () => {
 		expect(await kept()).toBeUndefined();
 		await step(payroll, MONTH, 'approved');
 		const approved = await kept();
-		expect(approved).toMatchObject({ designation: 'Sales', ratesPaise: { basic: ASHA.structure.basic * 100 } });
+		expect(approved).toMatchObject({
+			designation: 'Sales',
+			ratesPaise: { basic: ASHA.structure.basic * 100 },
+			workplace: 'Barasat warehouse',
+			leftOn: null,
+		});
 		expect(approved?.paidTo).toBeUndefined();
 		const asha = (await stores.employees.get(ASHA.id)) as Employee;
 		await stores.employees.save({ ...asha, designation: 'Manager', bankAccount: '999911112222' }, asha.version);

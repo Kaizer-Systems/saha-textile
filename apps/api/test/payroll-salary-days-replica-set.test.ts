@@ -326,9 +326,27 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 		await payroll().prepare('2027-04');
 		await publish('2027-04');
 		const approved = await kept('2027-04');
-		expect(approved).toMatchObject({ designation: 'Sales associate', ratesPaise: { basic: rs(20_000) } });
-		// Another post after the approval: the month approved keeps its own.
-		await edit({ designation: 'Store manager' });
+		expect(approved).toMatchObject({
+			designation: 'Sales associate',
+			ratesPaise: { basic: rs(20_000) },
+			workplace: 'One store',
+			leftOn: null,
+		});
+		// Another post, another name of the shop and a leaving date after the approval: the month approved keeps its own.
+		await edit({ designation: 'Store manager', leftOn: '2027-05-31' });
+		const locations = service(app, LocationsService);
+		const shop = (await locations.list(owner)).find(({ id }) => id === shops[0]);
+		await locations.update(
+			shop?.id ?? '',
+			LocationUpdate.parse({
+				...shop,
+				name: 'One store, Kolkata',
+				expectedUpdatedAt: shop?.updatedAt,
+				// Payslips of the earlier months carry it.
+				change: { kind: 'day', on: '2027-05-03' },
+			}),
+			OWNER_ID,
+		);
 
 		const write = { to: 'paid' as const, bankLedgerId: bank, paidOn: '2027-05-03' };
 		const { version } = await run('2027-04');
@@ -346,6 +364,6 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 		await edit({ bankAccount: '30200099994821', ifsc: 'SBIN0000001' });
 		expect(await kept('2027-04')).toEqual(paid);
 		const slip = await service(app, PayrollReturnsService).payslip('2027-04', ids.asha);
-		expect(slip.paidTo).toEqual({ bank: 'HDFC Bank', last4: '5678' });
+		expect(slip).toMatchObject({ paidTo: { bank: 'HDFC Bank', last4: '5678' }, location: 'One store' });
 	});
 });

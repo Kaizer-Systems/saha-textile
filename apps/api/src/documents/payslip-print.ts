@@ -59,6 +59,7 @@ export interface PayslipInput {
 		| 'structure'
 		| 'salaryHistory'
 	> | null;
+	/** What the workplace is called today, for a run from before it kept the name itself. */
 	locationName: string;
 	stateName: string;
 	daysInMonth: number;
@@ -131,7 +132,7 @@ export function taxRows(tax: NonNullable<PayrollRow['tax']>): TaxRow[] {
 
 export function payslipData(input: PayslipInput): DocumentData {
 	const { row, earlier, employee } = input;
-	const facts = factsOnPayslip(row, employee, input.month);
+	const facts = factsOnPayslip(row, employee, input.month, input.locationName);
 	const ytd = (pick: (r: PayrollRow) => number) => earlier.reduce((sum, r) => sum + pick(r), 0) + pick(row);
 	const headPaid = (r: PayrollRow, head: string) => r.headsPaise?.[head] ?? 0;
 	const earnings = SALARY_HEADS.map((head) => {
@@ -255,7 +256,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 			employeeCode: employee?.code ?? '',
 			designation: facts.designation,
 			department: facts.department,
-			location: input.locationName,
+			location: facts.workplace,
 			joinedOn: day(employee?.joinedOn),
 			pan: employee?.pan ? `${employee.pan.slice(0, 2)}XXXXXX${employee.pan.slice(-2)}` : '',
 			uan: employee?.uan ?? '',
@@ -265,7 +266,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 			taxRegime: tax ? `${tax.regime === 'new' ? 'New' : 'Old'} (${input.year})` : '',
 			stateRules: input.stateName,
 			dateOfBirth: day(employee?.dateOfBirth),
-			leftOn: day(employee?.leftOn),
+			leftOn: day(facts.leftOn),
 			daysInMonth: String(input.daysInMonth),
 			paidDays: String(row.paidDays),
 			lossOfPay: String(Math.max(0, input.daysInMonth - row.paidDays)),

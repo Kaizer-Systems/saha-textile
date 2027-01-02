@@ -129,6 +129,7 @@ export class WaitingMessages implements OnModuleInit {
 	stillWaiting(ids: readonly string[]): Promise<string[]> {
 		return this.messages.stillWaiting(ids);
 	}
+
 	/** Work of this kind that failed as often as it is tried, by what it is; `named`: how many records of each it names. */
 	stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]> {
 		return this.messages.stuckWork(kind, named);

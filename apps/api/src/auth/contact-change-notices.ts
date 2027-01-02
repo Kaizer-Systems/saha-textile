@@ -26,6 +26,12 @@ interface ContactMove {
 	after: string;
 }
 
+/** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
+const WARNED_FOR_DAYS = 14;
+
+/** As many rows on the Worklist at most; a longer list says the same thing. */
+const MOST_ROWS = 50;
+
 /**
  * The warning that a sign-in email or mobile is changing, to the details the account held before. It is written down in
  * the step that records the change, so a server that stops right after it leaves nobody unwarned: another copy sends it.
@@ -38,12 +44,6 @@ interface ContactMove {
  * It is the one message that reaches somebody whose account is being taken over. So when no channel took it, it is tried
  * again, after a few tries once a day, for as long as it is of use (`WARNED_FOR_DAYS`).
  */
-/** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
-const WARNED_FOR_DAYS = 14;
-
-/** As many rows on the Worklist at most; a longer list says the same thing. */
-const MOST_ROWS = 50;
-
 @Injectable()
 export class ContactChangeNotices {
 	constructor(

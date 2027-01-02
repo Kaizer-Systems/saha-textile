@@ -27,6 +27,7 @@ import {
 	BlogPostUpdate,
 	BlogPostWrite,
 	BlogTagWrite,
+	EMPTY_PAGE_SETTINGS,
 	type LegalPage,
 	type LegalPageUpdate,
 	LegalPageWrite,
@@ -438,7 +439,10 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		[
 			'a waiting Go Live that can’t go any more',
 			'page_layout.go_live_dropped',
-			async () => assets.change((await waiting('Puja', 1)).picture, { deletedAt: LONG_AGO } as never),
+			async () => {
+				await waiting('Puja', 1);
+				await layouts.saveSettings('home', 'page', EMPTY_PAGE_SETTINGS, at(2).toISOString());
+			},
 			() => goLive.settleWaiting(at(3)),
 		],
 		[

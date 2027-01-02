@@ -127,22 +127,23 @@ export function gstinsInOneState(fromGstin: string, toGstin: string): boolean {
 /**
  * The branch transfer's taxable value and tax, line by line; a line with no rate is a problem, not ₹0 tax. Between two
  * GSTINs of one State (`intraState`) the tax is CGST and SGST, each worked at half the rate; otherwise IGST. Each line's
- * rate is the one RS-HSN-RATES (`rates`, as installed) gives its HSN at its value per piece on the day of supply.
+ * rate is the one RS-HSN-RATES (`rates`, as installed) gives its HSN at its value per piece on the day of supply. What
+ * else a line carries (its id, its title) comes back with it.
  */
-export function branchInvoice(
-	lines: readonly BranchInvoiceLine[],
+export function branchInvoice<L extends BranchInvoiceLine>(
+	lines: readonly L[],
 	intraState: boolean,
 	/** The day of supply, which picks the rates in force (audit F-08). */
 	on: string,
 	rates: readonly TaxRuleEntry[],
 ): BranchTax & {
 	problems: BranchInvoiceProblem[];
-	lines: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }>;
+	lines: Array<L & BranchTax & { ratePercent: number }>;
 	taxableINR: number;
 	totalINR: number;
 } {
 	const problems: BranchInvoiceProblem[] = [];
-	const out: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }> = [];
+	const out: Array<L & BranchTax & { ratePercent: number }> = [];
 	for (const line of lines) {
 		if (!line.hsn) {
 			problems.push({ sku: line.sku, problem: 'hsn_missing' });

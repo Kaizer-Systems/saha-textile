@@ -262,6 +262,10 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'stockCounts.zeroLinesConfirmed': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	stockHolds: asIssued('products.title, productVariants.sku', `${API}/admin-orders/piece-holds.ts`),
 	stockTransfers: asIssued('locations, products, orders', `${API}/transfers/transfers.service.ts`),
+	'stockTransfers.branchInvoice.lines': asIssued(
+		'accountsTemplates.versions',
+		`${API}/transfers/transfers.service.ts`,
+	),
 	'stockTransfers.ewayBillNumber': sameStep('eDocuments', `${API}/transfers/transfers.service.ts`),
 	'suppliers.stateName': sameStep('suppliers.stateCode', `${API}/purchasing/suppliers.service.ts`),
 	'suppliers.taxType': sameStep('gstRegistrations.stateCode', `${API}/purchasing/home-state-suppliers.ts`),

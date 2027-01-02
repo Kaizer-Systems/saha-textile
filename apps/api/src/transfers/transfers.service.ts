@@ -1075,7 +1075,13 @@ export class TransfersService implements OnModuleInit {
 		let challanNumber: string | null = null;
 		if (crossGstin) {
 			const built = branchInvoice(
-				lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
+				lines.map(({ lineId, sku, hsn, quantity, valueINR }) => ({
+					lineId,
+					sku,
+					hsn,
+					quantity,
+					valueINR: valueINR as number,
+				})),
 				gstinsInOneState(sender.gstin, receiver.gstin),
 				istDay(now),
 				await hsnRates(this.templates),
@@ -1100,6 +1106,14 @@ export class TransfersService implements OnModuleInit {
 				sgstINR: built.sgstINR,
 				totalINR: built.totalINR,
 				ratePercent: oneRate(built.lines),
+				// Kept as issued: the paper and the returns read the rates of this day, whatever the rate list says later.
+				lines: built.lines.map(({ lineId, ratePercent, igstINR, cgstINR, sgstINR }) => ({
+					lineId,
+					ratePercent,
+					igstINR,
+					cgstINR,
+					sgstINR,
+				})),
 			};
 		} else {
 			// One DC series (owner, 23 Dec 2026, "Fix both"): the challan is numbered in the Delivery challan series of the

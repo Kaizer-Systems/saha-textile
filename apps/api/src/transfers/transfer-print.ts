@@ -12,7 +12,7 @@ const addressOf = (location: Location) => [location.address, location.city, loca
  * A transfer's print (accounts brief N7, N8). Within one GSTIN the pieces travel on a delivery challan (Rule 55): not a
  * sale. To another GSTIN they travel on a tax invoice at cost (IGST, or CGST and SGST within one State), the receiving
  * location as the buyer. Only a transfer that has left is printed, so its numbers and values are there. `rates`:
- * RS-HSN-RATES as installed, which rates the invoice's lines on its date.
+ * RS-HSN-RATES as installed, for an invoice from before each line's rate and tax were kept with it.
  */
 export function transferDocument(
 	transfer: StockTransfer,

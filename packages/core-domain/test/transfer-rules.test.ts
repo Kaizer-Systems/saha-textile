@@ -148,6 +148,22 @@ describe('a transfer to another GSTIN (N8)', () => {
 		]);
 		expect([invoice.taxableINR, invoice.igstINR, invoice.totalINR]).toEqual([9_000, 840, 9_840]);
 	});
+
+	it('gives each line back with what else it carries, so its tax is kept under its own id', () => {
+		const { lines } = branchInvoice(
+			[
+				{ lineId: 'l1', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 2_000 },
+				{ lineId: 'l2', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			],
+			true,
+			DAY,
+			RATES,
+		);
+		expect(lines.map((l) => [l.lineId, l.ratePercent, l.cgstINR, l.sgstINR])).toEqual([
+			['l1', 5, 50, 50],
+			['l2', 18, 270, 270],
+		]);
+	});
 });
 
 describe('the cost layers that travel (D15)', () => {

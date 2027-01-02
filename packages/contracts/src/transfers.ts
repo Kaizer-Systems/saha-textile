@@ -69,6 +69,16 @@ export const TransferStep = z.object({
 });
 export type TransferStep = z.infer<typeof TransferStep>;
 
+/** The GST rate and the tax one line of a branch invoice was billed at; its HSN, quantity and cost stand on the transfer's line. */
+export const BranchInvoiceLineTax = z.object({
+	lineId: Id,
+	ratePercent: z.number(),
+	igstINR: z.number(),
+	cgstINR: z.number(),
+	sgstINR: z.number(),
+});
+export type BranchInvoiceLineTax = z.infer<typeof BranchInvoiceLineTax>;
+
 /** A transfer to another GSTIN is a supply at cost (N8): IGST between States, CGST and SGST within one (REQUEST-37). */
 export const BranchInvoice = z.object({
 	number: z.string(),
@@ -82,6 +92,13 @@ export const BranchInvoice = z.object({
 	totalINR: z.number(),
 	/** The one GST rate every line shares (the page prints it beside the tax); null when the lines differ. */
 	ratePercent: z.number().nullable().default(null),
+	/**
+	 * Each line's rate and tax. Copied from the rate list, kept as issued on purpose: written with the totals in the step
+	 * that sends the goods, so a rate list corrected afterwards reaches neither a reprint nor a return, and the lines
+	 * always add up to the totals. Absent on an invoice made before it was kept, whose lines are worked out again from the
+	 * rate list on the invoice's date.
+	 */
+	lines: z.array(BranchInvoiceLineTax).optional(),
 });
 export type BranchInvoice = z.infer<typeof BranchInvoice>;
 

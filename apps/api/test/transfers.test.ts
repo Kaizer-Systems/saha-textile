@@ -1,7 +1,7 @@
 import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
-import { StockMovementRefusedError } from '@saha-textile/core-domain';
+import { HSN_RATES, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -1333,6 +1333,30 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		await s.service.print(sent.id, s.principal);
 		const [doc, data] = s.printed[0] as [string, { taxHeading: string }];
 		expect([doc, data.taxHeading]).toEqual(['taxInvoice', 'CGST + SGST']);
+	});
+
+	it('keeps each line’s rate and tax with the invoice, so a rate list corrected later never parts a reprint’s lines from its totals', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+		const { lineId } = sent.lines[0]!;
+		expect(sent.branchInvoice?.lines).toEqual([{ lineId, ratePercent: 5, igstINR: 410, cgstINR: 0, sgstINR: 0 }]);
+		await s.service.print(sent.id, s.principal);
+		const corrected = HSN_RATES.entries.map((entry) => ({ ...entry, ratePercent: 12 }));
+		const list = vi.spyOn(hsnRateTemplates, 'ruleSetEntries').mockResolvedValue(corrected);
+		try {
+			await s.service.print(sent.id, s.principal);
+			// One from before the lines were kept is worked out from the list as it stands, as ever.
+			s.store.set(sent.id, { ...sent, branchInvoice: { ...sent.branchInvoice!, lines: undefined } });
+			await s.service.print(sent.id, s.principal);
+		} finally {
+			list.mockRestore();
+		}
+		const papers = s.printed.map(([, data]) => data as { rows: { cells: Record<string, string> }[] });
+		const taxed = papers.map(({ rows }) => [rows[0]!.cells['gstRate'], rows[0]!.cells['amount']]);
+		expect(taxed[1]).toEqual(taxed[0]);
+		expect(taxed.map(([rate]) => rate)).toEqual(['5%', '5%', '12%']);
+		expect(papers[1]).toEqual(papers[0]);
 	});
 
 	it('wants the e-way bill when the branch invoice with its tax reaches the limit, though the cost alone is below it', async () => {

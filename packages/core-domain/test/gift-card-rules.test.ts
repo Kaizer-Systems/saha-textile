@@ -1,6 +1,7 @@
 import type { GiftCardDraw, GiftCardLot, GiftCardPromoBack } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { linesCarryPromo } from '../src/gift-cards/gift-card-basics';
 import {
 	addingPausedUntil,
 	buyerRefundAllowed,
@@ -24,7 +25,6 @@ import {
 	GIFT_CARD_LEDGERS,
 	lapsesByDay,
 	lapsing,
-	linesCarryPromo,
 	lotsWithReturned,
 	matchesFilter,
 	orderGiftCardsINR,

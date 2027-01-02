@@ -20,6 +20,7 @@ import { rolesOf } from '../ledger/roles';
 import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
 import { addDays, daysBetween, istDay } from '../days/days';
+import { linesCarryPromo } from './gift-card-basics';
 
 /**
  * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
@@ -305,11 +306,6 @@ export function promoShareOf(input: { leftPaise: number; carryingPaise: number; 
 	if (input.valuePaise <= 0) return 0;
 	if (input.valuePaise >= input.carryingPaise) return left;
 	return Math.min(left, Math.round((left * input.valuePaise) / input.carryingPaise));
-}
-
-/** Whether the order's lines say what promotional money paid of each (`promoINR`); those placed before that don't. */
-export function linesCarryPromo(lines: readonly Pick<OrderLine, 'promoINR'>[]): boolean {
-	return lines.some((line) => line.promoINR !== undefined);
 }
 
 /**

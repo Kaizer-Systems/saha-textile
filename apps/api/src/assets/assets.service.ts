@@ -644,8 +644,8 @@ export class AssetsService {
 
 	/**
 	 * The GST side of a sale: money goes with a price and into a bank or a cash box, a box only of a location the person
-	 * works at (R4-18); GST (and any more payable on the sale) needs a registration the asset's location falls under, not on composition that day, and a rate in force
-	 * that day. Another State than the registration's means IGST.
+	 * works at (R4-18). GST (and any more payable on the sale) needs a registration the asset's location falls under,
+	 * not on composition that day, and a rate in force that day. Another State than the registration's means IGST.
 	 */
 	private async saleOf(
 		asset: FixedAsset,

@@ -85,6 +85,10 @@ describe('what stops a disposal before anything is posted', () => {
 				response: { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] },
 			});
 		expect(elsewhere.ledger.post).not.toHaveBeenCalled();
+		// What the system works out by itself has no person, so nobody's location is asked.
+		expect(await elsewhere.service.disposalPreview('a1', sold, undefined, NOW)).toMatchObject({
+			pricePaise: 500_000,
+		});
 		for (const by of [person('adm_bar'), person('adm_owner', true)])
 			expect(await assetWorld({ assets: [asset('a1')] }).service.dispose('a1', sold, by, NOW)).toMatchObject({
 				disposal: { receivedInLedgerId: 'led_till' },

@@ -300,6 +300,12 @@ export class Account {
 			});
 	}
 
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.securityPasswordForm.controls['password'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
 	get securityPasswordMatchError() {
 		return (
 			this.securityPasswordForm?.getError('mismatch') &&

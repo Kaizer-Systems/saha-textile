@@ -394,6 +394,10 @@ export class RuleSetBuilderPage {
 		this.selected.set(null);
 	}
 
+	/** An entry by its key, for a refusal that names it. */
+	private readonly nameOf = (key: string): string =>
+		this.content()?.entries.find((row) => row.key === key)?.name ?? key;
+
 	private async refresh(): Promise<void> {
 		await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 	}
@@ -420,7 +424,7 @@ export class RuleSetBuilderPage {
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
 		} catch (error) {
-			this.problems.set(templateRefusals(error, this.transloco));
+			this.problems.set(templateRefusals(error, this.transloco, this.nameOf));
 		} finally {
 			this.busy.set(false);
 		}
@@ -439,7 +443,7 @@ export class RuleSetBuilderPage {
 				this.transloco.translate('tb_published', { version: String(this.nextVersion()) }),
 			);
 		} catch (error) {
-			this.problems.set(templateRefusals(error, this.transloco));
+			this.problems.set(templateRefusals(error, this.transloco, this.nameOf));
 		} finally {
 			this.busy.set(false);
 		}

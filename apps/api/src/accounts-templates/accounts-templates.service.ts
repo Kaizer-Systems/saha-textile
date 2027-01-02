@@ -89,6 +89,7 @@ import {
 	TEMPLATE_INSTALL_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { RuleUseRegistry } from './rule-use-registry';
 
@@ -783,7 +784,7 @@ export class AccountsTemplatesService {
 		if (problems.length)
 			throw new BadRequestException({
 				message: String(problems[0]),
-				issues: problems.map((problem) => ({ path: 'draft', code: problem, message: problem })),
+				issues: problems.flatMap((problem) => codedRefusal(problem, problem, 'draft').issues),
 			});
 		const saved = await this.saveOrConflict(publishDraft(template, by, now.toISOString()), write.expectedUpdatedAt);
 		const newest = latestVersion(saved);

@@ -71,6 +71,7 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 						co_kind_llp: 'LLP',
 						co_kind_partnership: 'Firm',
 						rs_per_payment: 'a payment',
+						at_problem_template_entry_test: 'Open {{name}}',
 						rs_value_days_one: '{{count}} day',
 						rs_value_days_other: '{{count}} days',
 					},
@@ -220,6 +221,15 @@ describe('the rule set builder (AT5)', () => {
 			'at_problem_template_entry_dates',
 			'at_problem_template_role_missing',
 		]);
+		// The API names the entry by its key; the sentence has its name, or the key of one that is gone.
+		const tests = [{ message: 'template_entry_test:a' }, { message: 'template_entry_test:gone' }];
+		const content = { ...rules, entries: [entry('a', { name: 'Yacht hire' })] };
+		const named = await loaded({
+			template: { ...rcm, versions: [{ ...rcm.versions[0], content }] },
+			fail: { error: { error: { issues: tests } } },
+		});
+		await named.page.publish();
+		expect(named.page.problems()).toEqual(['Open Yacht hire', 'Open gone']);
 		const lost = await loaded({ fail: new Error('offline') });
 		await lost.page.saveDraft();
 		expect(lost.page.problems()).toEqual(['at_action_failed']);

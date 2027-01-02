@@ -190,23 +190,25 @@ function limitKeys(library: readonly AccountsTemplate[]): Set<string> {
 	);
 }
 
-/** An entry's values that belong to one list only, against the set's list (each code names the value out of place). */
+/** An entry's values that belong to one list only, against the set's list (each code names the value out of place, and the entry). */
 function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limits: () => Set<string>): string[] {
 	const problems: string[] = [];
 	// A due-date rule needs its return, day and months (RS-DUE); a law value may count from a year's end with one.
-	if (list === 'dueDates' ? !entry.due : !!entry.due && list !== 'lawValues') problems.push('template_entry_due');
+	if (list === 'dueDates' ? !entry.due : !!entry.due && list !== 'lawValues')
+		problems.push(`template_entry_due:${entry.key}`);
 	// TDS terms sit only on TDS entries (an older TDS entry without them deducts for every class, always).
-	if (entry.tds && list !== 'tds') problems.push('template_entry_tds');
-	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push('template_entry_field');
-	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate) problems.push('template_entry_hsn');
+	if (entry.tds && list !== 'tds') problems.push(`template_entry_tds:${entry.key}`);
+	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push(`template_entry_field:${entry.key}`);
+	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate)
+		problems.push(`template_entry_hsn:${entry.key}`);
 	// A price band that ends where it starts, or below, holds for no price at all (RS-HSN-RATES).
 	const { aboveINR = null, upToINR = null } = entry.hsnRate ?? {};
-	if (aboveINR !== null && upToINR !== null && aboveINR >= upToINR) problems.push('template_entry_band');
+	if (aboveINR !== null && upToINR !== null && aboveINR >= upToINR) problems.push(`template_entry_band:${entry.key}`);
 	if ((entry.days || entry.window || entry.count || entry.month || entry.tableRow) && list !== 'lawValues')
-		problems.push('template_entry_value');
+		problems.push(`template_entry_value:${entry.key}`);
 	const test = entry.tds?.test;
 	if (test?.test === 'prev_year_turnover_above' && test.limits.some((key) => !limits().has(key)))
-		problems.push('template_entry_test');
+		problems.push(`template_entry_test:${entry.key}`);
 	return problems;
 }
 
@@ -235,7 +237,7 @@ export function ruleSetProblems(
 		if ((content.list === 'tds' || content.list === 'limits') && entry.limitINR === null)
 			problems.add(`template_entry_limit:${entry.key}`);
 		if (content.list === 'limits' && entry.ratePercent !== 0) problems.add(`template_entry_rate:${entry.key}`);
-		for (const problem of listProblems(entry, content.list, limits)) problems.add(`${problem}:${entry.key}`);
+		for (const problem of listProblems(entry, content.list, limits)) problems.add(problem);
 		const test = entry.tds?.test;
 		if (test?.test === 'not_liable_under' && test.keys.some((key) => !keys.has(key) || key === entry.key))
 			problems.add(`template_entry_test:${entry.key}`);

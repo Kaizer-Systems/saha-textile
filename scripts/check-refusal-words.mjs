@@ -661,6 +661,17 @@ export const SCREENS = [
  * thrown texts are read. `codes`: a code thrown by a repository, which no function's type can show.
  */
 export const ELSEWHERE = {
+	// Every publishing check of a template, each in core's own function.
+	'accounts-templates/accounts-templates.service.ts#publish': {
+		codes: ['template_no_draft'],
+		from: [
+			`${CORE}/templates/rules.ts#publishProblems`,
+			`${CORE}/templates/rules.ts#ruleSetProblems`,
+			`${CORE}/templates/rules.ts#listProblems`,
+			`${CORE}/templates/rules.ts#mergeCharts`,
+			`${CORE}/templates/report-rules.ts#reportProblems`,
+		],
+	},
 	'banks/reconcile.service.ts#keepRule': { from: [`${CORE}/bank/reconcile-rules.ts#ruleProblem`] },
 	'cash/cash-moves.service.ts#decide': { from: [`${CORE}/cash/cash-moves.ts#moveApprovalProblem`] },
 	'cash/cash.service.ts#counted': { from: [`${CORE}/cash/cash-rules.ts#countOf`] },
@@ -819,10 +830,22 @@ export function codesGivenBy(place, root = ROOT) {
 	const [file, name] = place.split('#');
 	const source = sourceOf(root, file);
 	const codes = [];
+	const kept = new Map();
+	// A list handed back may be written out, or made with a code for each row: `[...rows.map((key) => `gone:${key}`), ...own]`.
+	const textsIn = (node) => {
+		if (!node) return [];
+		if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap(textsIn);
+		if (ts.isSpreadElement(node) || ts.isParenthesizedExpression(node)) return textsIn(node.expression);
+		if (ts.isConditionalExpression(node)) return [...textsIn(node.whenTrue), ...textsIn(node.whenFalse)];
+		if (ts.isIdentifier(node)) return textsIn(kept.get(node.text));
+		const row = ts.isCallExpression(node) && /\.map$/.test(node.expression.getText(source)) && node.arguments[0];
+		return row && ts.isArrowFunction(row) ? textsIn(row.body) : textsOf(node);
+	};
 	each(source, (node) => {
 		if (!ts.isFunctionDeclaration(node) || node.name?.text !== name) return;
 		each(node, (inner) => {
-			if (ts.isReturnStatement(inner)) codes.push(...textsOf(inner.expression));
+			if (ts.isVariableDeclaration(inner)) kept.set(inner.name.getText(source), inner.initializer);
+			if (ts.isReturnStatement(inner)) codes.push(...textsIn(inner.expression));
 			if (ts.isNewExpression(inner) && inner.expression.getText(source) === 'Error')
 				codes.push(...textsOf(inner.arguments?.[0]));
 			if (ts.isCallExpression(inner)) {
@@ -1098,8 +1121,10 @@ export function resolved(refusal, root = ROOT, elsewhere = ELSEWHERE) {
 	if (!isOpen(refusal.code)) return [refusal];
 	const entry = elsewhere[`${refusal.file}#${refusal.by}`];
 	if (!entry) return [refusal];
-	const codes = [...(entry.codes ?? []), ...(entry.from ?? []).flatMap((place) => codesGivenBy(place, root))];
-	return codes.map((code) => ({ ...refusal, code: (entry.prefix ?? '') + code }));
+	const given = (entry.from ?? []).map((place) => codesGivenBy(place, root));
+	// A function named here that gives no code the check can read is gone, or written in a way it doesn't know.
+	if (given.some((codes) => !codes.length)) return [refusal];
+	return [...(entry.codes ?? []), ...given.flat()].map((code) => ({ ...refusal, code: (entry.prefix ?? '') + code }));
 }
 
 /** The cash limits and an empty cash box: refusals of the books whose words name the figures sent with them. */

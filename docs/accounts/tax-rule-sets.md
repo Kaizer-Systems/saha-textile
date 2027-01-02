@@ -414,6 +414,8 @@ Publishing runs `ruleSetProblems` and lists every problem:
 | `template_role_missing:<role>:<kind>`                                                                                            | An entry's expense role has no ledger in that kind's chart         |
 | `template_list_changed`                                                                                                          | The draft's list differs from the published one                    |
 
+For `_due`, `_tds`, `_field`, `_value` and `_test` the page says the entry's name and what to do about it.
+
 A published version does nothing until it is installed. A release installs a newer law version by itself only when it changes no recorded document; otherwise a person installs it after reading what it would change. The rules, the setting and the screens are in [How rule sets and templates install](./accounts-templates.md#how-rule-sets-and-templates-install).
 
 ### What a newer version would change
